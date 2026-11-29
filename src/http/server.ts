@@ -85,6 +85,7 @@ export function createHttpApp(opts: HttpAppOptions): express.Express {
         now,
         resource,
         resourceMetadataUrl: `${issuer}/.well-known/oauth-protected-resource/mcp`,
+        machineClients: config.machine_clients,
       }),
     );
   }

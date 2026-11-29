@@ -134,6 +134,22 @@ const users = z
   .default({})
   .transform((u) => Object.fromEntries(Object.entries(u).map(([email, v]) => [email.toLowerCase(), v])));
 
+/**
+ * A local program (no browser, so no OAuth) acting as one configured user. It
+ * presents the token in `token_file` as a bearer token; accepted only from
+ * loopback and never through the tunnel (requests carrying Cloudflare's
+ * cf-ray / cf-connecting-ip headers are refused). The user must be listed in
+ * `users` with both `agents` and `workspaces`, which scope it. Revoke by
+ * deleting or rotating the file (read on every request).
+ */
+const machineClient = z.object({
+  token_file: path,
+  user: z
+    .string()
+    .email()
+    .transform((e) => e.toLowerCase()),
+});
+
 export const configSchema = z
   .object({
     listen: z.string().default("127.0.0.1:8787"),
@@ -153,6 +169,7 @@ export const configSchema = z
     usage,
     archive: archive.optional(),
     users,
+    machine_clients: z.record(z.string(), machineClient).default({}),
   })
   .superRefine((config, ctx) => {
     const summarizer = config.archive?.summarizer;
@@ -173,6 +190,16 @@ export const configSchema = z
             message: `agent "${summarizer.agent}" has no model "${summarizer.model}"; catalog: ${catalog.map((m) => m.id).join(", ")}`,
           });
         }
+      }
+    }
+    for (const [name, m] of Object.entries(config.machine_clients)) {
+      const u = config.users[m.user];
+      if (!u?.agents?.length || !u?.workspaces?.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["machine_clients", name, "user"],
+          message: `machine client "${name}" acts as "${m.user}", which needs [users."${m.user}"] with agents and workspaces`,
+        });
       }
     }
     const workspaceIds = Object.keys(config.workspaces);
