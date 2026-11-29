@@ -131,6 +131,15 @@ async function main() {
   if (command === "grants") {
     const db = openDb(join(config.state_dir, "switchboard.db"));
     if (values.revoke) return console.log(`revoked ${revokeAll(db)} token(s)`);
+    for (const [name, m] of Object.entries(config.machine_clients))
+      console.log(
+        JSON.stringify({
+          machine_client: name,
+          user: m.user,
+          token_file: m.token_file,
+          revoke: "delete or rotate the token file",
+        }),
+      );
     const grants = listGrants(db);
     if (!grants.length) return console.log("no active grants");
     for (const g of grants) console.log(JSON.stringify(g));

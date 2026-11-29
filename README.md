@@ -39,6 +39,8 @@ A `fake` driver exists for tests. Agents can optionally run as another Unix user
 
 **Notifications.** When a turn ends, fails, or the agent needs you, and no client is already waiting, switchboard sends a message through Telegram, ntfy or a command you provide. A question nobody answers triggers a reminder after `nag_after` (10 minutes).
 
+**Machine clients.** A local program with no browser (a job runner, a workflow worker) can act as one configured user: `[machine_clients.<name>] token_file = "...", user = "<email>"`, with `[users."<email>"]` listing its `agents` and `workspaces`. It sends the file's token (at least 32 characters) as a bearer token. Switchboard accepts it only from loopback, and refuses it on anything that came through Cloudflare (`cf-ray` / `cf-connecting-ip` present). The file is read on every request, so deleting or rotating it revokes the client; `switchboard grants` lists machine clients.
+
 **Auth.** Over stdio there is no auth. Over HTTP switchboard is its own OAuth 2.1 authorization server (PKCE, CIMD and DCR, RFC 9728 / 8414 / 8707), so claude.ai connects as a normal custom connector. The one human step, `/authorize`, is delegated to Cloudflare Access (see [Remote](#remote-claudeai-as-the-client)). The [inside diagram](docs/design/diagrams/3-inside.png) shows the layers.
 
 ## Tools
