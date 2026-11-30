@@ -65,9 +65,28 @@ export interface WaitResult {
   error?: string;
 }
 
+export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
+
+export interface SubagentCounts {
+  running: number;
+  total: number;
+}
+
+export interface SubagentInfo {
+  id: string;
+  description: string;
+  agentType?: string;
+  model?: string;
+  status: SubagentStatus;
+  startedAt: string;
+  endedAt?: string;
+}
+
 export interface SessionSummary extends SessionView {
   lastActivity?: string;
   pending?: PendingRequest;
+  /** Present from the session manager; stubs may omit it. */
+  subagents?: SubagentCounts;
 }
 
 export interface ModelInfo {
@@ -119,6 +138,7 @@ export interface DashboardSession extends Omit<SessionView, "session"> {
   lastActivity?: string;
   activity: string[];
   pending?: PendingRequest;
+  subagents: SubagentCounts;
 }
 
 export type PlanStatus = "allowed" | "warning" | "rejected";
@@ -189,7 +209,16 @@ export interface DashboardSnapshot {
   usage: UsageSnapshot;
   workspaces: WorkspaceInfo[];
   sessions: DashboardSession[];
-  counts: { total: number; live: number; maxLive: number; byState: Record<SessionState, number> };
+  counts: {
+    total: number;
+    live: number;
+    maxLive: number;
+    byState: Record<SessionState, number>;
+    /** Sessions doing work right now: a turn running, or subagents still running. */
+    executing: number;
+    /** Subagents running right now across the visible sessions. */
+    subagentsRunning: number;
+  };
   archive?: DashboardArchive;
 }
 
@@ -201,6 +230,8 @@ export interface DashboardEvent {
 
 export interface DashboardSessionDetail {
   session: DashboardSession;
+  /** Running first (oldest start first), then the most recently finished. */
+  subagents: SubagentInfo[];
   events: DashboardEvent[];
   lastSeq: number;
   hasMore: boolean;

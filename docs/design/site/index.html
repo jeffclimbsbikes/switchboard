@@ -146,7 +146,7 @@
           <tr><td><code>send</code></td><td><code>session</code>, <code>message</code></td><td>same; resumes a parked session</td></tr>
           <tr><td><code>wait</code></td><td><code>session</code>, cursor?, seconds ≤ 25</td><td>what it's doing now, question, or final reply</td></tr>
           <tr><td><code>respond</code></td><td><code>session</code>, <code>request</code>, answer</td><td>state (agent continues)</td></tr>
-          <tr><td><code>sessions</code></td><td>state?</td><td>one line each: name, agent, state, last activity</td></tr>
+          <tr><td><code>sessions</code></td><td>state?</td><td>one line each: name, agent, state, running subagents, last activity</td></tr>
           <tr><td><code>refresh</code></td><td>session?</td><td>state (idle); restarts the agent, keeps the conversation</td></tr>
           <tr><td><code>stop</code></td><td><code>session</code>, interrupt | close</td><td>state</td></tr>
         </tbody>
@@ -187,7 +187,7 @@
   <h2>Dashboard, models, usage and people</h2>
   <p class="sub">Beyond the core tools, the same process serves a read-only dashboard and can share one install between several people.</p>
   <div class="grid g2">
-    <div class="card"><h3>Dashboard</h3><p><code>/dashboard</code> is a phone-friendly, no-build page: live counts, sessions by state with their pending questions, per-session event timelines, the MCP contract clients see, and connected clients. It sits behind the same Access application as <code>/authorize</code>.</p></div>
+    <div class="card"><h3>Dashboard</h3><p><code>/dashboard</code> is a phone-friendly, no-build page: what is executing now (sessions and subagents), sessions by state with their pending questions, per-session event timelines, the MCP contract clients see, and connected clients. It sits behind the same Access application as <code>/authorize</code>.</p></div>
     <div class="card"><h3>Model catalogs</h3><p>An agent can list the models it offers, with optional prices per million tokens. The <code>agents</code> tool shows them, and <code>start({ model })</code> must pick one, so the client can weigh cost against difficulty.</p></div>
     <div class="card"><h3>Usage</h3><p>Per-session cost and tokens from the drivers, Claude plan windows (5-hour, 7-day) from rate-limit events, and an optional Ollama usage poller. The <code>agents</code> tool ends with a one-line hint so the client can steer toward a cheaper agent.</p></div>
     <div class="card"><h3>Multiple people</h3><p>List a person under <code>[users]</code> to limit which agents and workspaces they see, and to hide everyone else's sessions. A <code>run_as</code> agent runs as another Unix user, so a guest's agent has that user's files, credentials and permissions, not yours.</p></div>

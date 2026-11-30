@@ -291,7 +291,8 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
     "sessions",
     {
       title: "List sessions",
-      description: "List sessions with their state and latest activity, newest first.",
+      description:
+        "List sessions with their state, how many subagents each has running, and latest activity, newest first.",
       inputSchema: {
         state: z.enum(["starting", "working", "waiting", "idle", "parked", "failed", "closed"]).optional(),
       },
@@ -302,7 +303,8 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
       const line = list.length
         ? list
             .map(
-              (s) => `${s.session}: ${s.state}${s.pending ? " (needs you)" : ""} · ${s.agent} — ${s.title}`,
+              (s) =>
+                `${s.session}: ${s.state}${s.pending ? " (needs you)" : ""}${s.subagents?.running ? ` · ${s.subagents.running} subagent${s.subagents.running === 1 ? "" : "s"} running` : ""} · ${s.agent} — ${s.title}`,
             )
             .join("\n")
         : "No sessions.";
