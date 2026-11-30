@@ -169,6 +169,17 @@ describe("acp driver specifics", () => {
     expect(new Set(titles)).toEqual(new Set(["read file"]));
   });
 
+  it("records a subagent titled `subagent` that is first seen already completed", async () => {
+    const { session, rec } = await open();
+    await session.prompt("instant-subagent");
+    await rec.waitFor(isTurnEnd);
+    const subs = rec.events.filter((e) => e.type === "subagent");
+    expect(subs).toMatchObject([
+      { status: "running", description: "check the docs", agentType: "general" },
+      { status: "completed" },
+    ]);
+  });
+
   it("derives subagent start and end from the task tool call, and still reports it as a tool", async () => {
     const { session, rec } = await open();
     await session.prompt("subagent 30");
