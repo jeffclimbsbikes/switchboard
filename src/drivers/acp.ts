@@ -248,8 +248,9 @@ class AcpSession implements AgentSession {
   }
 
   /**
-   * OpenCode runs a subagent as its `task` tool: an ACP tool call whose raw input carries the
-   * description and `subagent_type`. Its lifecycle is the tool call's lifecycle.
+   * OpenCode runs a subagent as its `task` tool: an ACP tool call titled `task` or `subagent`
+   * whose raw input carries the description and `subagent_type`. Its lifecycle is the tool call's
+   * lifecycle; one first seen already finished is recorded as started, then ended.
    */
   private subagent(
     id: string,
@@ -258,11 +259,13 @@ class AcpSession implements AgentSession {
     status: acp.ToolCallStatus | null,
   ): void {
     const input = rawInput && typeof rawInput === "object" ? (rawInput as Record<string, unknown>) : {};
-    const agentType = typeof input.subagent_type === "string" ? input.subagent_type : undefined;
+    const rawType = input.subagent_type ?? input.subagentType;
+    const agentType = typeof rawType === "string" ? rawType : undefined;
     const known = this.subagents.get(id);
-    if (!known && !agentType && !/^task\b/i.test(title ?? "")) return;
+    const generic = /^(task|subagent)\b/i.test(title ?? "");
+    if (!known && !agentType && !generic) return;
     if (known?.done) return;
-    const named = /^task\b/i.test(title ?? "") ? undefined : title;
+    const named = generic ? undefined : title;
     const description = typeof input.description === "string" ? input.description : named;
     const model = typeof input.model === "string" ? input.model : undefined;
     const details = {
@@ -271,6 +274,7 @@ class AcpSession implements AgentSession {
       ...(model && { model }),
     };
     if (status === "completed" || status === "failed") {
+      if (!known) this.emit({ type: "subagent", id, status: "running", ...details });
       this.subagents.set(id, { done: true });
       this.emit({ type: "subagent", id, status: status === "completed" ? "completed" : "failed" });
       return;

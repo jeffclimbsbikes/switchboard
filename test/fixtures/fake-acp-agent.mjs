@@ -191,6 +191,21 @@ async function runScript(client, sessionId, line) {
       await text(client, sessionId, "subagent done");
       return "end_turn";
     }
+    case "instant-subagent": {
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: `task-${randomUUID()}`,
+          title: "subagent",
+          kind: "other",
+          status: "completed",
+          rawInput: { description: "check the docs", subagentType: "general" },
+        },
+      });
+      await text(client, sessionId, "subagent done");
+      return "end_turn";
+    }
     case "spend": {
       const state = load(sessionId);
       state.spent = (state.spent ?? 0) + Number(rest[0] ?? 0);
