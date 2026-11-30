@@ -22,7 +22,7 @@ switchboard is the missing control plane: a small MCP server whose tools map to 
 
 ![A conversation](docs/design/diagrams/2-conversation.png)
 
-**Sessions.** Each `start` creates a session: a live agent process in a workspace (a directory you list in the config), named by a short word like "otter". A session is in one of seven states: `starting`, `working`, `waiting` (the agent asked a question or needs approval), `idle` (turn finished, process warm), `parked` (process gone, context kept), `failed` and `closed`. See the [lifecycle diagram](docs/design/diagrams/4-lifecycle.png). Idle sessions park after `idle_park_after` (30 minutes) and `send` resumes them with their context; if all `max_live_sessions` slots are busy, the oldest idle one is parked to make room. Only one turn runs at a time per session.
+**Sessions.** Each `start` creates a session: a live agent process in a workspace (a directory you list in the config), named by a short word like "otter". A session is in one of seven states: `starting`, `working`, `waiting` (the agent asked a question or needs approval), `idle` (turn finished, process warm), `parked` (process gone, context kept), `failed` and `closed`. See the [lifecycle diagram](docs/design/diagrams/4-lifecycle.png). Idle sessions park after `idle_park_after` (30 minutes) and `send` resumes them with their context; if all `max_live_sessions` slots are busy, the oldest idle one is parked to make room. Only one turn runs at a time per session; messages sent meanwhile are queued (see below).
 
 **Bounded waits.** No tool call blocks longer than `max_wait` (25 s by default); `start`, `send` and `respond` return within about 10 s. Long work is followed with `wait`, which takes a cursor and returns the activity since then, or returns early when a question appears or the turn ends. Hang up mid-build and nothing is lost.
 
@@ -37,7 +37,11 @@ A `fake` driver exists for tests. Agents can optionally run as another Unix user
 
 **Subagents.** Agents spawn subagents (Claude Code's `Agent`/`Task` tool, OpenCode's `task` tool). switchboard tracks them, without putting their chatter in the transcript: a `subagents` table records each one with its session, description, type, model, status (`running`, `completed`, `failed`, `stopped`) and start and end times. A background subagent keeps running after its turn ends, so the session counts as executing and is not parked until it finishes. Interrupting, closing, a crashed agent process or a server restart marks the running ones `stopped`. The `sessions` tool and the dashboard show how many are running.
 
-**Storage.** State lives in SQLite (`node:sqlite`, no native dependencies) under `state_dir`: sessions, an event log with cursors, OAuth grants, usage. After a restart sessions come back `parked`; only the turn that was in flight is lost.
+**Storage.** State lives in SQLite (`node:sqlite`, no native dependencies) under `state_dir`: sessions, an event log with cursors, OAuth grants, usage, queued messages. After a restart sessions come back `parked`, and work that was in flight continues (see Restarts).
+
+**Queue and send now.** `send` to a session that is working, waiting on a request, running subagents or being drained for a restart queues the message instead of refusing, and answers with its position (`delivery: "queued"`, `position`). Any number can be queued. When the turn ends they are delivered together as one next turn, in order; with more than one the turn reads `N messages arrived while you were busy, in order:` followed by the messages separated by blank lines (a single message is sent as is). `send` with `now: true` interrupts the current turn (a pending question or approval is cancelled) and delivers everything queued plus that message as one turn at once; on an idle session it is a plain send. A send to an idle or parked session is immediate and carries anything already queued. `stop` with `interrupt` ends the turn and keeps the queue (delivered with the next send); `stop` with `clear_queue` drops the queued messages; `close` drops them too. The queue lives in the `queued_messages` table, so it survives restarts. `sessions` and the dashboard show the queued count and the dashboard drawer lists the queued messages (truncated). Queueing follows the same access policy as `send`. An idle session whose background subagents are still running counts as busy: a plain `send` queues until they finish, `now` goes straight through.
+
+**Restarts.** On SIGTERM or SIGINT switchboard drains: it stops starting turns (sends queue, `start` is refused with a "restarting, try again" message), lets working sessions finish their turn for up to 10 minutes (`DRAIN_LIMIT_MS`, a constant), then exits. Sessions still executing at the limit are interrupted and marked `carry_on`. On the next start every session that was cut off (marked, or found `working`, `waiting` or with subagents running after a crash or kill) is resumed with its conversation and told that switchboard restarted, its last turn was cut off, any pending request was cancelled and to carry on; its queued messages follow in the same turn. Sessions that only have queued messages get them delivered. Idle sessions stay parked. A second signal while draining exits at once (work continues after the next start). Run switchboard under a service manager whose stop timeout is longer than the drain limit (for systemd, `TimeoutStopSec` above 10 minutes), and make sure stopping signals only the main process at first (systemd `KillMode=mixed`; the default `control-group` also signals the agent children at once and ends their work).
 
 **Notifications.** When a turn ends, fails, or the agent needs you, and no client is already waiting, switchboard sends a message through Telegram, ntfy or a command you provide. A question nobody answers triggers a reminder after `nag_after` (10 minutes).
 
@@ -51,15 +55,15 @@ A `fake` driver exists for tests. Agents can optionally run as another Unix user
 | --- | --- |
 | `agents` | configured agents (with their model catalogs) and workspaces, with descriptions, plus a usage hint |
 | `start` | new session on a task (optional `agent`, `workspace`, `model`, `title`); returns within ~10 s with its state |
-| `send` | follow-up in a session (resumes parked ones) |
+| `send` | follow-up in a session (resumes parked ones); queues while the session is busy; `now: true` interrupts and delivers everything queued plus the message |
 | `wait` | progress since a cursor: activity, a pending question, or the reply |
 | `respond` | answer a question or approval in the user's words ("blue", "2", "allow") |
-| `sessions` | everything, one line each (with how many subagents are running), optionally filtered by state |
-| `stop` | `interrupt` the current turn or `close` the session |
+| `sessions` | everything, one line each (with how many subagents are running and how many messages are queued), optionally filtered by state |
+| `stop` | `interrupt` the current turn (keeps the queue), `clear_queue`, or `close` the session |
 | `refresh` | restart a session's agent with its conversation intact so it reloads instructions, skills, plugins and MCP servers; no `session` refreshes every idle session |
 | `history` | search live and archived sessions, or read an archived summary (only with `[archive]`) |
 
-The server's MCP instructions tell the client it is pairing with a live agent, not filling in a form: delegate whole tasks, give short natural updates while waiting (8 to 10 s waits in voice), answer the agent's questions itself only when you already told it the answer, otherwise ask you and pass your answer to `respond`, report the outcome when a turn ends, use `refresh` when the machine's instructions, skills or MCP servers changed, and use `stop` only when asked. The dashboard shows the exact text.
+The server's MCP instructions tell the client it is pairing with a live agent, not filling in a form: delegate whole tasks, give short natural updates while waiting (8 to 10 s waits in voice), answer the agent's questions itself only when you already told it the answer, otherwise ask you and pass your answer to `respond`, report the outcome when a turn ends, use `refresh` when the machine's instructions, skills or MCP servers changed, queue with `send` when a session is busy or use `now` to interrupt, and use `stop` only when asked. The dashboard shows the exact text.
 
 `refresh` closes the agent process and resumes it with the same conversation id, without sending a message, and the session ends `idle`. It works on `idle` sessions and, for a single named session, on `parked` ones (resumed now). It refuses with a `busy` error while a session is `working` or `waiting`: finish the turn, answer the request or `stop` with `interrupt` first. `failed`, `closed` and sessions without a conversation id get an error. Without `session`, every idle live session the caller can see is refreshed and the rest are listed as skipped; parked sessions need nothing, because they start a fresh process on their next `send`. Cost and turn counts are not double counted, and restricted users can only refresh their own sessions.
 
@@ -260,7 +264,7 @@ leads with what is executing right now (sessions working, subagents running,
 sessions waiting on you, each busy session with its running-subagent count),
 then the sessions grouped by state with their pending questions, every
 configured agent and workspace, plan usage and cost, a per-session event
-timeline and subagent list (description, type, model, status, duration), the exact MCP
+timeline, subagent list (description, type, model, status, duration) and queued messages, the exact MCP
 tool contract and instructions a client sees, connected clients, and a config
 summary without secrets. It polls `/dashboard/api/state` every 3 s;
 `/dashboard/api/sessions/<name>?since=<seq>` pages one session's event log

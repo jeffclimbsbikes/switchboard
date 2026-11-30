@@ -6,7 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { archiveDir, type Config, defaultConfigPath, loadConfig, workspaces } from "./config.js";
 import { ArchiveService } from "./core/archive.js";
 import { createNotifier } from "./core/notifier.js";
-import { SessionManager } from "./core/sessions.js";
+import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
 import { openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { createHttpApp, listGrants, revokeAll } from "./http/server.js";
@@ -199,7 +199,16 @@ async function main() {
     const server = app.listen(port, host, () =>
       log(`listening on http://${config.listen} (auth: ${config.auth.login})`),
     );
+    let stopping = false;
     const stop = async () => {
+      if (stopping) {
+        log("second signal, exiting now; running turns continue after the next start");
+        process.exit(1);
+      }
+      stopping = true;
+      log(`draining: letting running turns finish (up to ${DRAIN_LIMIT_MS / 60_000} min)`);
+      const interrupted = await manager.drain();
+      if (interrupted.length) log(`interrupted ${interrupted.join(", ")}; they continue after the restart`);
       log("shutting down");
       server.close();
       await manager.shutdown();

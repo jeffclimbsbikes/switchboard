@@ -6,6 +6,7 @@ import type {
   HistoryEntry,
   ModelInfo,
   PendingRequest,
+  SendResult,
   SessionState,
   SessionView,
   WaitResult,
@@ -23,8 +24,9 @@ How to work with it:
 - If the user wants to move on, that's fine: the agent keeps working and the user gets a notification when it finishes or needs them. sessions lists everything later.
 - To choose an agent or workspace, call agents when the user names a tool or model or you are unsure which fits, and pick by description; otherwise use the defaults. Tell the user which agent you used when it isn't the default. A session keeps its agent: start a new session to switch.
 - Use history when the user refers to earlier work ("the thing we built last month"): it searches live and archived sessions, and a session name returns its full summary.
+- You can send while a session is busy: the message is queued, any number can be, and they all go out together, in order, as the next turn once the current one ends. If the user wants it handled immediately ("interrupt", "stop and do this instead", "right now"), call send with now: true: it interrupts the current turn and delivers everything queued plus that message at once. Tell the user whether you queued or interrupted. While switchboard restarts, running turns finish and new messages queue; agents cut off by a restart carry on by themselves.
 - When the machine's instructions, skills or MCP servers changed, use refresh: it restarts idle sessions with their conversation intact, without sending a message.
-- Use stop only when the user asks (interrupt stops the current turn; close ends the session).`;
+- Use stop only when the user asks (interrupt stops the current turn and keeps the queue; clear_queue drops queued messages; close ends the session).`;
 
 const sessionArg = z.string().describe("Session name, e.g. “otter”.");
 
@@ -131,6 +133,23 @@ function report(view: SessionView, w: WaitResult) {
   });
 }
 
+function queuedResult(sent: SendResult) {
+  const where = sent.position && sent.position > 1 ? `number ${sent.position} in line` : "next in line";
+  const why =
+    sent.state === "waiting"
+      ? "is waiting on an answer"
+      : sent.state === "parked" || sent.state === "idle"
+        ? "is busy or switchboard is restarting"
+        : "is still working";
+  return result(
+    `“${sent.session}” ${why}. The message is queued (${where}) and goes out with its next turn, together with anything queued before it. To interrupt instead, send again with now: true.`,
+    {
+      ...sent,
+      next: "The message is queued. Tell the user it will be delivered when the agent finishes its current turn; keep following with wait if they want updates.",
+    },
+  );
+}
+
 function failure(err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
   const code = err instanceof SwitchboardError ? err.code : "internal";
@@ -223,12 +242,20 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
     {
       title: "Send a follow-up",
       description:
-        "Send the next message to a session (a follow-up, a correction, more context). Resumes parked sessions with their context. Returns within ~10 s.",
-      inputSchema: { session: sessionArg, message: z.string().min(1) },
+        "Send the next message to a session (a follow-up, a correction, more context). Resumes parked sessions with their context. If the session is busy (working, waiting on an answer, or running subagents) the message is queued and the result says so with its position: queued messages are delivered together, in order, as the next turn when the current one ends. Set now to true to interrupt the current turn instead and deliver all queued messages plus this one immediately (a pending question is cancelled); on an idle session it is a normal send. Returns within ~10 s.",
+      inputSchema: {
+        session: sessionArg,
+        message: z.string().min(1),
+        now: z
+          .boolean()
+          .optional()
+          .describe("Interrupt the current turn and deliver this (with anything queued) right away."),
+      },
     },
-    wrap(async ({ session, message }: { session: string; message: string }, caller) =>
-      settle(await manager.send(session, message, caller), caller),
-    ),
+    wrap(async ({ session, message, now }: { session: string; message: string; now?: boolean }, caller) => {
+      const sent = await manager.send(session, message, caller, now ? { now: true } : undefined);
+      return sent.delivery === "queued" ? queuedResult(sent) : settle(sent, caller);
+    }),
   );
 
   server.registerTool(
@@ -292,7 +319,7 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
     {
       title: "List sessions",
       description:
-        "List sessions with their state, how many subagents each has running, and latest activity, newest first.",
+        "List sessions with their state, how many subagents each has running, how many messages are queued for them, and latest activity, newest first.",
       inputSchema: {
         state: z.enum(["starting", "working", "waiting", "idle", "parked", "failed", "closed"]).optional(),
       },
@@ -304,7 +331,7 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
         ? list
             .map(
               (s) =>
-                `${s.session}: ${s.state}${s.pending ? " (needs you)" : ""}${s.subagents?.running ? ` · ${s.subagents.running} subagent${s.subagents.running === 1 ? "" : "s"} running` : ""} · ${s.agent} — ${s.title}`,
+                `${s.session}: ${s.state}${s.pending ? " (needs you)" : ""}${s.subagents?.running ? ` · ${s.subagents.running} subagent${s.subagents.running === 1 ? "" : "s"} running` : ""}${s.queued ? ` · ${s.queued} queued` : ""} · ${s.agent} — ${s.title}`,
             )
             .join("\n")
         : "No sessions.";
@@ -346,14 +373,24 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
     "stop",
     {
       title: "Stop a session",
-      description: "interrupt stops the current turn (the session stays usable); close ends the session.",
-      inputSchema: { session: sessionArg, mode: z.enum(["interrupt", "close"]).default("interrupt") },
+      description:
+        "interrupt stops the current turn (the session stays usable and its queued messages are kept for the next send); clear_queue drops the messages queued for the session without touching the turn; close ends the session.",
+      inputSchema: {
+        session: sessionArg,
+        mode: z.enum(["interrupt", "close", "clear_queue"]).default("interrupt"),
+      },
       annotations: { destructiveHint: true },
     },
-    wrap(async ({ session, mode }: { session: string; mode: "interrupt" | "close" }, caller) => {
-      const view = await manager.stop(session, mode, caller);
-      return result(`“${view.session}” is ${view.state}.`, { ...view, next: nextStep(view.state) });
-    }),
+    wrap(
+      async ({ session, mode }: { session: string; mode: "interrupt" | "close" | "clear_queue" }, caller) => {
+        const view = await manager.stop(session, mode, caller);
+        const text =
+          mode === "clear_queue"
+            ? `Cleared the queue for “${view.session}”; it is ${view.state}.`
+            : `“${view.session}” is ${view.state}.`;
+        return result(text, { ...view, next: nextStep(view.state) });
+      },
+    ),
   );
 
   server.registerTool(

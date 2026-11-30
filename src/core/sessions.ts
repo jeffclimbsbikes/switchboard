@@ -17,6 +17,7 @@ import type {
   HistoryResult,
   ModelInfo,
   RefreshReport,
+  SendResult,
   SessionState,
   SessionSummary,
   SessionView,
@@ -31,6 +32,7 @@ import {
   type DashboardApi,
   type SessionManagerApi,
   type StartInput,
+  type StopMode,
   SwitchboardError,
 } from "./api.js";
 import { ArchiveService } from "./archive.js";
@@ -38,7 +40,7 @@ import { HistoryService } from "./history.js";
 import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
-import { type SessionRow, SessionStore, type StoredEvent } from "./store.js";
+import { type QueuedRow, type SessionRow, SessionStore, type StoredEvent } from "./store.js";
 import { UsageService } from "./usage.js";
 
 export interface SessionManagerOptions {
@@ -60,6 +62,8 @@ interface Proc {
   launch?: LaunchInfo;
   /** What the agent was last asked, kept while the process has shown no sign of life. */
   turnText?: string;
+  /** Set while a send-now waits for the interrupted turn to report that it ended. */
+  cancelled?: () => void;
 }
 
 interface LaunchOptions {
@@ -87,10 +91,30 @@ const DASHBOARD_ACTIVITY_EVENTS = 60;
 const DASHBOARD_EVENT_CAP = 500;
 const DASHBOARD_FINISHED_SUBAGENTS = 20;
 const NO_SUBAGENTS: SubagentCounts = { running: 0, total: 0 };
+const DASHBOARD_QUEUE_CHARS = 300;
+/** How long a restart lets running turns finish before interrupting them to continue afterwards. */
+export const DRAIN_LIMIT_MS = 10 * 60_000;
+const DRAIN_POLL_MS = 200;
+const INTERRUPT_GRACE_MS = 10_000;
+const CARRY_ON_NOTE =
+  "Switchboard restarted while you were working, so your last turn was cut off. Any question or approval request you had pending was cancelled and background tasks may have stopped. Carry on where you left off; check what was already done before repeating steps.";
 const STATES: SessionState[] = ["starting", "working", "waiting", "idle", "parked", "failed", "closed"];
 
 function isExecuting(state: SessionState, subagents: SubagentCounts): boolean {
   return state === "working" || state === "starting" || subagents.running > 0;
+}
+
+function composeTurn(lead: string | undefined, messages: string[]): string {
+  const body = messages.join("\n\n");
+  if (lead) {
+    return messages.length ? `${lead}\n\nMessages that arrived in the meantime, in order:\n\n${body}` : lead;
+  }
+  if (messages.length <= 1) return body;
+  return `${messages.length} messages arrived while you were busy, in order:\n\n${body}`;
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 function unref(t: NodeJS.Timeout): NodeJS.Timeout {
@@ -111,6 +135,8 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private readonly historyService: HistoryService;
   private readonly live = new Map<string, Proc>();
   private readonly waiters = new Map<string, Set<Waiter>>();
+  private draining = false;
+  private readonly recovered: Promise<void>;
 
   constructor(options: SessionManagerOptions) {
     this.config = options.config;
@@ -131,7 +157,16 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       });
       this.history = (input, caller) => this.historyService.find(input, resolveAccess(this.config, caller));
     }
-    this.recover();
+    this.recovered = this.recover();
+  }
+
+  /** Resolves once sessions cut off by the last stop have been continued (or could not be). */
+  whenRecovered(): Promise<void> {
+    return this.recovered;
+  }
+
+  get isDraining(): boolean {
+    return this.draining;
   }
 
   agents(caller?: Caller): AgentInfo[] {
@@ -178,10 +213,11 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     const byState = Object.fromEntries(STATES.map((s) => [s, 0])) as Record<SessionState, number>;
     for (const row of rows) byState[row.state]++;
     const counts = this.store.subagentCounts();
+    const queues = this.store.queueCounts();
     const shown = rows.filter((r) => r.state !== "closed");
     const closed = rows.filter((r) => r.state === "closed").slice(-DASHBOARD_CLOSED_SHOWN);
     const sessions = [...shown, ...closed].map((row) =>
-      this.dashboardSession(row, access, row.state !== "closed", counts),
+      this.dashboardSession(row, access, row.state !== "closed", counts, queues),
     );
     const visibleAgents = this.agents(caller);
     const catalog: Record<string, ModelInfo[]> = {};
@@ -208,6 +244,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       }),
       workspaces: this.workspaces(caller),
       sessions,
+      ...(this.draining && { draining: true }),
       counts: {
         total: rows.length,
         live: sessions.filter((s) => s.live).length,
@@ -238,6 +275,9 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     return {
       session: this.dashboardSession(row, access, true),
       subagents: this.store.subagents(session, DASHBOARD_FINISHED_SUBAGENTS),
+      queue: this.store
+        .queue(session)
+        .map((q) => ({ id: q.id, at: q.at, text: truncate(q.text, DASHBOARD_QUEUE_CHARS) })),
       events: page.map((e) => ({ seq: e.seq, at: e.at, event: e.data })),
       lastSeq,
       hasMore: last !== undefined && last < lastSeq,
@@ -250,11 +290,12 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     access: Access,
     withActivity: boolean,
     counts: Map<string, SubagentCounts> = this.store.subagentCounts(),
+    queues: Map<string, number> = this.store.queueCounts(),
   ): DashboardSession {
     const activity = withActivity
       ? condenseActivity(this.store.lastEvents(row.name, DASHBOARD_ACTIVITY_EVENTS).map((e) => e.data))
       : [];
-    const { session: name, ...view } = this.viewOf(row);
+    const { session: name, ...view } = this.viewOf(row, queues.get(row.name) ?? 0);
     return {
       ...view,
       name,
@@ -271,6 +312,12 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
   async start(input: StartInput, caller?: Caller): Promise<SessionView> {
     const access = resolveAccess(this.config, caller);
+    if (this.draining) {
+      throw new SwitchboardError(
+        "switchboard is restarting and not starting new sessions. Try again in a minute; messages to existing sessions are queued.",
+        "busy",
+      );
+    }
     const prompt = input.prompt?.trim();
     if (!prompt) throw new SwitchboardError("What should the agent do? The prompt is empty.", "bad_input");
     const agentId = input.agent ?? access.defaultAgent;
@@ -328,34 +375,90 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     return this.view(name);
   }
 
-  async send(session: string, message: string, caller?: Caller): Promise<SessionView> {
+  async send(
+    session: string,
+    message: string,
+    caller?: Caller,
+    opts: { now?: boolean } = {},
+  ): Promise<SendResult> {
     const row = this.require(session, resolveAccess(this.config, caller));
     const text = message?.trim();
     if (!text) throw new SwitchboardError("There is no message to send.", "bad_input");
-    switch (row.state) {
-      case "closed":
-        throw new SwitchboardError(`${session} is closed. Start a new session instead.`, "closed");
-      case "working":
-      case "starting":
-        throw new SwitchboardError(
-          `${session} is still working. Wait for it to finish, or interrupt it.`,
-          "busy",
-        );
-      case "waiting":
-        throw new SwitchboardError(
-          `${session} is waiting for an answer. Respond to its request first.`,
-          "busy",
-        );
-      case "parked":
-      case "failed":
-        await this.resume(row);
-        break;
-      case "idle":
-        if (!this.live.get(session)?.session) await this.resume(row);
-        break;
+    if (row.state === "closed") {
+      throw new SwitchboardError(`${session} is closed. Start a new session instead.`, "closed");
     }
-    await this.beginTurn(session, text);
-    return this.view(session);
+    if (this.draining) return this.queueMessage(session, text);
+    const proc = this.live.get(session);
+    if (opts.now && (row.state === "working" || row.state === "waiting") && proc?.session) {
+      return this.sendNow(session, text, proc);
+    }
+    const busy = row.state === "working" || row.state === "starting" || row.state === "waiting";
+    if (busy || (!opts.now && this.store.runningSubagents(session) > 0))
+      return this.queueMessage(session, text);
+    if (row.state !== "idle" || !proc?.session) await this.resume(row);
+    await this.deliverQueued(session, undefined, [text]);
+    return { ...this.view(session), delivery: "sent" };
+  }
+
+  private queueMessage(session: string, text: string): SendResult {
+    const position = this.store.enqueue(session, text, this.stamp());
+    this.wake(session);
+    return { ...this.view(session), delivery: "queued", position };
+  }
+
+  private async sendNow(session: string, text: string, proc: Proc): Promise<SendResult> {
+    const position = this.store.enqueue(session, text, this.stamp());
+    const ended = new Promise<void>((resolve) => {
+      proc.cancelled = resolve;
+    });
+    const state = () => this.store.get(session)?.state;
+    try {
+      await proc.session?.interrupt();
+      if (state() === "working" || state() === "waiting") {
+        let timer: NodeJS.Timeout | undefined;
+        const grace = new Promise<void>((resolve) => {
+          timer = unref(setTimeout(resolve, INTERRUPT_GRACE_MS));
+        });
+        await Promise.race([ended, grace]);
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      this.append(session, { type: "note", text: `could not interrupt: ${messageOf(err)}` });
+    } finally {
+      proc.cancelled = undefined;
+    }
+    if (this.store.queueCount(session) === 0) return { ...this.view(session), delivery: "sent" };
+    if (state() === "idle" && this.live.get(session)?.session && !this.draining) {
+      await this.deliverQueued(session);
+      return { ...this.view(session), delivery: "sent" };
+    }
+    return { ...this.view(session), delivery: "queued", position };
+  }
+
+  /** Sends everything queued plus `extra`, in order, as one turn. A failed start puts the queue back. */
+  private async deliverQueued(session: string, lead?: string, extra: string[] = []): Promise<void> {
+    if (!this.live.get(session)?.session) throw new SwitchboardError(`${session} is not running.`, "busy");
+    const rows: QueuedRow[] = this.store.takeQueue(session);
+    const messages = [...rows.map((r) => r.text), ...extra];
+    if (!lead && messages.length === 0) return;
+    try {
+      await this.beginTurn(session, composeTurn(lead, messages));
+    } catch (err) {
+      this.store.restoreQueue(rows);
+      throw err;
+    }
+  }
+
+  private flushQueued(session: string): void {
+    if (this.draining || !this.live.get(session)?.session) return;
+    if (this.store.queueCount(session) === 0 || this.store.runningSubagents(session) > 0) return;
+    if (this.store.get(session)?.state !== "idle") return;
+    this.deliverQueued(session).catch((err) => {
+      this.append(session, {
+        type: "note",
+        text: `queued messages could not be delivered: ${messageOf(err)}`,
+      });
+    });
   }
 
   async respond(session: string, requestId: string, answer: string, caller?: Caller): Promise<SessionView> {
@@ -414,20 +517,25 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   list(filter: { state?: SessionState } = {}, caller?: Caller): SessionSummary[] {
     const access = resolveAccess(this.config, caller);
     const counts = this.store.subagentCounts();
+    const queues = this.store.queueCounts();
     return this.store
       .list(filter.state)
       .filter((row) => canSee(access, row.owner))
       .map((row) => ({
-        ...this.viewOf(row),
+        ...this.viewOf(row, queues.get(row.name) ?? 0),
         ...(row.lastActivity && { lastActivity: row.lastActivity }),
         ...(row.pending && { pending: row.pending }),
         subagents: counts.get(row.name) ?? NO_SUBAGENTS,
       }));
   }
 
-  async stop(session: string, mode: "interrupt" | "close", caller?: Caller): Promise<SessionView> {
+  async stop(session: string, mode: StopMode, caller?: Caller): Promise<SessionView> {
     const row = this.require(session, resolveAccess(this.config, caller));
     const proc = this.live.get(session);
+    if (mode === "clear_queue") {
+      this.store.clearQueue(session);
+      return this.view(session);
+    }
     if (mode === "interrupt") {
       if ((row.state === "working" || row.state === "waiting") && proc?.session)
         await proc.session.interrupt();
@@ -436,7 +544,8 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     if (row.state === "closed") return this.view(session);
     this.live.delete(session);
     if (proc) await this.retire(proc);
-    this.store.update(session, { state: "closed", pending: null, updatedAt: this.stamp() });
+    this.store.clearQueue(session);
+    this.store.update(session, { state: "closed", pending: null, carryOn: false, updatedAt: this.stamp() });
     this.append(session, { type: "note", text: "session closed" });
     return this.view(session);
   }
@@ -524,18 +633,79 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     for (const set of this.waiters.values()) for (const w of [...set]) w();
   }
 
-  private recover(): void {
+  /**
+   * Graceful stop for a restart: no new turns start (sends queue, start is refused), running turns get up to
+   * `limitMs` to finish, then whatever is still executing is interrupted and marked to continue on the next
+   * start. Returns the sessions it had to interrupt. Call `shutdown` afterwards.
+   */
+  async drain(limitMs = DRAIN_LIMIT_MS): Promise<string[]> {
+    this.draining = true;
+    const deadline = Date.now() + limitMs;
+    while (this.executing().length > 0 && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, DRAIN_POLL_MS));
+    }
+    const left = this.executing();
+    for (const row of left) {
+      this.store.update(row.name, { carryOn: true });
+      this.append(row.name, {
+        type: "note",
+        text: "switchboard is restarting; this turn was interrupted and continues after the restart",
+      });
+      const proc = this.live.get(row.name);
+      if ((row.state === "working" || row.state === "waiting") && proc?.session) {
+        await proc.session.interrupt().catch(() => {});
+      }
+    }
+    return left.map((r) => r.name);
+  }
+
+  private executing(): SessionRow[] {
+    const counts = this.store.subagentCounts();
+    return this.store
+      .list()
+      .filter((r) => r.state !== "closed" && isExecuting(r.state, counts.get(r.name) ?? NO_SUBAGENTS));
+  }
+
+  /**
+   * Parks everything left over from the last run. Sessions cut off mid-turn (state still working or waiting
+   * after a crash, interrupted by a drain, or with subagents running) are resumed and told to carry on;
+   * sessions with queued messages get them delivered.
+   */
+  private recover(): Promise<void> {
+    const withSubagents = new Set(this.store.sessionsWithRunningSubagents());
     this.store.stopSubagents(this.stamp());
+    const queues = this.store.queueCounts();
+    const targets: { name: string; cut: boolean }[] = [];
     for (const row of this.store.list()) {
-      if (!["starting", "working", "waiting", "idle"].includes(row.state)) continue;
-      this.store.update(row.name, { state: "parked", pending: null, updatedAt: this.stamp() });
-      if (row.state !== "idle") {
+      if (row.state === "closed") continue;
+      const live = ["starting", "working", "waiting", "idle"].includes(row.state);
+      const midTurn = ["starting", "working", "waiting"].includes(row.state);
+      const cut = midTurn || !!row.carryOn || (live && withSubagents.has(row.name));
+      if (live) this.store.update(row.name, { state: "parked", pending: null, updatedAt: this.stamp() });
+      if (row.carryOn) this.store.update(row.name, { carryOn: false });
+      if (cut) {
         this.append(row.name, {
           type: "note",
           text: "switchboard restarted; the last turn was interrupted",
         });
       }
+      if (cut || (row.state !== "failed" && (queues.get(row.name) ?? 0) > 0)) {
+        targets.push({ name: row.name, cut });
+      }
     }
+    return (async () => {
+      for (const { name, cut } of targets) {
+        try {
+          await this.resume(this.require(name));
+          await this.deliverQueued(name, cut ? CARRY_ON_NOTE : undefined);
+        } catch (err) {
+          this.append(name, {
+            type: "note",
+            text: `could not continue after the restart: ${messageOf(err)}`,
+          });
+        }
+      }
+    })();
   }
 
   private stamp(): string {
@@ -560,7 +730,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     return row;
   }
 
-  private viewOf(row: SessionRow): SessionView {
+  private viewOf(row: SessionRow, queued = this.store.queueCount(row.name)): SessionView {
     return {
       session: row.name,
       agent: row.agent,
@@ -569,6 +739,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       state: row.state,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      ...(queued > 0 && { queued }),
     };
   }
 
@@ -752,6 +923,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     }
     if (proc.launch && event.type !== "error") proc.launch.started = true;
     const waiting = (this.waiters.get(name)?.size ?? 0) > 0;
+    let flush = false;
     const line = condenseActivity([event])[0];
     const patch = { updatedAt: at, ...(line && { lastActivity: line }) };
     switch (event.type) {
@@ -770,6 +942,12 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       }
       case "turn_end": {
         this.clearNag(proc);
+        if (event.stopReason === "cancelled") proc.cancelled?.();
+        flush =
+          event.stopReason !== "cancelled" &&
+          !this.draining &&
+          this.store.queueCount(name) > 0 &&
+          this.store.runningSubagents(name) === 0;
         this.store.update(name, { ...patch, state: "idle", pending: null });
         this.store.addTurn(name, event);
         if (event.stopReason === "cancelled") this.store.stopSubagents(at, name);
@@ -777,7 +955,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         if (agent) this.usage.recordTurn({ name, agent }, at, event);
         this.armPark(name, proc);
         const reply = event.result ?? proc.lastText ?? "";
-        if (!waiting && event.stopReason !== "cancelled") {
+        if (!flush && !waiting && event.stopReason !== "cancelled") {
           this.notify(name, "done", reply.slice(0, NOTE_CHARS) || "finished");
         }
         break;
@@ -796,6 +974,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         this.store.update(name, patch);
     }
     this.append(name, event);
+    if (flush) this.flushQueued(name);
   }
 
   private onSubagent(name: string, event: Extract<DriverEvent, { type: "subagent" }>, at: string): void {
@@ -813,6 +992,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       this.store.endSubagent(id, event.status, at);
     }
     this.store.update(name, { updatedAt: at });
+    if (event.status !== "running") this.flushQueued(name);
   }
 
   private armPark(name: string, proc: Proc): void {

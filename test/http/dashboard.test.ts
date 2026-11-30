@@ -339,6 +339,31 @@ describe("dashboard history", () => {
   });
 });
 
+describe("queued messages on the dashboard", () => {
+  it("shows the queued count per session and the queue in the detail, truncated, and the drain state", async () => {
+    const t = await boot({ auth: { login: "none" } });
+    const busy = await t.manager.start({ prompt: "slow 60000" });
+    await t.manager.send(busy.session, "first");
+    await t.manager.send(busy.session, "x".repeat(1000));
+    const state = (await (await t.get("/dashboard/api/state?tools=0")).json()) as {
+      sessions: { name: string; queued?: number }[];
+      draining?: boolean;
+    };
+    expect(state.sessions.find((x) => x.name === busy.session)?.queued).toBe(2);
+    expect(state.draining).toBeUndefined();
+    const detail = (await (await t.get(`/dashboard/api/sessions/${busy.session}`)).json()) as {
+      queue: { text: string }[];
+    };
+    expect(detail.queue.map((q) => q.text.length)).toEqual([5, 300]);
+    void t.manager.drain(50);
+    await new Promise((r) => setTimeout(r, 20));
+    const draining = (await (await t.get("/dashboard/api/state?tools=0")).json()) as { draining?: boolean };
+    expect(draining.draining).toBe(true);
+    const html = await (await t.get("/dashboard")).text();
+    expect(html).toContain('id="dqueue"');
+  });
+});
+
 describe("subagents on the dashboard", () => {
   type Sub = { description: string; agentType?: string; model?: string; status: string; endedAt?: string };
   type State = {

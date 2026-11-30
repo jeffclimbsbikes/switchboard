@@ -5,12 +5,15 @@ import type {
   HistoryQuery,
   HistoryResult,
   RefreshReport,
+  SendResult,
   SessionState,
   SessionSummary,
   SessionView,
   WaitResult,
   WorkspaceInfo,
 } from "../types.js";
+
+export type StopMode = "interrupt" | "close" | "clear_queue";
 
 export interface StartInput {
   prompt: string;
@@ -29,8 +32,14 @@ export interface SessionManagerApi {
   workspaces(caller?: Caller): WorkspaceInfo[];
   /** Spawns the agent and sends the first prompt; returns as soon as the turn is running. */
   start(input: StartInput, caller?: Caller): Promise<SessionView>;
-  /** Next turn. Resumes a parked or failed session first. Throws if a turn is running or a request is pending. */
-  send(session: string, message: string, caller?: Caller): Promise<SessionView>;
+  /**
+   * Next turn. Resumes a parked or failed session first. While the session is working, waiting on a request,
+   * running subagents, or switchboard is draining for a restart, the message is queued instead (any number
+   * can be); queued messages go out together, in order, as one turn when the current one ends, or with the
+   * next send to an idle session. `now` interrupts the current turn (cancelling a pending request) and
+   * delivers everything queued plus this message as one turn at once; on an idle session it is a plain send.
+   */
+  send(session: string, message: string, caller?: Caller, opts?: { now?: boolean }): Promise<SendResult>;
   /**
    * Answer the pending request. `answer` is what the user said: an option label (case-insensitive),
    * an option number ("2"), "allow"/"yes"/"deny"/"no"/"always" for approvals, or free text.
@@ -46,7 +55,11 @@ export interface SessionManagerApi {
   usageHint?(caller?: Caller): string | undefined;
   /** Search live and archived sessions, or read one session's summary. Optional: stubs may omit it. */
   history?(input: HistoryQuery, caller?: Caller): Promise<HistoryResult>;
-  stop(session: string, mode: "interrupt" | "close", caller?: Caller): Promise<SessionView>;
+  /**
+   * `interrupt` stops the current turn and keeps the queue; `clear_queue` drops the queued messages and
+   * leaves the turn alone; `close` ends the session (and drops its queue).
+   */
+  stop(session: string, mode: StopMode, caller?: Caller): Promise<SessionView>;
   /**
    * Restart an idle (live) session's agent process with the same conversation, so it reloads its
    * instructions, skills and MCP servers; a parked session is resumed now. No turn is started and the

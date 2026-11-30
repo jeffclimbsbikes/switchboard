@@ -201,6 +201,11 @@ tr.pick:hover td{background:rgba(255,255,255,.03)}
 .scard.st-failed{border-left-color:var(--bad)}
 .scard .name{font:650 15px var(--mono)}
 .b-subs{color:var(--ind);border-color:rgba(129,140,248,.5)}
+.b-queued{color:var(--warn);border-color:rgba(255,194,74,.5)}
+.queue{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.q-row{background:rgba(0,0,0,.2);border-left:3px solid var(--warn);border-radius:4px;padding:8px 10px;display:grid;gap:3px;overflow-wrap:anywhere;white-space:pre-wrap}
+.q-row .qm{font:11.5px var(--mono);color:var(--silk-3)}
+.drainnote{margin-top:12px;padding:8px 12px;border:1.5px solid var(--warn);border-radius:6px;background:rgba(255,194,74,.08);font-size:14px}
 .now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .now .big{background:rgba(0,0,0,.22);border:1.5px solid var(--line);border-radius:6px;padding:10px 14px;display:grid;gap:2px;min-width:0}
 .now .big b{font:800 clamp(30px,8vw,46px)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--silk-3)}
@@ -339,6 +344,7 @@ __LOGIN_HTML__
 <div id="dmeta"></div>
 <div id="dpending"></div>
 <div id="dsubs"></div>
+<div id="dqueue"></div>
 <div class="sublab">Timeline</div>
 <div class="note" id="dnote"></div>
 <ol class="tl" id="timeline"></ol>
@@ -486,6 +492,10 @@ __LOGIN_HTML__
     return n > 0 ? h("span", { class: "badge b-subs", title: "subagents running now" }, plural(n, "subagent") + " running") : null;
   }
 
+  function queuedBadge(s) {
+    return s.queued > 0 ? h("span", { class: "badge b-queued", title: "messages waiting for the next turn" }, s.queued + " queued") : null;
+  }
+
   function isExecuting(s) {
     return s.state === "working" || s.state === "starting" || (s.subagents && s.subagents.running > 0 && s.state !== "closed");
   }
@@ -505,6 +515,7 @@ __LOGIN_HTML__
       agentBadge(s.agent),
       pill(s.state),
       subsBadge(s),
+      queuedBadge(s),
       h("span", { class: "sp" }),
       h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt))),
       h("div", { class: "sub" }, s.title),
@@ -528,6 +539,7 @@ __LOGIN_HTML__
     kids.push(busy.length
       ? h("div", { class: "nowlist" }, busy.map(nowRow))
       : h("div", { class: "empty", style: "margin-top:12px" }, "Nothing is executing right now."));
+    if (state.draining) kids.unshift(h("div", { class: "drainnote" }, "switchboard is restarting: running turns are finishing, new messages are queued and new sessions are refused until it is back."));
     root.appendChild(part("LIVE · executing now", "wide", kids));
   }
 
@@ -547,6 +559,7 @@ __LOGIN_HTML__
         agentBadge(s.agent),
         pill(s.state),
         subsBadge(s),
+        queuedBadge(s),
         h("span", { class: "sp" }),
         h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt)))),
       h("div", { class: "title" }, s.title),
@@ -977,7 +990,7 @@ __LOGIN_HTML__
 
   function render() {
     if (!state) return;
-    var key = JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
+    var key = JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
     renderHeader();
     if (key === lastKey) return;
     lastKey = key;
@@ -1137,6 +1150,17 @@ __LOGIN_HTML__
     box.appendChild(h("ul", { class: "subs" }, list.map(subRow)));
   }
 
+  function renderQueue(list) {
+    var box = clear($("dqueue"));
+    if (!list || !list.length) return;
+    box.appendChild(sublab("Queued messages", list.length + " waiting for the next turn"));
+    box.appendChild(h("ul", { class: "queue" }, list.map(function (q, i) {
+      return h("li", { class: "q-row" },
+        h("div", { class: "qm" }, "#" + (i + 1) + " · queued " + clock(q.at)),
+        h("div", null, q.text));
+    })));
+  }
+
   function fetchDetail() {
     var d = drawer;
     var name = d.name;
@@ -1147,6 +1171,7 @@ __LOGIN_HTML__
       d.missing = false;
       drawerMeta(res.session);
       renderSubagents(res.subagents);
+      renderQueue(res.queue);
       var body = $("dbody");
       var stick = !d.loaded || body.scrollHeight - body.scrollTop - body.clientHeight < 60;
       var list = $("timeline");
@@ -1187,6 +1212,7 @@ __LOGIN_HTML__
     clear($("dmeta"));
     clear($("dpending"));
     clear($("dsubs"));
+    clear($("dqueue"));
     if (s) drawer.detail = s;
     $("scrim").classList.add("open");
     $("drawer").classList.add("open");

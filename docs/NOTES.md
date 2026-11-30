@@ -115,3 +115,48 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
 - Dashboard: leads with an "executing now" panel (sessions working, subagents
   running, waiting on you, then each busy session), then the session board
   (running work first within groups), then agents and usage. Same polling.
+
+## Message queue, send now, and restarts that keep the work
+- Owner's ask: queue messages to a busy agent, force one through like an
+  interrupt (everything queued goes with it, as Claude Code does), and restarting
+  switchboard must not end agents' work.
+- Queue: table `queued_messages (id, session, text, at)`, `CREATE TABLE IF NOT
+  EXISTS`. `send` queues when the session is working, starting, waiting, or idle
+  with subagents running, or while draining. It returns `delivery: "queued"` and
+  `position`; `SessionView.queued` is the count (omitted at 0).
+- Delivery: on a turn that ends normally, with no subagents still running, the
+  whole queue is taken in one step and sent as one turn (rows are deleted before
+  the prompt and restored if it fails, so nothing is lost or sent twice). A
+  cancelled turn does not flush: `stop` interrupt keeps the queue until the next
+  send, which carries it. Joining: one message as is; several as `N messages
+  arrived while you were busy, in order:` and the messages separated by blank
+  lines. The prompt event in the log holds the joined text.
+- `send` with `now: true`: enqueue, interrupt, wait (up to 10 s) for the cancelled
+  turn_end, then deliver the queue. If the turn happened to end by itself, the
+  normal flush already delivered it. On an idle session (even one with background
+  subagents) it is a plain send. No separate `interrupt_and_send` tool: one flag
+  keeps the surface small. `stop` gained `clear_queue` for the same reason.
+- Idle sessions with running subagents queue because the owner defined them as
+  executing; the queue goes out when the last subagent ends. A subagent row that
+  never ends would hold it (use `now`); that risk already existed for parking.
+- Restarts: `drain(limit)` (cli: SIGTERM/SIGINT, limit `DRAIN_LIMIT_MS` = 10 min,
+  a constant: nobody asked for a knob). While draining, sends queue and `start` is
+  refused (`busy`, "restarting, try again"): refusing is simpler than creating a
+  session that cannot launch. Waiting sessions do not hold the drain (a person
+  may take hours). At the limit, executing sessions get `carry_on = 1`, a note,
+  and an interrupt. Second signal exits immediately.
+- Recovery on start: sessions in `starting`/`working`/`waiting`, marked
+  `carry_on`, or idle with running subagents were cut off; they are parked, then
+  resumed and sent a short note (switchboard restarted, last turn cut off, pending
+  request cancelled, carry on and check what was done) plus their queue. A crash
+  and a kill look the same as a drain timeout. Sessions with only a queue get it
+  delivered, including ones the owner had stopped with `interrupt` (so a restart
+  delivers a stop-kept queue). Idle sessions stay parked. Failures to continue
+  are a note in the session, not a crash. `whenRecovered()` resolves when done.
+- Cost: a continued session spends tokens at startup; capacity limits apply
+  (sessions beyond `max_live_sessions` get a note and stay parked, their queue kept).
+- The service manager's stop timeout must exceed the drain limit (systemd
+  `TimeoutStopSec`), and `KillMode` must not kill agent children before the
+  drain ends; that lives in the deployer's unit, not here.
+- Dashboard stays read-only: queued badge, queue list in the drawer, and a
+  "restarting" notice while draining.
