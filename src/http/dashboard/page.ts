@@ -60,12 +60,12 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .refresh.offline .dot,.refresh.denied .dot{background:var(--bad)}
 .refresh.paused .dot{background:var(--warn)}
 .banner{position:relative;z-index:1;max-width:1240px;margin:0 auto 14px;padding:10px 12px;border-radius:6px;background:rgba(255,107,94,.1);border:1.5px solid var(--bad);color:#ffc7c1;font-size:14px}
-.summary{grid-column:1/-1;list-style:none;display:grid;grid-template-columns:repeat(7,1fr);gap:1.5px;border:1.5px solid var(--line);border-radius:6px;overflow:hidden;background:var(--line)}
+.summary{grid-column:1/-1;list-style:none;display:grid;grid-template-columns:repeat(8,1fr);gap:1.5px;border:1.5px solid var(--line);border-radius:6px;overflow:hidden;background:var(--line)}
 .summary span{overflow-wrap:anywhere}
 .summary li{padding:8px 11px;background:#0b3228;display:grid;gap:1px;align-content:start;min-width:0}
 .summary b{font:650 20px/1.2 var(--mono);color:var(--silk);white-space:nowrap;font-variant-numeric:tabular-nums}
 .summary b small{font-size:13px;color:var(--silk-3);font-weight:500}
-.summary .k-working b{color:var(--ind)}
+.summary .k-working b,.summary .k-subs b{color:var(--ind)}
 .summary .k-idle b{color:var(--good)}
 .summary .k-failed.on b{color:var(--bad)}
 .summary .k-waiting.hot{background:#3a3414;box-shadow:inset 0 0 0 1.5px var(--warn)}
@@ -73,7 +73,7 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .summary .k-waiting.hot span{color:var(--warn)}
 @media(max-width:820px){.summary{grid-template-columns:repeat(6,1fr)}
 .summary li{grid-column:span 2}
-.summary .k-total{grid-column:span 6}
+.summary .k-total{grid-column:span 4}
 .summary.hot .k-total{grid-column:span 2}
 .summary.hot .k-waiting{grid-column:span 6;order:-1}}
 .board{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
@@ -81,7 +81,7 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .part::before,.part::after{content:"";position:absolute;top:9px;width:9px;height:9px;border-radius:50%;border:2px solid var(--copper);background:var(--mask)}
 .part::before{left:9px}.part::after{right:9px}
 .part.wide{grid-column:1/-1}
-@media(max-width:480px){.part{padding:30px 12px 14px}}
+@media(max-width:480px){.part{padding:30px 12px 14px}.now{gap:6px}.now .big{padding:8px 10px}}
 .refdes{position:absolute;top:8px;left:26px;right:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--silk-2)}
 .refdes .count{color:var(--silk-3);margin-left:6px}
 .hero{font:750 54px/1 var(--mono);letter-spacing:-.03em;color:var(--silk);font-variant-numeric:tabular-nums}
@@ -110,8 +110,9 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .b-ind{color:var(--ind);border-color:rgba(129,140,248,.5)}
 .pill{display:inline-flex;align-items:center;gap:6px;border-radius:10px;padding:1px 9px 1px 7px;font:600 10.5px/16px var(--mono);letter-spacing:.08em;border:1px solid currentColor;text-transform:uppercase;white-space:nowrap}
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.s-running{color:var(--ind)}.s-completed{color:var(--good)}.s-stopped{color:var(--silk-2)}
 .s-waiting{color:var(--warn)}.s-working,.s-starting{color:var(--ind)}.s-idle{color:var(--good)}.s-failed{color:var(--bad)}.s-parked{color:var(--silk-2)}.s-closed{color:var(--silk-3)}
-.pill.s-working::before,.pill.s-starting::before{animation:pulse2 1.6s ease-in-out infinite}
+.pill.s-working::before,.pill.s-starting::before,.pill.s-running::before{animation:pulse2 1.6s ease-in-out infinite}
 @keyframes pulse2{0%,100%{opacity:1}50%{opacity:.35}}
 .livedot{width:8px;height:8px;border-radius:50%;background:#3b4a43;flex:none}
 .livedot.on{background:var(--good);box-shadow:0 0 8px var(--good)}
@@ -199,6 +200,26 @@ tr.pick:hover td{background:rgba(255,255,255,.03)}
 .scard.st-idle{border-left-color:var(--good)}
 .scard.st-failed{border-left-color:var(--bad)}
 .scard .name{font:650 15px var(--mono)}
+.b-subs{color:var(--ind);border-color:rgba(129,140,248,.5)}
+.now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.now .big{background:rgba(0,0,0,.22);border:1.5px solid var(--line);border-radius:6px;padding:10px 14px;display:grid;gap:2px;min-width:0}
+.now .big b{font:800 clamp(30px,8vw,46px)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--silk-3)}
+.now .big span{font:11px var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--silk-3)}
+.now .big.on{border-color:var(--ind)}.now .big.on b{color:var(--ind)}
+.now .big.hot{border-color:var(--warn);background:rgba(255,194,74,.08)}.now .big.hot b{color:var(--warn)}
+.nowlist{display:grid;gap:6px;margin-top:12px}
+.nrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;background:rgba(0,0,0,.2);border-left:3px solid var(--ind);border-radius:4px;padding:8px 12px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.nrow:hover{background:rgba(0,0,0,.3)}
+.nrow.st-waiting{border-left-color:var(--warn)}
+.nrow .name{font:650 15px var(--mono)}
+.nrow .sub{flex:1 1 100%;font:13px var(--sans);color:var(--silk-2)}
+.nrow .act{flex:1 1 100%;margin:0}
+.nrow:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.subs{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.sub-row{background:rgba(0,0,0,.2);border-left:3px solid var(--line);border-radius:4px;padding:8px 10px;display:grid;gap:3px;overflow-wrap:anywhere}
+.sub-row.run{border-left-color:var(--ind)}.sub-row.completed{border-left-color:var(--good)}.sub-row.failed{border-left-color:var(--bad)}
+.sub-row .sd{font-weight:600}
+.sub-row .sm{font:11.5px var(--mono);color:var(--silk-3);display:flex;flex-wrap:wrap;gap:2px 12px}
 .age{color:var(--silk-3);font:11.5px var(--mono);font-variant-numeric:tabular-nums}
 .title{margin:6px 0 2px;font-weight:600}
 .act{font:12px var(--mono);color:var(--silk-3);margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -317,6 +338,7 @@ __LOGIN_HTML__
 <div class="db" id="dbody">
 <div id="dmeta"></div>
 <div id="dpending"></div>
+<div id="dsubs"></div>
 <div class="sublab">Timeline</div>
 <div class="note" id="dnote"></div>
 <ol class="tl" id="timeline"></ol>
@@ -459,6 +481,56 @@ __LOGIN_HTML__
   }
   function openSession(n) { location.hash = "#session/" + encodeURIComponent(n); }
 
+  function subsBadge(s) {
+    var n = s.subagents ? s.subagents.running : 0;
+    return n > 0 ? h("span", { class: "badge b-subs", title: "subagents running now" }, plural(n, "subagent") + " running") : null;
+  }
+
+  function isExecuting(s) {
+    return s.state === "working" || s.state === "starting" || (s.subagents && s.subagents.running > 0 && s.state !== "closed");
+  }
+
+  function nowRow(s) {
+    var last = s.activity.length ? s.activity[s.activity.length - 1] : s.lastActivity;
+    return h("div", {
+      class: "nrow st-" + s.state, role: "button", tabindex: "0",
+      "aria-label": "Open session " + s.name,
+      onclick: function () { openSession(s.name); },
+      onkeydown: function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSession(s.name); }
+      }
+    },
+      h("span", { class: "livedot" + (s.live ? " on" : "") }),
+      h("span", { class: "name" }, s.name),
+      agentBadge(s.agent),
+      pill(s.state),
+      subsBadge(s),
+      h("span", { class: "sp" }),
+      h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt))),
+      h("div", { class: "sub" }, s.title),
+      last ? h("div", { class: "act" }, last) : null);
+  }
+
+  function renderNow(root) {
+    var c = state.counts;
+    var waiting = c.byState.waiting;
+    var busy = state.sessions.filter(function (s) { return isExecuting(s) || s.state === "waiting"; })
+      .sort(function (a, b) {
+        var wa = a.state === "waiting" ? 0 : 1, wb = b.state === "waiting" ? 0 : 1;
+        if (wa !== wb) return wa - wb;
+        var d = (b.subagents ? b.subagents.running : 0) - (a.subagents ? a.subagents.running : 0);
+        return d !== 0 ? d : Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      });
+    var kids = [h("div", { class: "now" },
+      h("div", { class: "big" + (c.executing > 0 ? " on" : "") }, h("b", null, c.executing), h("span", null, c.executing === 1 ? "session working now" : "sessions working now")),
+      h("div", { class: "big" + (c.subagentsRunning > 0 ? " on" : "") }, h("b", null, c.subagentsRunning), h("span", null, c.subagentsRunning === 1 ? "subagent running" : "subagents running")),
+      h("div", { class: "big" + (waiting > 0 ? " hot" : "") }, h("b", null, waiting), h("span", null, "waiting on you")))];
+    kids.push(busy.length
+      ? h("div", { class: "nowlist" }, busy.map(nowRow))
+      : h("div", { class: "empty", style: "margin-top:12px" }, "Nothing is executing right now."));
+    root.appendChild(part("LIVE · executing now", "wide", kids));
+  }
+
   function sessionCard(s) {
     var last = s.activity.length ? s.activity[s.activity.length - 1] : s.lastActivity;
     return h("div", {
@@ -474,6 +546,7 @@ __LOGIN_HTML__
         h("span", { class: "name" }, s.name),
         agentBadge(s.agent),
         pill(s.state),
+        subsBadge(s),
         h("span", { class: "sp" }),
         h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt)))),
       h("div", { class: "title" }, s.title),
@@ -500,7 +573,8 @@ __LOGIN_HTML__
     clear(kp);
     add(kp, [
       kpi("k-live", c.live, "live agents", h("small", null, " / " + c.maxLive)),
-      kpi("k-working", b.working + b.starting, "working"),
+      kpi("k-working", c.executing, "working"),
+      kpi("k-subs", c.subagentsRunning, "subagents"),
       kpi("k-waiting" + (waiting > 0 ? " hot" : ""), waiting, "waiting on you"),
       kpi("k-idle", b.idle, "idle"),
       kpi("k-parked", b.parked, "parked"),
@@ -568,14 +642,23 @@ __LOGIN_HTML__
     root.lastChild.firstChild.appendChild(h("span", { class: "count" }, state.agents.length + " ready"));
   }
 
+  function groupOf(s) {
+    if (s.state === "idle" && isExecuting(s)) return "working";
+    for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].states.indexOf(s.state) >= 0) return GROUPS[i].id;
+    return "idle";
+  }
+
   function renderSessions(root) {
-    var sessions = state.sessions.slice().sort(function (a, b) { return Date.parse(b.updatedAt) - Date.parse(a.updatedAt); });
+    var sessions = state.sessions.slice().sort(function (a, b) {
+      var d = (b.subagents ? b.subagents.running : 0) - (a.subagents ? a.subagents.running : 0);
+      return d !== 0 ? d : Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+    });
     var total = state.counts.byState;
     var kids = [];
     GROUPS.forEach(function (g) {
-      var list = sessions.filter(function (s) { return g.states.indexOf(s.state) >= 0; });
+      var list = sessions.filter(function (s) { return groupOf(s) === g.id; });
       if (!list.length) return;
-      var count = g.states.reduce(function (n, st) { return n + total[st]; }, 0);
+      var count = g.id === "closed" ? total.closed : list.length;
       var grid = h("div", { class: "grid" }, list.map(sessionCard));
       if (g.id === "closed") {
         var det = h("details", { class: "closed", ontoggle: function (e) { closedOpen = e.target.open; } },
@@ -901,9 +984,10 @@ __LOGIN_HTML__
     renderTabs();
     renderKpis();
     var main = clear($("main"));
+    renderNow(main);
+    renderSessions(main);
     renderAgents(main);
     renderUsage(main);
-    renderSessions(main);
     var tb = clear($("tabbody"));
     if (tab === "tools") renderTools(tb);
     else if (tab === "archive" && state.archive) renderArchive(tb);
@@ -1032,6 +1116,27 @@ __LOGIN_HTML__
     }
   }
 
+  function subRow(a) {
+    var running = a.status === "running";
+    var end = a.endedAt ? Date.parse(a.endedAt) : nowMs();
+    var meta = [a.agentType, a.model].filter(Boolean).join(" · ");
+    return h("li", { class: "sub-row " + (running ? "run" : a.status) },
+      h("div", { class: "sd" }, a.description || "subagent"),
+      h("div", { class: "sm" },
+        h("span", { class: "pill s-" + a.status }, a.status),
+        meta ? h("span", null, meta) : null,
+        h("span", { title: fullTime(a.startedAt) }, "started " + clock(a.startedAt)),
+        h("span", null, (running ? "running " : "took ") + dur(Math.max(0, end - Date.parse(a.startedAt))))));
+  }
+
+  function renderSubagents(list) {
+    var box = clear($("dsubs"));
+    if (!list || !list.length) return;
+    var running = list.filter(function (a) { return a.status === "running"; }).length;
+    box.appendChild(sublab("Subagents", running + " running · " + list.length + " shown"));
+    box.appendChild(h("ul", { class: "subs" }, list.map(subRow)));
+  }
+
   function fetchDetail() {
     var d = drawer;
     var name = d.name;
@@ -1041,6 +1146,7 @@ __LOGIN_HTML__
       d.detail = res.session;
       d.missing = false;
       drawerMeta(res.session);
+      renderSubagents(res.subagents);
       var body = $("dbody");
       var stick = !d.loaded || body.scrollHeight - body.scrollTop - body.clientHeight < 60;
       var list = $("timeline");
@@ -1080,6 +1186,7 @@ __LOGIN_HTML__
     $("dhead").appendChild(h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeDrawer }, "×"));
     clear($("dmeta"));
     clear($("dpending"));
+    clear($("dsubs"));
     if (s) drawer.detail = s;
     $("scrim").classList.add("open");
     $("drawer").classList.add("open");

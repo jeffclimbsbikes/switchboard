@@ -1,6 +1,14 @@
 import type { Db } from "../db.js";
 import type { DriverEvent } from "../drivers/driver.js";
-import type { PendingRequest, SessionState, TokenUsage, UsageTotals } from "../types.js";
+import type {
+  PendingRequest,
+  SessionState,
+  SubagentCounts,
+  SubagentInfo,
+  SubagentStatus,
+  TokenUsage,
+  UsageTotals,
+} from "../types.js";
 
 export type StoredEventData =
   | DriverEvent
@@ -69,6 +77,17 @@ export function migrate(db: Db): void {
       data TEXT NOT NULL,
       PRIMARY KEY (session, seq)
     );
+    CREATE TABLE IF NOT EXISTS subagents (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      description TEXT NOT NULL,
+      agent_type TEXT,
+      model TEXT,
+      status TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      ended_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS subagents_session ON subagents (session_id, status);
   `);
   const columns = db.prepare("PRAGMA table_info(sessions)").all();
   if (!columns.some((c) => c.name === "owner")) db.exec("ALTER TABLE sessions ADD COLUMN owner TEXT");
@@ -201,6 +220,7 @@ export class SessionStore {
     this.db.exec("BEGIN");
     try {
       this.db.prepare("DELETE FROM events WHERE session = ?").run(name);
+      this.db.prepare("DELETE FROM subagents WHERE session_id = ?").run(name);
       const usage = this.db
         .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'usage_turns'")
         .get();
@@ -223,6 +243,84 @@ export class SessionStore {
          tokens_cache_write = tokens_cache_write + ? WHERE name = ?`,
       )
       .run(spent.costUsd ?? 0, t?.input ?? 0, t?.output ?? 0, t?.cacheRead ?? 0, t?.cacheWrite ?? 0, name);
+  }
+
+  /** Starts a subagent, or refreshes the details of one already running. Ids are unique across sessions. */
+  startSubagent(sub: {
+    id: string;
+    session: string;
+    description?: string;
+    agentType?: string;
+    model?: string;
+    at: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO subagents (id, session_id, description, agent_type, model, status, started_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, 'running', ?, NULL)
+         ON CONFLICT(id) DO UPDATE SET
+           description = CASE WHEN excluded.description <> '' THEN excluded.description ELSE description END,
+           agent_type = COALESCE(excluded.agent_type, agent_type),
+           model = COALESCE(excluded.model, model),
+           started_at = CASE WHEN status = 'running' THEN started_at ELSE excluded.started_at END,
+           ended_at = NULL,
+           status = 'running'`,
+      )
+      .run(sub.id, sub.session, sub.description ?? "", sub.agentType ?? null, sub.model ?? null, sub.at);
+  }
+
+  /** Ends a running subagent; no-op when it is unknown or already ended. */
+  endSubagent(id: string, status: Exclude<SubagentStatus, "running">, at: string): void {
+    this.db
+      .prepare("UPDATE subagents SET status = ?, ended_at = ? WHERE id = ? AND status = 'running'")
+      .run(status, at, id);
+  }
+
+  /** Marks every running subagent of one session, or of all sessions, as stopped. */
+  stopSubagents(at: string, session?: string): number {
+    const r = session
+      ? this.db
+          .prepare(
+            "UPDATE subagents SET status = 'stopped', ended_at = ? WHERE status = 'running' AND session_id = ?",
+          )
+          .run(at, session)
+      : this.db
+          .prepare("UPDATE subagents SET status = 'stopped', ended_at = ? WHERE status = 'running'")
+          .run(at);
+    return Number(r.changes);
+  }
+
+  subagentCounts(): Map<string, SubagentCounts> {
+    const rows = this.db
+      .prepare(
+        "SELECT session_id, COUNT(*) AS total, SUM(status = 'running') AS running FROM subagents GROUP BY session_id",
+      )
+      .all();
+    return new Map(
+      rows.map((r) => [r.session_id as string, { running: Number(r.running), total: Number(r.total) }]),
+    );
+  }
+
+  /** Running ones first (oldest start first), then the most recently finished, at most `finished` of those. */
+  subagents(session: string, finished = 20): SubagentInfo[] {
+    const toInfo = (r: Raw): SubagentInfo => ({
+      id: r.id as string,
+      description: r.description as string,
+      ...(r.agent_type != null && { agentType: r.agent_type as string }),
+      ...(r.model != null && { model: r.model as string }),
+      status: r.status as SubagentStatus,
+      startedAt: r.started_at as string,
+      ...(r.ended_at != null && { endedAt: r.ended_at as string }),
+    });
+    const running = this.db
+      .prepare("SELECT * FROM subagents WHERE session_id = ? AND status = 'running' ORDER BY started_at, id")
+      .all(session);
+    const done = this.db
+      .prepare(
+        "SELECT * FROM subagents WHERE session_id = ? AND status <> 'running' ORDER BY ended_at DESC, id LIMIT ?",
+      )
+      .all(session, finished);
+    return [...running, ...done].map(toInfo);
   }
 
   appendEvent(session: string, at: string, data: StoredEventData): number {

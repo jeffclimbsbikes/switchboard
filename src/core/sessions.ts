@@ -20,6 +20,7 @@ import type {
   SessionState,
   SessionSummary,
   SessionView,
+  SubagentCounts,
   WaitResult,
   WorkspaceInfo,
 } from "../types.js";
@@ -50,6 +51,7 @@ export interface SessionManagerOptions {
 }
 
 interface Proc {
+  name?: string;
   session?: AgentSession;
   dead: boolean;
   lastText?: string;
@@ -83,7 +85,13 @@ const LAUNCH_RETRY_WINDOW_MS = 10_000;
 const DASHBOARD_CLOSED_SHOWN = 100;
 const DASHBOARD_ACTIVITY_EVENTS = 60;
 const DASHBOARD_EVENT_CAP = 500;
+const DASHBOARD_FINISHED_SUBAGENTS = 20;
+const NO_SUBAGENTS: SubagentCounts = { running: 0, total: 0 };
 const STATES: SessionState[] = ["starting", "working", "waiting", "idle", "parked", "failed", "closed"];
+
+function isExecuting(state: SessionState, subagents: SubagentCounts): boolean {
+  return state === "working" || state === "starting" || subagents.running > 0;
+}
 
 function unref(t: NodeJS.Timeout): NodeJS.Timeout {
   t.unref?.();
@@ -169,10 +177,11 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     const rows = this.store.list().filter((row) => canSee(access, row.owner));
     const byState = Object.fromEntries(STATES.map((s) => [s, 0])) as Record<SessionState, number>;
     for (const row of rows) byState[row.state]++;
+    const counts = this.store.subagentCounts();
     const shown = rows.filter((r) => r.state !== "closed");
     const closed = rows.filter((r) => r.state === "closed").slice(-DASHBOARD_CLOSED_SHOWN);
     const sessions = [...shown, ...closed].map((row) =>
-      this.dashboardSession(row, access, row.state !== "closed"),
+      this.dashboardSession(row, access, row.state !== "closed", counts),
     );
     const visibleAgents = this.agents(caller);
     const catalog: Record<string, ModelInfo[]> = {};
@@ -204,6 +213,8 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         live: sessions.filter((s) => s.live).length,
         maxLive: this.config.max_live_sessions,
         byState,
+        executing: sessions.filter((s) => isExecuting(s.state, s.subagents)).length,
+        subagentsRunning: sessions.reduce((n, s) => n + s.subagents.running, 0),
       },
       ...(archive && { archive }),
     };
@@ -226,6 +237,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     const last = page.at(-1)?.seq;
     return {
       session: this.dashboardSession(row, access, true),
+      subagents: this.store.subagents(session, DASHBOARD_FINISHED_SUBAGENTS),
       events: page.map((e) => ({ seq: e.seq, at: e.at, event: e.data })),
       lastSeq,
       hasMore: last !== undefined && last < lastSeq,
@@ -233,7 +245,12 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     };
   }
 
-  private dashboardSession(row: SessionRow, access: Access, withActivity: boolean): DashboardSession {
+  private dashboardSession(
+    row: SessionRow,
+    access: Access,
+    withActivity: boolean,
+    counts: Map<string, SubagentCounts> = this.store.subagentCounts(),
+  ): DashboardSession {
     const activity = withActivity
       ? condenseActivity(this.store.lastEvents(row.name, DASHBOARD_ACTIVITY_EVENTS).map((e) => e.data))
       : [];
@@ -248,6 +265,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       ...(row.lastActivity && { lastActivity: row.lastActivity }),
       activity,
       ...(row.pending && { pending: row.pending }),
+      subagents: counts.get(row.name) ?? NO_SUBAGENTS,
     };
   }
 
@@ -395,6 +413,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
   list(filter: { state?: SessionState } = {}, caller?: Caller): SessionSummary[] {
     const access = resolveAccess(this.config, caller);
+    const counts = this.store.subagentCounts();
     return this.store
       .list(filter.state)
       .filter((row) => canSee(access, row.owner))
@@ -402,6 +421,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         ...this.viewOf(row),
         ...(row.lastActivity && { lastActivity: row.lastActivity }),
         ...(row.pending && { pending: row.pending }),
+        subagents: counts.get(row.name) ?? NO_SUBAGENTS,
       }));
   }
 
@@ -442,6 +462,12 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
           `${session} is waiting for an answer. Respond to its request first, then refresh.`,
           "busy",
         );
+    }
+    if ((this.store.subagentCounts().get(session)?.running ?? 0) > 0) {
+      throw new SwitchboardError(
+        `${session} still has subagents running. Wait for them to finish, or interrupt it, then refresh.`,
+        "busy",
+      );
     }
     if (!row.agentSessionId) {
       throw new SwitchboardError(
@@ -499,6 +525,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   }
 
   private recover(): void {
+    this.store.stopSubagents(this.stamp());
     for (const row of this.store.list()) {
       if (!["starting", "working", "waiting", "idle"].includes(row.state)) continue;
       this.store.update(row.name, { state: "parked", pending: null, updatedAt: this.stamp() });
@@ -575,6 +602,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
   private async retire(proc: Proc): Promise<void> {
     proc.dead = true;
+    if (proc.name) this.store.stopSubagents(this.stamp(), proc.name);
     clearTimeout(proc.parkTimer);
     this.clearNag(proc);
     await proc.session?.close().catch(() => {});
@@ -623,6 +651,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
   private async launch(name: string, driver: Driver, opts: LaunchOptions, retried = false): Promise<Proc> {
     const proc: Proc = {
+      name,
       dead: false,
       launch: { driver, opts, startedAt: this.now().getTime(), started: false, retried },
     };
@@ -713,6 +742,10 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       this.usage.noteRateLimit(event, at);
       return;
     }
+    if (event.type === "subagent") {
+      this.onSubagent(name, event, at);
+      return;
+    }
     if (event.type === "error" && event.fatal && this.shouldRetryLaunch(proc)) {
       this.retryLaunch(name, proc);
       return;
@@ -739,6 +772,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         this.clearNag(proc);
         this.store.update(name, { ...patch, state: "idle", pending: null });
         this.store.addTurn(name, event);
+        if (event.stopReason === "cancelled") this.store.stopSubagents(at, name);
         const agent = this.store.get(name)?.agent;
         if (agent) this.usage.recordTurn({ name, agent }, at, event);
         this.armPark(name, proc);
@@ -764,11 +798,29 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.append(name, event);
   }
 
+  private onSubagent(name: string, event: Extract<DriverEvent, { type: "subagent" }>, at: string): void {
+    const id = `${name}:${event.id}`;
+    if (event.status === "running") {
+      this.store.startSubagent({
+        id,
+        session: name,
+        at,
+        ...(event.description && { description: event.description }),
+        ...(event.agentType && { agentType: event.agentType }),
+        ...(event.model && { model: event.model }),
+      });
+    } else {
+      this.store.endSubagent(id, event.status, at);
+    }
+    this.store.update(name, { updatedAt: at });
+  }
+
   private armPark(name: string, proc: Proc): void {
     clearTimeout(proc.parkTimer);
     proc.parkTimer = unref(
       setTimeout(() => {
         if (proc.dead || this.store.get(name)?.state !== "idle") return;
+        if ((this.store.subagentCounts().get(name)?.running ?? 0) > 0) return this.armPark(name, proc);
         void this.park(name).then(() => this.wake(name));
       }, this.config.idle_park_after),
     );

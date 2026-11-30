@@ -108,6 +108,64 @@ const sayAndEnd = (text) => {
   result(text);
 };
 
+const taskStarted = (task_id, tool_use_id, background, input) =>
+  send({
+    type: "system",
+    subtype: "task_started",
+    task_id,
+    tool_use_id,
+    description: input.description,
+    subagent_type: input.subagent_type,
+    task_type: "local_agent",
+    is_backgrounded: background,
+  });
+const taskNotification = (task_id, tool_use_id, status) =>
+  send({
+    type: "system",
+    subtype: "task_notification",
+    task_id,
+    tool_use_id,
+    status,
+    output_file: "/dev/null",
+    summary: `subagent ${status}`,
+  });
+const innerChatter = (parent) =>
+  send({
+    type: "assistant",
+    message: {
+      id: `msg_${randomUUID()}`,
+      type: "message",
+      role: "assistant",
+      model,
+      content: [{ type: "text", text: "subagent chatter" }],
+    },
+    parent_tool_use_id: parent,
+  });
+const abortResult = () =>
+  send({
+    type: "result",
+    subtype: "error_during_execution",
+    is_error: true,
+    terminal_reason: "aborted_streaming",
+    stop_reason: null,
+    duration_ms: 1,
+    duration_api_ms: 1,
+    num_turns: 1,
+    total_cost_usd: 0,
+    usage: {},
+    modelUsage: {},
+    permission_denials: [],
+    errors: [],
+  });
+const abortableDelay = (ms) =>
+  new Promise((resolve) => {
+    const t = setTimeout(() => resolve(true), ms);
+    abortTurn = () => {
+      clearTimeout(t);
+      resolve(false);
+    };
+  });
+
 const waiting = new Map();
 let abortTurn = null;
 
@@ -217,6 +275,43 @@ async function runTurn(text) {
       }
       toolResult(id, "slept");
       return sayAndEnd("slept");
+    }
+    case "subagent":
+    case "subagent-old": {
+      const ms = Number(restWords[0] ?? 100);
+      const tool = restWords[1] === "task" ? "Task" : "Agent";
+      const id = `toolu_${randomUUID()}`;
+      const input = {
+        description: "survey the repo",
+        subagent_type: "Explore",
+        model: "haiku",
+        prompt: "look",
+      };
+      assistant([{ type: "tool_use", id, name: tool, input }]);
+      if (cmd === "subagent") taskStarted(`task_${id}`, id, false, input);
+      innerChatter(id);
+      const finished = await abortableDelay(ms);
+      abortTurn = null;
+      if (!finished) return abortResult();
+      if (cmd === "subagent") taskNotification(`task_${id}`, id, "completed");
+      toolResult(id, "survey done");
+      return sayAndEnd("subagent done");
+    }
+    case "bgsubagent": {
+      const ms = Number(restWords[0] ?? 100);
+      const status = restWords[1] ?? "completed";
+      const id = `toolu_${randomUUID()}`;
+      const input = {
+        description: "watch the build",
+        subagent_type: "general-purpose",
+        run_in_background: true,
+      };
+      assistant([{ type: "tool_use", id, name: "Agent", input }]);
+      taskStarted(`task_${id}`, id, true, input);
+      toolResult(id, "Async agent launched successfully.");
+      sayAndEnd("launched");
+      setTimeout(() => taskNotification(`task_${id}`, id, status), ms);
+      return;
     }
     default:
       return sayAndEnd(`unknown command: ${text}`);

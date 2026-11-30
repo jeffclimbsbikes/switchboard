@@ -76,6 +76,7 @@ class AcpSession implements AgentSession {
   private cost: number | undefined;
   private turnStartCost: number | undefined;
   private tools = new Map<string, { title: string; status: ToolStatus }>();
+  private subagents = new Map<string, { done: boolean }>();
   private pending = new Map<string, Pending>();
   private exited: Promise<void>;
   private spawnFailure: Promise<never>;
@@ -225,11 +226,13 @@ class AcpSession implements AgentSession {
       case "tool_call":
         this.flushText();
         this.tool(u.toolCallId, u.title, u.status ?? "pending");
+        this.subagent(u.toolCallId, u.title, u.rawInput, u.status ?? "pending");
         break;
       case "tool_call_update": {
         const known = this.tools.get(u.toolCallId);
         if (!known && !u.title) break;
         this.tool(u.toolCallId, u.title ?? known?.title ?? u.toolCallId, u.status ?? null);
+        this.subagent(u.toolCallId, u.title ?? known?.title, u.rawInput, u.status ?? null);
         break;
       }
       case "usage_update":
@@ -242,6 +245,39 @@ class AcpSession implements AgentSession {
         });
         break;
     }
+  }
+
+  /**
+   * OpenCode runs a subagent as its `task` tool: an ACP tool call whose raw input carries the
+   * description and `subagent_type`. Its lifecycle is the tool call's lifecycle.
+   */
+  private subagent(
+    id: string,
+    title: string | undefined,
+    rawInput: unknown,
+    status: acp.ToolCallStatus | null,
+  ): void {
+    const input = rawInput && typeof rawInput === "object" ? (rawInput as Record<string, unknown>) : {};
+    const agentType = typeof input.subagent_type === "string" ? input.subagent_type : undefined;
+    const known = this.subagents.get(id);
+    if (!known && !agentType && !/^task\b/i.test(title ?? "")) return;
+    if (known?.done) return;
+    const named = /^task\b/i.test(title ?? "") ? undefined : title;
+    const description = typeof input.description === "string" ? input.description : named;
+    const model = typeof input.model === "string" ? input.model : undefined;
+    const details = {
+      ...(description && { description }),
+      ...(agentType && { agentType }),
+      ...(model && { model }),
+    };
+    if (status === "completed" || status === "failed") {
+      this.subagents.set(id, { done: true });
+      this.emit({ type: "subagent", id, status: status === "completed" ? "completed" : "failed" });
+      return;
+    }
+    if (!known) this.subagents.set(id, { done: false });
+    else if (Object.keys(details).length === 0) return;
+    this.emit({ type: "subagent", id, status: "running", ...details });
   }
 
   private tool(id: string, title: string, status: acp.ToolCallStatus | null): void {

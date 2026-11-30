@@ -77,3 +77,41 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
 - Bulk only restarts live idle sessions: parked ones have no process and already
   load fresh config on resume, and resuming them all would churn the live slots.
 - The dashboard stays read-only; it lists the tool contract automatically.
+
+## Subagent tracking and an execution-first dashboard
+- Question: "how many agents are actually executing?" Agents spawn subagents
+  (Claude Code `Agent`/`Task`, OpenCode `task`) and the old Claude driver dropped
+  every message with `parent_tool_use_id`, so none were visible.
+- Decision: one additive driver event, `{type: "subagent", id, status, description?,
+  agentType?, model?}`. `running` starts (or refreshes details of) one; any other
+  status (`completed`/`failed`/`stopped`) ends it. It is not stored in the event
+  log, so transcripts and `wait` output are unchanged; the session manager keeps
+  it in a `subagents` table instead.
+- Claude: a top-level `Agent`/`Task` tool_use starts one and its tool_result ends
+  a foreground one. A background one (`run_in_background`) gets a "launched"
+  tool_result at once, so whenever the CLI sends the SDK's `task_started` /
+  `task_updated` / `task_notification` system messages they decide the lifetime
+  (`task_started` for local_agent tasks only, not shells or monitors; ambient
+  tasks ignored; `task_progress` starts one we missed). Without them (older CLI)
+  the tool result ends only non-background ones. Nested subagents surface through
+  `task_started`. Subagent messages stay out of the transcript.
+- ACP/OpenCode: a tool call whose raw input has `subagent_type`, or whose title
+  is `task`, is a subagent; pending/in_progress = running, completed/failed end it.
+  OpenCode's real titles were not probed here: unknown shapes are simply not
+  counted, never miscounted as tools.
+- Ending: a cancelled turn, close, park, fatal agent error, refresh and server
+  startup all mark running rows `stopped`. A normal turn end does not: background
+  subagents outlive turns. So an idle session with subagents running counts as
+  executing, is not parked by the idle timer, and cannot be refreshed (`busy`).
+- Table `subagents` (read by other programs; keep the names): `id` (session name
+  + ":" + driver id), `session_id`, `description`, `agent_type`, `model`,
+  `status`, `started_at`, `ended_at` (NULL while running). Times are ISO-8601 UTC
+  text like every other table. `CREATE TABLE IF NOT EXISTS`, so existing
+  databases migrate in place.
+- API: `sessions` output gains `subagents: {running, total}` and one short phrase
+  ("2 subagents running") only when something runs; the dashboard snapshot adds
+  `counts.executing` and `counts.subagentsRunning`, each session has the counts,
+  and session detail lists subagents (running first, then the latest 20 finished).
+- Dashboard: leads with an "executing now" panel (sessions working, subagents
+  running, waiting on you, then each busy session), then the session board
+  (running work first within groups), then agents and usage. Same polling.

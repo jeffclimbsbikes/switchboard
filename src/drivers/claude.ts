@@ -12,6 +12,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Answer, ApprovalOption, PendingRequest, Question, StopReason, TokenUsage } from "../types.js";
+import { SubagentTracker } from "./claude-subagents.js";
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
 import { spawnClaudeAs } from "./run-as.js";
 
@@ -134,6 +135,7 @@ class ClaudeSession implements AgentSession {
   private readonly pending = new Map<string, Pending>();
   private readonly titles = new Map<string, string>();
   private readonly abort = new AbortController();
+  private readonly subagents = new SubagentTracker((event) => this.emit(event));
   private readonly q: Query;
   private readonly loop: Promise<void>;
   private turnActive = false;
@@ -197,6 +199,10 @@ class ClaudeSession implements AgentSession {
     switch (msg.type) {
       case "system":
         if (msg.subtype === "init") this.emit({ type: "session", agentSessionId: msg.session_id });
+        else if (msg.subtype === "task_started") this.subagents.started(msg);
+        else if (msg.subtype === "task_progress") this.subagents.progress(msg);
+        else if (msg.subtype === "task_updated") this.subagents.updated(msg);
+        else if (msg.subtype === "task_notification") this.subagents.notified(msg);
         return;
       case "assistant": {
         if (msg.parent_tool_use_id) return;
@@ -205,6 +211,7 @@ class ClaudeSession implements AgentSession {
             this.emit({ type: "text", text: block.text });
           } else if (block.type === "tool_use") {
             const title = summarizeTool(block.name, block.input);
+            this.subagents.toolUse(block);
             this.titles.set(block.id, title);
             this.emit({ type: "tool", id: block.id, title, status: "running" });
           }
@@ -216,6 +223,7 @@ class ClaudeSession implements AgentSession {
         if (!Array.isArray(content)) return;
         for (const block of content) {
           if (block.type !== "tool_result") continue;
+          if (!msg.parent_tool_use_id) this.subagents.toolResult(block.tool_use_id, block.is_error === true);
           const title = this.titles.get(block.tool_use_id);
           if (title === undefined) continue;
           this.titles.delete(block.tool_use_id);

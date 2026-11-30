@@ -169,6 +169,42 @@ describe("acp driver specifics", () => {
     expect(new Set(titles)).toEqual(new Set(["read file"]));
   });
 
+  it("derives subagent start and end from the task tool call, and still reports it as a tool", async () => {
+    const { session, rec } = await open();
+    await session.prompt("subagent 30");
+    await rec.waitFor(isTurnEnd);
+    const subs = rec.events.filter((e) => e.type === "subagent");
+    expect(subs).toMatchObject([
+      { status: "running", description: "survey the repo", agentType: "explore" },
+      { status: "completed" },
+    ]);
+    expect(subs[1]?.id).toBe(subs[0]?.id);
+    expect(rec.events.some((e) => e.type === "tool" && e.title === "task")).toBe(true);
+  });
+
+  it("reports a failed task call and an interrupted one stays open for the manager", async () => {
+    const failed = await open();
+    await failed.session.prompt("subagent 20 failed");
+    await failed.rec.waitFor(isTurnEnd);
+    expect(
+      failed.rec.events.filter((e) => e.type === "subagent").map((e) => (e as { status: string }).status),
+    ).toEqual(["running", "failed"]);
+
+    const cut = await open();
+    await cut.session.prompt("subagent 60000");
+    await cut.rec.waitFor((e) => e.type === "subagent");
+    await cut.session.interrupt();
+    expect((await cut.rec.waitFor(isTurnEnd)).stopReason).toBe("cancelled");
+    expect(cut.rec.events.filter((e) => e.type === "subagent")).toHaveLength(1);
+  });
+
+  it("does not mistake ordinary tools for subagents", async () => {
+    const { session, rec } = await open();
+    await session.prompt("tools");
+    await rec.waitFor(isTurnEnd);
+    expect(rec.events.some((e) => e.type === "subagent")).toBe(false);
+  });
+
   it("maps boolean, free text and number form fields and converts answers back", async () => {
     const { session, rec } = await open();
     await session.prompt("askform");

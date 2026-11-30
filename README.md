@@ -35,6 +35,8 @@ switchboard is the missing control plane: a small MCP server whose tools map to 
 
 A `fake` driver exists for tests. Agents can optionally run as another Unix user (`run_as`).
 
+**Subagents.** Agents spawn subagents (Claude Code's `Agent`/`Task` tool, OpenCode's `task` tool). switchboard tracks them, without putting their chatter in the transcript: a `subagents` table records each one with its session, description, type, model, status (`running`, `completed`, `failed`, `stopped`) and start and end times. A background subagent keeps running after its turn ends, so the session counts as executing and is not parked until it finishes. Interrupting, closing, a crashed agent process or a server restart marks the running ones `stopped`. The `sessions` tool and the dashboard show how many are running.
+
 **Storage.** State lives in SQLite (`node:sqlite`, no native dependencies) under `state_dir`: sessions, an event log with cursors, OAuth grants, usage. After a restart sessions come back `parked`; only the turn that was in flight is lost.
 
 **Notifications.** When a turn ends, fails, or the agent needs you, and no client is already waiting, switchboard sends a message through Telegram, ntfy or a command you provide. A question nobody answers triggers a reminder after `nag_after` (10 minutes).
@@ -52,7 +54,7 @@ A `fake` driver exists for tests. Agents can optionally run as another Unix user
 | `send` | follow-up in a session (resumes parked ones) |
 | `wait` | progress since a cursor: activity, a pending question, or the reply |
 | `respond` | answer a question or approval in the user's words ("blue", "2", "allow") |
-| `sessions` | everything, one line each, optionally filtered by state |
+| `sessions` | everything, one line each (with how many subagents are running), optionally filtered by state |
 | `stop` | `interrupt` the current turn or `close` the session |
 | `refresh` | restart a session's agent with its conversation intact so it reloads instructions, skills, plugins and MCP servers; no `session` refreshes every idle session |
 | `history` | search live and archived sessions, or read an archived summary (only with `[archive]`) |
@@ -254,8 +256,11 @@ Cloudflare's built-in managed OAuth does not work with claude.ai today, which is
 
 `GET /dashboard` is a read-only mission-control page (no build step, no
 external assets) that works on a phone and can be saved to the home screen. It
-shows the live KPIs, every configured agent and workspace, sessions grouped by
-state with their pending questions, a per-session event timeline, the exact MCP
+leads with what is executing right now (sessions working, subagents running,
+sessions waiting on you, each busy session with its running-subagent count),
+then the sessions grouped by state with their pending questions, every
+configured agent and workspace, plan usage and cost, a per-session event
+timeline and subagent list (description, type, model, status, duration), the exact MCP
 tool contract and instructions a client sees, connected clients, and a config
 summary without secrets. It polls `/dashboard/api/state` every 3 s;
 `/dashboard/api/sessions/<name>?since=<seq>` pages one session's event log

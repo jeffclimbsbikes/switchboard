@@ -165,6 +165,32 @@ async function runScript(client, sessionId, line) {
       await text(client, sessionId, "slept");
       return "end_turn";
     }
+    case "subagent": {
+      const ms = Number(rest[0] ?? 100);
+      const outcome = rest[1] === "failed" ? "failed" : "completed";
+      const toolCallId = `task-${randomUUID()}`;
+      const update = (u) =>
+        client.notify(acp.methods.client.session.update, {
+          sessionId,
+          update: { sessionUpdate: "tool_call_update", toolCallId, ...u },
+        });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId,
+          title: "task",
+          kind: "other",
+          status: "pending",
+          rawInput: { description: "survey the repo", subagent_type: "explore" },
+        },
+      });
+      await update({ status: "in_progress" });
+      if (await sleep(ms, sessionId)) return "cancelled";
+      await update({ status: outcome });
+      await text(client, sessionId, "subagent done");
+      return "end_turn";
+    }
     case "spend": {
       const state = load(sessionId);
       state.spent = (state.spent ?? 0) + Number(rest[0] ?? 0);

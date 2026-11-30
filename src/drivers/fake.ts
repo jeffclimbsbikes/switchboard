@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Answer, PendingRequest } from "../types.js";
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
 
+const FAKE_SUBAGENT = { description: "survey the repo", agentType: "Explore", model: "fake-small" };
+
 const sharedTurns = new Map<string, number>();
 
 export class FakeDriver implements Driver {
@@ -26,6 +28,7 @@ class FakeSession implements AgentSession {
   private closed = false;
   private pending?: Pending;
   private slowTimer?: NodeJS.Timeout;
+  private readonly background = new Set<NodeJS.Timeout>();
 
   constructor(
     private readonly id: string,
@@ -94,6 +97,32 @@ class FakeSession implements AgentSession {
         }, ms);
         return;
       }
+      case "subagent": {
+        const id = `sub-${turn}`;
+        this.later({ type: "subagent", id, status: "running", ...FAKE_SUBAGENT });
+        this.slowTimer = setTimeout(
+          () => {
+            this.slowTimer = undefined;
+            this.emit({ type: "subagent", id, status: "completed" });
+            this.finish("subagent done");
+          },
+          Number(rest[0] ?? 0) || 0,
+        );
+        return;
+      }
+      case "bgsubagent": {
+        const id = `bg-${turn}`;
+        this.later({ type: "subagent", id, status: "running", ...FAKE_SUBAGENT });
+        const timer = setTimeout(
+          () => {
+            this.background.delete(timer);
+            this.emit({ type: "subagent", id, status: rest[1] === "failed" ? "failed" : "completed" });
+          },
+          Number(rest[0] ?? 0) || 0,
+        );
+        this.background.add(timer);
+        return this.finish("launched");
+      }
       case "crash":
         this.later({ type: "error", message: "fake agent crashed", fatal: true });
         queueMicrotask(() => queueMicrotask(() => this.shutdown()));
@@ -143,5 +172,7 @@ class FakeSession implements AgentSession {
     this.pending = undefined;
     if (this.slowTimer) clearTimeout(this.slowTimer);
     this.slowTimer = undefined;
+    for (const t of this.background) clearTimeout(t);
+    this.background.clear();
   }
 }

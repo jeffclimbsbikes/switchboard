@@ -338,3 +338,67 @@ describe("dashboard history", () => {
     expect(state.archive).toBeUndefined();
   });
 });
+
+describe("subagents on the dashboard", () => {
+  type Sub = { description: string; agentType?: string; model?: string; status: string; endedAt?: string };
+  type State = {
+    sessions: { name: string; state: string; subagents: { running: number; total: number } }[];
+    counts: { executing: number; subagentsRunning: number; byState: Record<string, number> };
+  };
+
+  it("counts running subagents in the summary and per session, and lists them in the detail", async () => {
+    const t = await boot({ auth: { login: "none" } });
+    const busy = await t.manager.start({ prompt: "bgsubagent 60000" });
+    await settled(t.manager, busy.session);
+    const plain = await t.manager.start({ prompt: "count" });
+    await settled(t.manager, plain.session);
+
+    const state = (await (await t.get("/dashboard/api/state?tools=0")).json()) as State;
+    expect(state.counts).toMatchObject({ executing: 1, subagentsRunning: 1 });
+    expect(state.counts.byState.working).toBe(0);
+    const bySession = Object.fromEntries(state.sessions.map((s) => [s.name, s.subagents]));
+    expect(bySession[busy.session]).toEqual({ running: 1, total: 1 });
+    expect(bySession[plain.session]).toEqual({ running: 0, total: 0 });
+
+    const detail = (await (await t.get(`/dashboard/api/sessions/${busy.session}`)).json()) as {
+      subagents: Sub[];
+    };
+    expect(detail.subagents).toMatchObject([
+      { description: "survey the repo", agentType: "Explore", model: "fake-small", status: "running" },
+    ]);
+    expect(detail.subagents[0]?.endedAt).toBeUndefined();
+
+    await t.manager.stop(busy.session, "close");
+    const after = (await (await t.get("/dashboard/api/state?tools=0")).json()) as State;
+    expect(after.counts).toMatchObject({ executing: 0, subagentsRunning: 0 });
+    const closed = (await (await t.get(`/dashboard/api/sessions/${busy.session}`)).json()) as {
+      subagents: Sub[];
+    };
+    expect(closed.subagents[0]).toMatchObject({ status: "stopped" });
+    expect(closed.subagents[0]?.endedAt).toBeTruthy();
+  });
+
+  it("only counts subagents in sessions the viewer may see", async () => {
+    const t = await boot({ users: { [ALICE]: { agents: ["other"], workspaces: ["side"] } } });
+    const theirs = await t.manager.start({ prompt: "bgsubagent 60000" }, { email: OWNER });
+    await settled(t.manager, theirs.session);
+    const state = (await (
+      await t.get("/dashboard/api/state?tools=0", await t.jwt({ email: ALICE }))
+    ).json()) as State;
+    expect(state.counts).toMatchObject({ executing: 0, subagentsRunning: 0 });
+    const detail = await t.get(`/dashboard/api/sessions/${theirs.session}`, await t.jwt({ email: ALICE }));
+    expect(detail.status).toBe(404);
+  });
+
+  it("serves a page that leads with what is executing and has a valid script", async () => {
+    const t = await boot({ auth: { login: "none" } });
+    const html = await (await t.get("/dashboard")).text();
+    expect(html).toContain("executing now");
+    expect(html).toContain('id="dsubs"');
+    expect(html.indexOf("renderNow(main)")).toBeLessThan(html.indexOf("renderSessions(main)"));
+    expect(html.indexOf("renderSessions(main)")).toBeLessThan(html.indexOf("renderUsage(main)"));
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] as string);
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const code of scripts) expect(() => new Function(code)).not.toThrow();
+  });
+});

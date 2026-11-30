@@ -1,4 +1,4 @@
-import type { Answer, PendingRequest, StopReason, TokenUsage } from "../types.js";
+import type { Answer, PendingRequest, StopReason, SubagentStatus, TokenUsage } from "../types.js";
 
 /**
  * Everything a driver reports about one live agent session. Drivers translate
@@ -12,6 +12,19 @@ export type DriverEvent =
   | { type: "text"; text: string }
   | { type: "tool"; id: string; title: string; status: "pending" | "running" | "done" | "failed" }
   | { type: "plan"; entries: { content: string; status: "pending" | "in_progress" | "completed" }[] }
+  /**
+   * A subagent the agent spawned changed state. `running` starts (or refreshes the details of) one,
+   * any other status ends it. `id` is stable per subagent within the session; it may be repeated freely.
+   * Subagent activity never appears in the transcript, only here.
+   */
+  | {
+      type: "subagent";
+      id: string;
+      status: SubagentStatus;
+      description?: string;
+      agentType?: string;
+      model?: string;
+    }
   /** The agent is blocked until `respond(request.id, answer)` is called. */
   | { type: "request"; request: PendingRequest }
   /** The current turn finished. `result` is the final assistant text, when the agent provides one. */

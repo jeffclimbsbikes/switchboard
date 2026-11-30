@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ClaudeDriver, type ClaudeDriverOptions, rateLimitEvent } from "../../src/drivers/claude.js";
+import { SubagentTracker } from "../../src/drivers/claude-subagents.js";
 import { probeClaudeUsage } from "../../src/drivers/claude-usage.js";
 import type { DriverEvent } from "../../src/drivers/driver.js";
 import { type ContractHarness, Recorder, runDriverContract } from "../contract/driver-contract.js";
@@ -244,5 +245,106 @@ describe("ClaudeDriver models and usage", () => {
     ]);
     expect(() => readFileSync(join(h.state, "log.jsonl"), "utf8")).toThrow();
     await h.cleanup();
+  });
+});
+
+describe("ClaudeDriver subagents", () => {
+  type Sub = Extract<DriverEvent, { type: "subagent" }>;
+  const subs = (events: DriverEvent[]) => events.filter((e): e is Sub => e.type === "subagent");
+  const isEnded = (e: DriverEvent): e is Sub => e.type === "subagent" && e.status !== "running";
+
+  async function run(prompt: string) {
+    const h = harness();
+    const rec = new Recorder();
+    const s = await h.driver.start({ cwd: h.cwd, onEvent: rec.push });
+    await s.prompt(prompt);
+    return { h, rec, s };
+  }
+
+  it("tracks a foreground subagent from start to its end and keeps its chatter out of the transcript", async () => {
+    const { h, rec, s } = await run("subagent 50");
+    await rec.waitFor(isTurnEnd);
+    expect(subs(rec.events)).toMatchObject([
+      { status: "running", description: "survey the repo", agentType: "Explore", model: "haiku" },
+      { status: "completed" },
+    ]);
+    const [start, end] = subs(rec.events);
+    expect(end?.id).toBe(start?.id);
+    expect(rec.events.filter((e) => e.type === "text").map((e) => (e as { text: string }).text)).toEqual([
+      "subagent done",
+    ]);
+    await s.close();
+    await h.cleanup();
+  });
+
+  it("falls back to the tool call alone when the CLI sends no task messages, for Task and Agent", async () => {
+    for (const tool of ["agent", "task"]) {
+      const { h, rec, s } = await run(`subagent-old 30 ${tool}`);
+      await rec.waitFor(isTurnEnd);
+      expect(subs(rec.events).map((e) => e.status)).toEqual(["running", "completed"]);
+      expect(subs(rec.events)[0]).toMatchObject({ agentType: "Explore", model: "haiku" });
+      await s.close();
+      await h.cleanup();
+    }
+  });
+
+  it("keeps a background subagent running after the turn ends and ends it on its notification", async () => {
+    const { h, rec, s } = await run("bgsubagent 300");
+    await rec.waitFor(isTurnEnd);
+    expect(subs(rec.events).map((e) => e.status)).toEqual(["running"]);
+    expect(subs(rec.events)[0]).toMatchObject({
+      description: "watch the build",
+      agentType: "general-purpose",
+    });
+    const end = await rec.waitFor(isEnded);
+    expect(end.status).toBe("completed");
+    expect(subs(rec.events)).toHaveLength(2);
+    await s.close();
+    await h.cleanup();
+  });
+
+  it("reports a failed background subagent", async () => {
+    const { h, rec, s } = await run("bgsubagent 20 failed");
+    expect((await rec.waitFor(isEnded)).status).toBe("failed");
+    await s.close();
+    await h.cleanup();
+  });
+
+  it("leaves a running subagent open on interrupt; the session manager stops it", async () => {
+    const { h, rec, s } = await run("subagent 60000");
+    await rec.waitFor((e) => e.type === "subagent");
+    await s.interrupt();
+    expect((await rec.waitFor(isTurnEnd)).stopReason).toBe("cancelled");
+    expect(subs(rec.events).map((e) => e.status)).toEqual(["running"]);
+    await s.close();
+    await h.cleanup();
+  });
+});
+
+describe("SubagentTracker task messages", () => {
+  const started = (over: Record<string, unknown>) =>
+    ({ type: "system", subtype: "task_started", task_id: "t1", description: "d", ...over }) as never;
+
+  it("ignores shell, monitor and ambient tasks", () => {
+    const seen: unknown[] = [];
+    const t = new SubagentTracker((e) => seen.push(e));
+    t.started(started({ task_type: "local_bash" }));
+    t.started(started({ task_type: "local_agent", ambient: true, task_id: "t2" }));
+    t.notified({ type: "system", subtype: "task_notification", task_id: "t1", status: "completed" } as never);
+    expect(seen).toEqual([]);
+  });
+
+  it("tracks a nested subagent known only from task messages, once", () => {
+    const seen: { status: string }[] = [];
+    const t = new SubagentTracker((e) => seen.push(e));
+    t.started(started({ task_type: "local_agent", subagent_type: "Explore", parent_task_id: "outer" }));
+    t.updated({
+      type: "system",
+      subtype: "task_updated",
+      task_id: "t1",
+      patch: { status: "killed" },
+    } as never);
+    t.notified({ type: "system", subtype: "task_notification", task_id: "t1", status: "stopped" } as never);
+    expect(seen.map((e) => e.status)).toEqual(["running", "stopped"]);
   });
 });
