@@ -118,7 +118,7 @@ describe("subagent tracking", () => {
     const { manager } = setup();
     const view = await manager.start({ prompt: "bgsubagent 60000" });
     await manager.wait(view.session, { maxWaitMs: 2000 });
-    await manager.send(view.session, "crash");
+    await manager.send(view.session, "crash", undefined, { now: true });
     await manager.wait(view.session, { maxWaitMs: 2000 });
     expect(manager.list()[0]?.state).toBe("failed");
     expect(manager.detail(view.session).subagents[0]?.status).toBe("stopped");
@@ -242,7 +242,7 @@ describe("sessions tool", () => {
     };
     expect(res.content[0]?.text.split("\n")[0]).toContain("1 subagent running");
     expect(res.structuredContent.sessions[0]?.subagents).toEqual({ running: 1, total: 1 });
-    await manager.send(view.session, "count");
+    await manager.send(view.session, "count", undefined, { now: true });
     await manager.wait(view.session, { maxWaitMs: 2000 });
     await manager.stop(view.session, "close");
     const after = (await client.callTool({ name: "sessions", arguments: {} })) as unknown as {

@@ -46,6 +46,22 @@ export interface SessionView {
   state: SessionState;
   createdAt: string;
   updatedAt: string;
+  /** Messages waiting to be delivered with the session's next turn; present only when non-zero. */
+  queued?: number;
+}
+
+/** What `send` did with the message: started a turn with it, or queued it behind the current work. */
+export interface SendResult extends SessionView {
+  delivery?: "sent" | "queued";
+  /** 1-based place in the session's queue, when queued. */
+  position?: number;
+}
+
+/** A queued message as the dashboard shows it (truncated). */
+export interface QueuedMessageInfo {
+  id: number;
+  at: string;
+  text: string;
 }
 
 export interface RefreshReport {
@@ -209,6 +225,8 @@ export interface DashboardSnapshot {
   usage: UsageSnapshot;
   workspaces: WorkspaceInfo[];
   sessions: DashboardSession[];
+  /** True while switchboard is draining for a restart: running turns finish, new work queues. */
+  draining?: boolean;
   counts: {
     total: number;
     live: number;
@@ -232,6 +250,8 @@ export interface DashboardSessionDetail {
   session: DashboardSession;
   /** Running first (oldest start first), then the most recently finished. */
   subagents: SubagentInfo[];
+  /** Messages queued for the next turn, oldest first, each truncated. */
+  queue: QueuedMessageInfo[];
   events: DashboardEvent[];
   lastSeq: number;
   hasMore: boolean;

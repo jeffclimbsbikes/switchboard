@@ -143,12 +143,12 @@
         <tbody>
           <tr><td><code>agents</code></td><td>—</td><td>agents, models, workspaces</td></tr>
           <tr><td><code>start</code></td><td><code>prompt</code>, agent?, workspace?, model?</td><td>session name (“otter”), state, reply or question, cursor</td></tr>
-          <tr><td><code>send</code></td><td><code>session</code>, <code>message</code></td><td>same; resumes a parked session</td></tr>
+          <tr><td><code>send</code></td><td><code>session</code>, <code>message</code></td><td>same; resumes a parked session. Busy session: queued (position returned). <code>now</code> interrupts and delivers all queued plus this one</td></tr>
           <tr><td><code>wait</code></td><td><code>session</code>, cursor?, seconds ≤ 25</td><td>what it's doing now, question, or final reply</td></tr>
           <tr><td><code>respond</code></td><td><code>session</code>, <code>request</code>, answer</td><td>state (agent continues)</td></tr>
-          <tr><td><code>sessions</code></td><td>state?</td><td>one line each: name, agent, state, running subagents, last activity</td></tr>
+          <tr><td><code>sessions</code></td><td>state?</td><td>one line each: name, agent, state, running subagents, queued messages, last activity</td></tr>
           <tr><td><code>refresh</code></td><td>session?</td><td>state (idle); restarts the agent, keeps the conversation</td></tr>
-          <tr><td><code>stop</code></td><td><code>session</code>, interrupt | close</td><td>state</td></tr>
+          <tr><td><code>stop</code></td><td><code>session</code>, interrupt | clear_queue | close</td><td>state</td></tr>
         </tbody>
       </table>
       <p class="sub" style="margin-top:12px">The server's MCP <code>instructions</code> tell Claude: this is a live coding agent; relay its questions, answer only what you already know, keep the user posted in a sentence, and say when they'll get a ping.</p>

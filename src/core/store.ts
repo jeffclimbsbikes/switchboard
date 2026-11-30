@@ -30,6 +30,8 @@ export interface SessionRow {
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
+  /** Set when a restart cut the session's work short; recovery continues it on the next start. */
+  carryOn?: boolean;
   /** Running totals; always set on rows read from the store. */
   usage?: UsageTotals;
 }
@@ -41,6 +43,14 @@ export interface SessionPatch {
   pending?: PendingRequest | null;
   updatedAt?: string;
   lastActivity?: string;
+  carryOn?: boolean;
+}
+
+export interface QueuedRow {
+  id: number;
+  session: string;
+  text: string;
+  at: string;
 }
 
 export interface StoredEvent {
@@ -88,9 +98,19 @@ export function migrate(db: Db): void {
       ended_at TEXT
     );
     CREATE INDEX IF NOT EXISTS subagents_session ON subagents (session_id, status);
+    CREATE TABLE IF NOT EXISTS queued_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session TEXT NOT NULL,
+      text TEXT NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS queued_messages_session ON queued_messages (session, id);
   `);
   const columns = db.prepare("PRAGMA table_info(sessions)").all();
   if (!columns.some((c) => c.name === "owner")) db.exec("ALTER TABLE sessions ADD COLUMN owner TEXT");
+  if (!columns.some((c) => c.name === "carry_on")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN carry_on INTEGER NOT NULL DEFAULT 0");
+  }
   for (const [column, type] of USAGE_COLUMNS) {
     if (!columns.some((c) => c.name === column)) {
       db.exec(`ALTER TABLE sessions ADD COLUMN ${column} ${type} NOT NULL DEFAULT 0`);
@@ -122,6 +142,7 @@ function toRow(r: Raw): SessionRow {
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
     ...(r.last_activity != null && { lastActivity: r.last_activity as string }),
+    ...(r.carry_on === 1 && { carryOn: true }),
     usage: {
       turns: r.turns as number,
       costUsd: r.cost_usd as number,
@@ -140,7 +161,12 @@ const COLUMNS = {
   pending: "pending",
   updatedAt: "updated_at",
   lastActivity: "last_activity",
+  carryOn: "carry_on",
 } as const;
+
+function toQueued(r: Raw): QueuedRow {
+  return { id: Number(r.id), session: r.session as string, text: r.text as string, at: r.at as string };
+}
 
 function toEvent(session: string, r: Raw): StoredEvent {
   return {
@@ -200,12 +226,14 @@ export class SessionStore {
 
   update(name: string, patch: SessionPatch): SessionRow {
     const sets: string[] = [];
-    const values: (string | null)[] = [];
+    const values: (string | number | null)[] = [];
     for (const key of Object.keys(COLUMNS) as (keyof typeof COLUMNS)[]) {
       const value = patch[key];
       if (value === undefined) continue;
       sets.push(`${COLUMNS[key]} = ?`);
-      values.push(key === "pending" ? (value ? JSON.stringify(value) : null) : (value as string));
+      if (key === "pending") values.push(value ? JSON.stringify(value) : null);
+      else if (key === "carryOn") values.push(value ? 1 : 0);
+      else values.push(value as string);
     }
     if (sets.length > 0) {
       this.db.prepare(`UPDATE sessions SET ${sets.join(", ")} WHERE name = ?`).run(...values, name);
@@ -221,6 +249,7 @@ export class SessionStore {
     try {
       this.db.prepare("DELETE FROM events WHERE session = ?").run(name);
       this.db.prepare("DELETE FROM subagents WHERE session_id = ?").run(name);
+      this.db.prepare("DELETE FROM queued_messages WHERE session = ?").run(name);
       const usage = this.db
         .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'usage_turns'")
         .get();
@@ -321,6 +350,65 @@ export class SessionStore {
       )
       .all(session, finished);
     return [...running, ...done].map(toInfo);
+  }
+
+  /** Adds a message to the session's queue and returns its 1-based place. */
+  enqueue(session: string, text: string, at: string): number {
+    this.db
+      .prepare("INSERT INTO queued_messages (session, text, at) VALUES (?, ?, ?)")
+      .run(session, text, at);
+    return this.queueCount(session);
+  }
+
+  queue(session: string): QueuedRow[] {
+    return this.db
+      .prepare("SELECT id, session, text, at FROM queued_messages WHERE session = ? ORDER BY id")
+      .all(session)
+      .map(toQueued);
+  }
+
+  queueCount(session: string): number {
+    const r = this.db.prepare("SELECT COUNT(*) AS n FROM queued_messages WHERE session = ?").get(session);
+    return Number(r?.n ?? 0);
+  }
+
+  queueCounts(): Map<string, number> {
+    const rows = this.db.prepare("SELECT session, COUNT(*) AS n FROM queued_messages GROUP BY session").all();
+    return new Map(rows.map((r) => [r.session as string, Number(r.n)]));
+  }
+
+  /** Removes and returns the whole queue, oldest first. */
+  takeQueue(session: string): QueuedRow[] {
+    const rows = this.queue(session);
+    if (rows.length) this.db.prepare("DELETE FROM queued_messages WHERE session = ?").run(session);
+    return rows;
+  }
+
+  /** Puts rows taken with `takeQueue` back with their original ids, so the order is kept. */
+  restoreQueue(rows: QueuedRow[]): void {
+    const insert = this.db.prepare(
+      "INSERT OR REPLACE INTO queued_messages (id, session, text, at) VALUES (?, ?, ?, ?)",
+    );
+    for (const r of rows) insert.run(r.id, r.session, r.text, r.at);
+  }
+
+  clearQueue(session: string): number {
+    return Number(this.db.prepare("DELETE FROM queued_messages WHERE session = ?").run(session).changes);
+  }
+
+  runningSubagents(session: string): number {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n FROM subagents WHERE session_id = ? AND status = 'running'")
+      .get(session);
+    return Number(r?.n ?? 0);
+  }
+
+  /** Names of sessions with at least one running subagent. */
+  sessionsWithRunningSubagents(): string[] {
+    return this.db
+      .prepare("SELECT DISTINCT session_id FROM subagents WHERE status = 'running'")
+      .all()
+      .map((r) => r.session_id as string);
   }
 
   appendEvent(session: string, at: string, data: StoredEventData): number {

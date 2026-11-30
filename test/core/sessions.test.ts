@@ -116,7 +116,8 @@ describe("SessionManager lifecycle", () => {
     expect(asked.state).toBe("waiting");
     expect(asked.activity.at(-1)).toBe("asked: which colour?");
     expect(asked.pending?.kind).toBe("question");
-    await expectError(manager.send(name, "count"), "busy");
+    expect(await manager.send(name, "count")).toMatchObject({ delivery: "queued", position: 1, queued: 1 });
+    await manager.stop(name, "clear_queue");
     await expectError(manager.respond(name, "nope", "red"), "no_pending_request");
     await expectError(manager.respond(name, asked.pending?.id as string, "   "), "bad_answer");
     expect(["working", "idle"]).toContain(
@@ -141,11 +142,12 @@ describe("SessionManager lifecycle", () => {
     const running = await manager.wait(name, { maxWaitMs: 20 });
     expect(running.state).toBe("working");
     expect(running.activity).toContain("running: sleeping");
-    await expectError(manager.send(name, "count"), "busy");
+    expect(await manager.send(name, "count")).toMatchObject({ delivery: "queued" });
     await manager.stop(name, "interrupt");
     const stopped = await manager.wait(name, { cursor: running.cursor });
     expect(stopped.state).toBe("idle");
     expect(stopped.activity).toContain("stopped");
+    expect(manager.list()[0]?.queued).toBe(1);
 
     expect((await manager.stop(name, "close")).state).toBe("closed");
     await expectError(manager.send(name, "count"), "closed");
@@ -261,13 +263,14 @@ describe("parking, capacity, recovery", () => {
     expect(states[busy.session]?.state).toBe("parked");
     expect(states[asking.session]).toMatchObject({ state: "parked" });
     expect(states[asking.session]?.pending).toBeUndefined();
+    await second.manager.whenRecovered();
 
-    const recovered = await second.manager.wait(busy.session, { cursor: 0 });
-    expect(recovered.state).toBe("parked");
+    const recovered = await second.manager.wait(busy.session, { cursor: 0, maxWaitMs: 0 });
     expect(recovered.activity).toContain("switchboard restarted; the last turn was interrupted");
-    expect((await second.manager.wait(idle.session, { cursor: 0 })).activity).not.toContain(
+    expect((await second.manager.wait(idle.session, { cursor: 0, maxWaitMs: 0 })).activity).not.toContain(
       "switchboard restarted; the last turn was interrupted",
     );
+    expect(second.manager.list().find((s) => s.session === idle.session)?.state).toBe("parked");
 
     await second.manager.send(idle.session, "count");
     expect((await second.manager.wait(idle.session)).reply).toBe("turn 2");
