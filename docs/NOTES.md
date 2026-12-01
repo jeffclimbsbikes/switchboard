@@ -116,6 +116,39 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   running, waiting on you, then each busy session), then the session board
   (running work first within groups), then agents and usage. Same polling.
 
+## OpenCode subagents: real lifetime from its own record
+- Problem: OpenCode 2.x runs subagents in the background. Its `task` tool call
+  completes at launch, so the tool-call lifecycle recorded them as done within a
+  fraction of a second while they kept working. ACP never says when they finish.
+- Source: OpenCode's SQLite database (`opencode/opencode.db` under
+  `XDG_DATA_HOME`, else `~/.local/share`, of the Unix user the agent runs as),
+  table `session_v2`. A subagent is a child session (`parent_id` = the ACP
+  session id, recursively for nested ones) with `time_busy`, `time_idle` and
+  `idle_outcome`. Read-only, opened per poll, `busy_timeout` set. Chosen over
+  OpenCode's HTTP API because `opencode serve` is a different process from the
+  `opencode acp` that runs our session and its busy state is per process, while the
+  database is the one record every process writes. Database reads need the same
+  Unix user (or a readable file); `run_as` to another user usually falls back.
+- Semantics: running = `time_busy` set, not archived, and `time_idle` unset or
+  older than `time_busy`. Finished: `succeeded` (also `success`, `completed`) is
+  `completed`, anything else `failed`, archived without outcome `stopped`. Only
+  children created after the ACP process started are considered (a crashed
+  process leaves stale "busy" rows). The row id is the child session id; the
+  description is its title, type its `agent`, model the id in its `model` JSON.
+- No double counting: while the watcher is available, the launch tool call's
+  subagent events are held, not emitted. A child session appearing under the
+  session releases (drops) the oldest held call. If none appears within 15 s, or
+  the watcher gives up, the held events are emitted, so the old behaviour is the
+  fallback. Polling (2.5 s) runs only while a launch is awaited or a child runs.
+- Guards: detection by ACP `agentInfo.name` containing "opencode" or the command
+  being `opencode`. The `session_v2` columns used are checked up front and on every
+  read; a mismatch (or 10 failed reads in a row) logs once, marks running children
+  `stopped` and falls back. An unreadable or missing database falls back silently.
+  Nothing is thrown into the session. Interrupting a turn marks tracked children
+  stopped (via the manager) and they are never revived.
+- Tuning (`AcpDriverOptions.openCode`: `dbPath`, `pollMs`, `graceMs`) exists for
+  tests only; there is no config knob.
+
 ## Message queue, send now, and restarts that keep the work
 - Owner's ask: queue messages to a busy agent, force one through like an
   interrupt (everything queued goes with it, as Claude Code does), and restarting
