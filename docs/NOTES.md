@@ -139,7 +139,8 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   subagent events are held, not emitted. A child session appearing under the
   session releases (drops) the oldest held call. If none appears within 15 s, or
   the watcher gives up, the held events are emitted, so the old behaviour is the
-  fallback. Polling (2.5 s) runs only while a launch is awaited or a child runs.
+  fallback. A launch call that failed never expects a child (it is emitted as the old
+  path would, so it cannot steal the next launch's child). Polling (2.5 s) runs only while a launch is awaited or a child runs.
 - Guards: detection by ACP `agentInfo.name` containing "opencode" or the command
   being `opencode`. The `session_v2` columns used are checked up front and on every
   read; a mismatch (or 10 failed reads in a row) logs once, marks running children

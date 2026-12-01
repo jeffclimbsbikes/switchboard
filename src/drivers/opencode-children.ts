@@ -173,10 +173,14 @@ export class OpenCodeChildWatcher {
     return this.state === "ok";
   }
 
-  /** A launch tool call was seen: expect a child session. `link` fires when one appears, `fallback` if none does. */
-  expect(link: () => void, fallback: () => void): void {
-    this.launches.push({ at: Date.now(), link, fallback });
+  /** A launch tool call was seen: expect a child session. `link` fires when one appears, `fallback` if none does; the returned function withdraws the expectation. */
+  expect(link: () => void, fallback: () => void): () => void {
+    const launch = { at: Date.now(), link, fallback };
+    this.launches.push(launch);
     this.schedule(Math.min(250, this.pollMs));
+    return () => {
+      this.launches = this.launches.filter((l) => l !== launch);
+    };
   }
 
   /** The turn was interrupted: running children count as stopped (the manager records that) and stay ignored. */

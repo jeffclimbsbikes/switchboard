@@ -145,6 +145,17 @@ describe("OpenCode subagents follow their child session", () => {
     expect(statuses(rows())).toEqual(["stopped"]);
   });
 
+  it("does not let a launch that failed steal the child of the next one", async () => {
+    const { manager, rows } = setup({ graceMs: 200 });
+    await manager.start({ prompt: "failed-then-bg-subagent 300" });
+    await until(() => rows().length === 2 && rows().every((r) => r.status !== "running"));
+    await sleep(400);
+    expect(rows().map((r) => [r.description, r.status])).toEqual([
+      ["bad launch", "failed"],
+      ["Background job", "completed"],
+    ]);
+  });
+
   it("falls back to the tool call, once and loudly, when the schema is not the expected one", async () => {
     const { manager, rows } = setup({ schema: "old" });
     await manager.start({ prompt: "bg-subagent 100" });
