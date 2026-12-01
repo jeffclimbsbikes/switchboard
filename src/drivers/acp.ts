@@ -3,6 +3,7 @@ import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Answer, ApprovalOption, PendingRequest, Question, StopReason } from "../types.js";
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
+import { isOpenCode, OpenCodeChildWatcher, type OpenCodeWatchOptions } from "./opencode-children.js";
 import { runAsInvocation } from "./run-as.js";
 
 export interface AcpDriverOptions {
@@ -11,6 +12,8 @@ export interface AcpDriverOptions {
   model?: string;
   runAs?: string;
   sudoPath?: string;
+  /** Tuning for the OpenCode child-session watcher (where its database is, how often to poll); tests use it. */
+  openCode?: OpenCodeWatchOptions;
 }
 
 const STOP_REASONS: Record<acp.StopReason, StopReason> = {
@@ -77,6 +80,8 @@ class AcpSession implements AgentSession {
   private turnStartCost: number | undefined;
   private tools = new Map<string, { title: string; status: ToolStatus }>();
   private subagents = new Map<string, { done: boolean }>();
+  private watcher: OpenCodeChildWatcher | undefined;
+  private launches = new Map<string, { mode: "held" | "linked" | "legacy"; events: DriverEvent[] }>();
   private pending = new Map<string, Pending>();
   private exited: Promise<void>;
   private spawnFailure: Promise<never>;
@@ -106,6 +111,7 @@ class AcpSession implements AgentSession {
     this.exited = new Promise<void>((resolve) => {
       this.child.once("exit", (code, signal) => {
         resolve();
+        this.watcher?.stop();
         if (this.closing || this.dead) return;
         this.dead = true;
         this.pending.clear();
@@ -145,6 +151,17 @@ class AcpSession implements AgentSession {
       clientInfo: { name: "switchboard", version: "0.1.0" },
     });
     const caps = init.agentCapabilities;
+    if (isOpenCode(init.agentInfo?.name, this.opts.command)) {
+      this.watcher = new OpenCodeChildWatcher(
+        {
+          ...this.opts.openCode,
+          env: this.opts.runAs ? (this.opts.env ?? {}) : { ...process.env, ...this.opts.env },
+          runAs: this.opts.runAs,
+        },
+        () => this.sessionId,
+        (event) => this.emit(event),
+      );
+    }
     const cwd = this.start.cwd;
 
     let configOptions: acp.SessionConfigOption[] | null | undefined;
@@ -250,7 +267,9 @@ class AcpSession implements AgentSession {
   /**
    * OpenCode runs a subagent as its `task` tool: an ACP tool call titled `task` or `subagent`
    * whose raw input carries the description and `subagent_type`. Its lifecycle is the tool call's
-   * lifecycle; one first seen already finished is recorded as started, then ended.
+   * lifecycle; one first seen already finished is recorded as started, then ended. OpenCode runs them
+   * in the background though (the call completes at launch), so while its child-session watcher can
+   * read OpenCode's record that is the source and the tool call only stands in when no child shows up.
    */
   private subagent(
     id: string,
@@ -274,14 +293,40 @@ class AcpSession implements AgentSession {
       ...(model && { model }),
     };
     if (status === "completed" || status === "failed") {
-      if (!known) this.emit({ type: "subagent", id, status: "running", ...details });
+      if (!known) this.launchEvent(id, { type: "subagent", id, status: "running", ...details });
       this.subagents.set(id, { done: true });
-      this.emit({ type: "subagent", id, status: status === "completed" ? "completed" : "failed" });
+      this.launchEvent(id, { type: "subagent", id, status: status === "completed" ? "completed" : "failed" });
       return;
     }
     if (!known) this.subagents.set(id, { done: false });
     else if (Object.keys(details).length === 0) return;
-    this.emit({ type: "subagent", id, status: "running", ...details });
+    this.launchEvent(id, { type: "subagent", id, status: "running", ...details });
+  }
+
+  private launchEvent(id: string, event: DriverEvent): void {
+    const watcher = this.watcher;
+    let launch = this.launches.get(id);
+    if (!launch) {
+      if (!watcher?.available()) {
+        this.emit(event);
+        return;
+      }
+      const entry = { mode: "held" as "held" | "linked" | "legacy", events: [] as DriverEvent[] };
+      launch = entry;
+      this.launches.set(id, entry);
+      watcher.expect(
+        () => {
+          entry.mode = "linked";
+          entry.events = [];
+        },
+        () => {
+          entry.mode = "legacy";
+          for (const held of entry.events.splice(0)) this.emit(held);
+        },
+      );
+    }
+    if (launch.mode === "held") launch.events.push(event);
+    else if (launch.mode === "legacy") this.emit(event);
   }
 
   private tool(id: string, title: string, status: acp.ToolCallStatus | null): void {
@@ -396,6 +441,7 @@ class AcpSession implements AgentSession {
 
   async interrupt(): Promise<void> {
     if (this.dead || !this.turnActive || !this.sessionId) return;
+    this.watcher?.abandon();
     await this.conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId });
     for (const entry of [...this.pending.values()]) {
       if (entry.kind === "approval") entry.settle(CANCEL_APPROVAL);
@@ -406,6 +452,7 @@ class AcpSession implements AgentSession {
   async close(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    this.watcher?.stop();
     this.pending.clear();
     const { child } = this;
     if (child.exitCode !== null || child.signalCode !== null) {

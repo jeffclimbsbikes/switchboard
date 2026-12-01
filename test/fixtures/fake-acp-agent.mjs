@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
@@ -8,6 +9,9 @@ const stateDir = process.env.FAKE_ACP_STATE_DIR;
 const resumeMode = process.env.FAKE_ACP_RESUME_MODE ?? "resume";
 const modelLog = process.env.FAKE_ACP_MODEL_LOG;
 if (stateDir) mkdirSync(stateDir, { recursive: true });
+
+const openCodeDb = process.env.FAKE_OPENCODE_DB;
+const agentName = process.env.FAKE_ACP_AGENT_NAME ?? "fake-acp-agent";
 
 const memory = new Map();
 const cancels = new Map();
@@ -191,6 +195,8 @@ async function runScript(client, sessionId, line) {
       await text(client, sessionId, "subagent done");
       return "end_turn";
     }
+    case "bg-subagent":
+      return backgroundSubagent(client, sessionId, rest);
     case "instant-subagent": {
       await client.notify(acp.methods.client.session.update, {
         sessionId,
@@ -231,6 +237,83 @@ async function runScript(client, sessionId, line) {
   }
 }
 
+const SESSION_COLUMNS = `id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, agent TEXT, model TEXT,
+  time_created INTEGER NOT NULL, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT, time_archived INTEGER`;
+
+function withDb(fn) {
+  const db = new DatabaseSync(openCodeDb);
+  try {
+    db.exec("PRAGMA busy_timeout = 1000");
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+function initOpenCodeDb() {
+  withDb((db) => {
+    if (process.env.FAKE_OPENCODE_SCHEMA === "old")
+      db.exec("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT)");
+    else db.exec(`CREATE TABLE IF NOT EXISTS session_v2 (${SESSION_COLUMNS})`);
+  });
+}
+
+function insertChild(id, parent, title, agent) {
+  const now = Date.now();
+  withDb((db) => {
+    if (process.env.FAKE_OPENCODE_SCHEMA === "old")
+      db.prepare("INSERT INTO session_v2 (id, parent_id, title) VALUES (?, ?, ?)").run(id, parent, title);
+    else
+      db.prepare(
+        "INSERT INTO session_v2 (id, parent_id, title, agent, model, time_created, time_busy) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run(
+        id,
+        parent,
+        title,
+        agent,
+        JSON.stringify({ id: "fake-bg-model", providerID: "fake" }),
+        now,
+        now + 1,
+      );
+  });
+}
+
+function finishChild(id, outcome) {
+  if (process.env.FAKE_OPENCODE_SCHEMA === "old") return;
+  withDb((db) =>
+    db
+      .prepare("UPDATE session_v2 SET time_idle = ?, idle_outcome = ? WHERE id = ?")
+      .run(Date.now() + 5, outcome, id),
+  );
+}
+
+/** OpenCode style: the task tool call completes at once; the child session lives on in the database. */
+async function backgroundSubagent(client, sessionId, rest) {
+  const ms = Number(rest[0] ?? 300);
+  const outcome = rest[1] === "failed" ? "failed" : "succeeded";
+  const nested = rest.includes("nested");
+  const child = `ses_${randomUUID()}`;
+  const grandchild = `ses_${randomUUID()}`;
+  initOpenCodeDb();
+  await client.notify(acp.methods.client.session.update, {
+    sessionId,
+    update: {
+      sessionUpdate: "tool_call",
+      toolCallId: `task-${randomUUID()}`,
+      title: "subagent",
+      kind: "other",
+      status: "completed",
+      rawInput: { description: "background job", subagent_type: "general" },
+    },
+  });
+  setTimeout(() => insertChild(child, sessionId, "Background job", "general"), 20);
+  if (nested) setTimeout(() => insertChild(grandchild, child, "Nested job", "explore"), 20 + ms / 3);
+  if (nested) setTimeout(() => finishChild(grandchild, "succeeded"), 20 + ms);
+  setTimeout(() => finishChild(child, outcome), 20 + ms + (nested ? ms / 3 : 0));
+  await text(client, sessionId, "launched");
+  return "end_turn";
+}
+
 async function replay(client, sessionId) {
   await text(client, sessionId, "replayed question", "user_message_chunk");
   await text(client, sessionId, "REPLAYED ANSWER");
@@ -242,6 +325,7 @@ const app = acp
     clientCaps = params.clientCapabilities ?? {};
     return {
       protocolVersion: acp.PROTOCOL_VERSION,
+      agentInfo: { name: agentName, version: "0.0.0" },
       agentCapabilities: {
         loadSession: resumeMode === "load",
         sessionCapabilities: resumeMode === "resume" ? { resume: {} } : {},
