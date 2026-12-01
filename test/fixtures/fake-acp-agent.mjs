@@ -154,6 +154,7 @@ async function runScript(client, sessionId, line) {
       return "end_turn";
     }
     case "slow": {
+      const napping = sleep(Number(rest[0] ?? 1000), sessionId);
       await client.notify(acp.methods.client.session.update, {
         sessionId,
         update: {
@@ -164,8 +165,7 @@ async function runScript(client, sessionId, line) {
           status: "in_progress",
         },
       });
-      const cancelled = await sleep(Number(rest[0] ?? 1000), sessionId);
-      if (cancelled) return "cancelled";
+      if (await napping) return "cancelled";
       await text(client, sessionId, "slept");
       return "end_turn";
     }
