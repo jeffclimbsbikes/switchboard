@@ -81,7 +81,10 @@ class AcpSession implements AgentSession {
   private tools = new Map<string, { title: string; status: ToolStatus }>();
   private subagents = new Map<string, { done: boolean }>();
   private watcher: OpenCodeChildWatcher | undefined;
-  private launches = new Map<string, { mode: "held" | "linked" | "legacy"; events: DriverEvent[] }>();
+  private launches = new Map<
+    string,
+    { mode: "held" | "linked" | "legacy"; events: DriverEvent[]; withdraw: () => void }
+  >();
   private pending = new Map<string, Pending>();
   private exited: Promise<void>;
   private spawnFailure: Promise<never>;
@@ -311,10 +314,14 @@ class AcpSession implements AgentSession {
         this.emit(event);
         return;
       }
-      const entry = { mode: "held" as "held" | "linked" | "legacy", events: [] as DriverEvent[] };
+      const entry = {
+        mode: "held" as "held" | "linked" | "legacy",
+        events: [] as DriverEvent[],
+        withdraw: () => {},
+      };
       launch = entry;
       this.launches.set(id, entry);
-      watcher.expect(
+      entry.withdraw = watcher.expect(
         () => {
           entry.mode = "linked";
           entry.events = [];
@@ -324,6 +331,11 @@ class AcpSession implements AgentSession {
           for (const held of entry.events.splice(0)) this.emit(held);
         },
       );
+    }
+    if (launch.mode === "held" && event.type === "subagent" && event.status === "failed") {
+      launch.withdraw();
+      launch.mode = "legacy";
+      for (const held of launch.events.splice(0)) this.emit(held);
     }
     if (launch.mode === "held") launch.events.push(event);
     else if (launch.mode === "legacy") this.emit(event);

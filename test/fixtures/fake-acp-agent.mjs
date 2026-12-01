@@ -197,6 +197,19 @@ async function runScript(client, sessionId, line) {
     }
     case "bg-subagent":
       return backgroundSubagent(client, sessionId, rest);
+    case "failed-then-bg-subagent":
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: `task-${randomUUID()}`,
+          title: "subagent",
+          kind: "other",
+          status: "failed",
+          rawInput: { description: "bad launch", subagent_type: "general" },
+        },
+      });
+      return backgroundSubagent(client, sessionId, rest);
     case "instant-subagent": {
       await client.notify(acp.methods.client.session.update, {
         sessionId,
