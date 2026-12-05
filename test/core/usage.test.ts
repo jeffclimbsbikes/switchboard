@@ -400,21 +400,62 @@ describe("Claude plan probe (experimental)", () => {
     ]);
   });
 
-  it("only probes when no live event was seen in the last 15 minutes", async () => {
+  it("probes every 15 minutes, even while live sessions report events", async () => {
     let probes = 0;
     const { usage, clock, manager } = setup({ usage: { claude: { probe: true } } }, undefined, async () => {
       probes++;
       return result as never;
     });
+    await usage.probeClaude();
+    expect(probes).toBe(1);
     const view = await manager.start({ prompt: "go", agent: "cl" });
     await manager.wait(view.session, { maxWaitMs: 1000 });
+    clock.now = new Date(NOW.getTime() + 5 * 60_000);
     usage.tick();
-    expect(probes).toBe(0);
+    expect(probes).toBe(1);
     clock.now = new Date(NOW.getTime() + 16 * 60_000);
     usage.tick();
     usage.tick();
     await usage.probeClaude();
-    expect(probes).toBe(1);
+    expect(probes).toBe(2);
+  });
+
+  it("keeps the probe's utilization when a live event for the same cycle has none", async () => {
+    const reset = new Date(NOW.getTime() + 86_400_000);
+    const probeReset = `${reset.toISOString().slice(0, 19)}.127357+00:00`;
+    const { usage } = setup(
+      { usage: { claude: { probe: true } } },
+      undefined,
+      async () =>
+        ({
+          available: true,
+          windows: [{ window: "seven_day", utilization: 0.097, resetsAt: probeReset }],
+        }) as never,
+    );
+    await usage.probeClaude();
+    usage.noteRateLimit(
+      {
+        type: "rate_limit",
+        provider: "claude",
+        window: "seven_day",
+        status: "allowed",
+        resetsAt: reset.toISOString(),
+      },
+      NOW.toISOString(),
+    );
+    const seven = usage.claudePlan().windows.find((w) => w.window === "seven_day");
+    expect(seven).toMatchObject({ utilization: 0.097, status: "allowed", source: "session" });
+    usage.noteRateLimit(
+      {
+        type: "rate_limit",
+        provider: "claude",
+        window: "seven_day",
+        status: "allowed",
+        resetsAt: new Date(reset.getTime() + 7 * 86_400_000).toISOString(),
+      },
+      NOW.toISOString(),
+    );
+    expect(usage.claudePlan().windows.find((w) => w.window === "seven_day")?.utilization).toBeUndefined();
   });
 
   it("logs and ignores failures", async () => {

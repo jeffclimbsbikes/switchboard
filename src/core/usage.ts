@@ -17,6 +17,7 @@ import type { SessionRow } from "./store.js";
 
 export const OLLAMA_REFRESH_MS = 600_000;
 export const PROBE_AFTER_MS = 900_000;
+const RESET_TOLERANCE_MS = 5 * 60_000;
 const OLLAMA_BASE = "https://ollama.com";
 const DAY_MS = 86_400_000;
 const KEEP_TURNS_DAYS = 30;
@@ -54,6 +55,18 @@ const WINDOW_ORDER = Object.keys(WINDOW_LABELS);
 
 export function windowLabel(window: string): string {
   return WINDOW_LABELS[window] ?? (window.startsWith("model:") ? `7-day ${window.slice(6)}` : window);
+}
+
+/**
+ * The probe and live events format the same reset time differently (fractional seconds,
+ * offsets), so compare instants, allowing a few minutes of drift.
+ */
+function sameReset(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return a === b;
+  return Math.abs(ta - tb) <= RESET_TOLERANCE_MS;
 }
 
 /** The probe reports no status, so derive one from the utilization. */
@@ -200,12 +213,13 @@ export class UsageService {
     if (this.probe && this.claudeNeedsProbe(at)) void this.probeClaude();
   }
 
+  /**
+   * Live sessions' rate-limit events usually carry only a status, not the utilization, so a
+   * busy server would never learn the numbers if the probe waited for sessions to go quiet.
+   * Probe on a fixed cadence instead.
+   */
   private claudeNeedsProbe(at: number): boolean {
-    const seen = Math.max(
-      Date.parse(this.plan.lastEventAt ?? "") || 0,
-      Date.parse(this.plan.lastProbeAt ?? "") || 0,
-      this.probeAttemptAt,
-    );
+    const seen = Math.max(Date.parse(this.plan.lastProbeAt ?? "") || 0, this.probeAttemptAt);
     return at - seen >= PROBE_AFTER_MS;
   }
 
@@ -232,7 +246,7 @@ export class UsageService {
 
   noteRateLimit(event: RateLimit, at: string): void {
     const previous = this.plan.windows[event.window];
-    const sameCycle = previous && (!event.resetsAt || previous.resetsAt === event.resetsAt);
+    const sameCycle = previous && (!event.resetsAt || sameReset(previous.resetsAt, event.resetsAt));
     const utilization = event.utilization ?? (sameCycle ? previous.utilization : undefined);
     const resetsAt = event.resetsAt ?? (sameCycle ? previous.resetsAt : undefined);
     this.plan.windows[event.window] = {
