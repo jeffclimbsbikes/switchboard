@@ -205,6 +205,16 @@ tr.pick:hover td{background:rgba(255,255,255,.03)}
 .scard.st-failed{border-left-color:var(--bad)}
 .scard .name{font:650 15px var(--mono)}
 .b-subs{color:var(--ind);border-color:rgba(129,140,248,.5)}
+.stree{flex:1 1 100%;display:grid;justify-items:start;gap:5px;margin:8px 0 2px 6px;padding-left:16px}
+.sbr{position:relative;min-width:0}
+.sbr::before{content:"";position:absolute;left:-16px;top:-5px;bottom:-5px;border-left:1px solid rgba(129,140,248,.55)}
+.sbr:first-child::before{top:-8px}
+.sbr:last-child::before{bottom:50%}
+.sbr::after{content:"";position:absolute;left:-16px;top:50%;width:12px;border-top:1px solid rgba(129,140,248,.55)}
+.sbox{width:fit-content;min-width:200px;max-width:min(100%,520px);background:rgba(129,140,248,.07);border:1px solid rgba(129,140,248,.3);border-left:2px solid var(--ind);border-radius:3px;padding:4px 8px}
+.sbox .sb-d{font:600 12.5px var(--sans);color:var(--silk);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbox .sb-m{font:11px var(--mono);color:var(--silk-3);display:flex;flex-wrap:wrap;gap:0 10px}
+.smore{font:11px var(--mono);color:var(--silk-3);padding:2px 0}
 .b-queued{color:var(--warn);border-color:rgba(255,194,74,.5)}
 .queue{margin:0;padding:0;list-style:none;display:grid;gap:6px}
 .q-row{background:rgba(0,0,0,.2);border-left:3px solid var(--warn);border-radius:4px;padding:8px 10px;display:grid;gap:3px;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -596,6 +606,23 @@ __LOGIN_HTML__
     return n > 0 ? h("span", { class: "badge b-subs", title: "subagents running now" }, plural(n, "subagent") + " running") : null;
   }
 
+  function subTree(s) {
+    var list = s.runningSubagents || [];
+    if (!list.length) return null;
+    var more = (s.subagents ? s.subagents.running : 0) - list.length;
+    var items = list.map(function (a) {
+      var meta = [a.agentType, a.model].filter(Boolean).join(" · ");
+      return h("div", { class: "sbr" },
+        h("div", { class: "sbox", title: (a.description || "subagent") + " · started " + fullTime(a.startedAt) },
+          h("div", { class: "sb-d" }, a.description || "subagent"),
+          h("div", { class: "sb-m" },
+            meta ? h("span", null, meta) : null,
+            h("span", null, "running " + dur(Math.max(0, nowMs() - Date.parse(a.startedAt)))))));
+    });
+    if (more > 0) items.push(h("div", { class: "sbr" }, h("div", { class: "smore" }, "+" + more + " more")));
+    return h("div", { class: "stree", role: "list", "aria-label": "running subagents" }, items);
+  }
+
   function queuedBadge(s) {
     return s.queued > 0 ? h("span", { class: "badge b-queued", title: "messages waiting for the next turn" }, s.queued + " queued") : null;
   }
@@ -623,7 +650,8 @@ __LOGIN_HTML__
       h("span", { class: "sp" }),
       h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt))),
       h("div", { class: "sub" }, s.title),
-      last ? h("div", { class: "act" }, last) : null);
+      last ? h("div", { class: "act" }, last) : null,
+      subTree(s));
   }
 
   function renderNow(root) {
@@ -669,6 +697,7 @@ __LOGIN_HTML__
       h("div", { class: "title" }, s.title),
       h("div", { class: "sub mono" }, s.workspace + (s.model ? " · " + s.model : "") + (s.owner ? " · " + s.owner : "")),
       last ? h("div", { class: "act" }, last) : null,
+      subTree(s),
       s.pending ? pendingBlock(s.pending, true) : null);
   }
 
