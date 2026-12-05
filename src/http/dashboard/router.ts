@@ -150,6 +150,28 @@ export function dashboardRouter(deps: DashboardDeps): Router {
     }
   });
 
+  router.post("/dashboard/api/sessions/:name/respond", express.json({ limit: "16kb" }), async (req, res) => {
+    if (!dashboard.respond)
+      return void res.status(404).json({ error: "not_found", message: "not supported" });
+    if (!req.is("application/json") || req.get("sec-fetch-site") === "cross-site") {
+      return void res.status(403).json({ error: "forbidden", message: "same-origin JSON only" });
+    }
+    const { request, answer } = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof request !== "string" || typeof answer !== "string" || !request || !answer) {
+      return void res.status(400).json({ error: "bad_input", message: "request and answer must be strings" });
+    }
+    try {
+      res.json({
+        session: await dashboard.respond(req.params.name as string, request, answer, callerOf(res)),
+      });
+    } catch (err) {
+      if (!(err instanceof SwitchboardError)) throw err;
+      const status =
+        err.code === "not_found" ? 404 : err.code === "bad_answer" || err.code === "bad_input" ? 400 : 409;
+      res.status(status).json({ error: err.code, message: err.message });
+    }
+  });
+
   router.get("/dashboard/api/history", async (req, res) => {
     const { q, session, limit } = req.query;
     if (

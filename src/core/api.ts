@@ -78,6 +78,8 @@ export interface DashboardApi {
   /** Starts a background refresh of stale plan usage; returns immediately. */
   touchUsage?(): void;
   history?(input: HistoryQuery, caller?: Caller): Promise<HistoryResult>;
+  /** Answer a pending request from the dashboard; same contract and access policy as the `respond` tool. */
+  respond?(session: string, requestId: string, answer: string, caller?: Caller): Promise<SessionView>;
   /** Without `since`: the newest `limit` events. With it: events after that seq, oldest first. */
   detail(session: string, opts?: { since?: number; limit?: number }, caller?: Caller): DashboardSessionDetail;
 }
