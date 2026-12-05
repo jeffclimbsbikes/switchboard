@@ -80,10 +80,13 @@ describe("subagent tracking", () => {
     expect(snap.counts).toMatchObject({ executing: 1, subagentsRunning: 1 });
     expect(snap.counts.byState.working).toBe(0);
     expect(snap.sessions[0]?.subagents).toEqual({ running: 1, total: 1 });
+    expect(snap.sessions[0]?.runningSubagents).toHaveLength(1);
+    expect(snap.sessions[0]?.runningSubagents?.[0]).toMatchObject({ status: "running" });
 
     await until(() => manager.list()[0]?.subagents?.running === 0);
     expect(manager.detail(view.session).subagents[0]?.status).toBe("completed");
     expect(manager.snapshot().counts).toMatchObject({ executing: 0, subagentsRunning: 0 });
+    expect(manager.snapshot().sessions[0]?.runningSubagents).toBeUndefined();
   });
 
   it("records a failed subagent", async () => {

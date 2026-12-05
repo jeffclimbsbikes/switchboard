@@ -90,6 +90,7 @@ const DASHBOARD_CLOSED_SHOWN = 100;
 const DASHBOARD_ACTIVITY_EVENTS = 60;
 const DASHBOARD_EVENT_CAP = 500;
 const DASHBOARD_FINISHED_SUBAGENTS = 20;
+const DASHBOARD_TREE_SUBAGENTS = 8;
 const NO_SUBAGENTS: SubagentCounts = { running: 0, total: 0 };
 const DASHBOARD_QUEUE_CHARS = 300;
 /** How long a restart lets running turns finish before interrupting them to continue afterwards. */
@@ -296,6 +297,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       ? condenseActivity(this.store.lastEvents(row.name, DASHBOARD_ACTIVITY_EVENTS).map((e) => e.data))
       : [];
     const { session: name, ...view } = this.viewOf(row, queues.get(row.name) ?? 0);
+    const subagents = counts.get(row.name) ?? NO_SUBAGENTS;
     return {
       ...view,
       name,
@@ -306,7 +308,10 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       ...(row.lastActivity && { lastActivity: row.lastActivity }),
       activity,
       ...(row.pending && { pending: row.pending }),
-      subagents: counts.get(row.name) ?? NO_SUBAGENTS,
+      subagents,
+      ...(subagents.running > 0 && {
+        runningSubagents: this.store.subagents(row.name, 0).slice(0, DASHBOARD_TREE_SUBAGENTS),
+      }),
     };
   }
 

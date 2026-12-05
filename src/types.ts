@@ -155,6 +155,8 @@ export interface DashboardSession extends Omit<SessionView, "session"> {
   activity: string[];
   pending?: PendingRequest;
   subagents: SubagentCounts;
+  /** The running subagents, oldest first (at most 8; `subagents.running` has the full count); absent when none run. */
+  runningSubagents?: SubagentInfo[];
 }
 
 export type PlanStatus = "allowed" | "warning" | "rejected";
