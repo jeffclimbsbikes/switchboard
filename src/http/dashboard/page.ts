@@ -241,6 +241,8 @@ div.pending{margin-top:8px;border:1px solid rgba(255,194,74,.55);background:rgba
 .answers button{min-height:44px;padding:10px 14px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(255,194,74,.12);color:#ffd58a;font:600 15px var(--mono);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,194,74,.3)}
 .answers button.k-reject_once,.answers button.k-reject_always{border-color:rgba(255,107,94,.7);background:rgba(255,107,94,.1);color:#ffc7c1}
 .answers button:disabled{opacity:.5;cursor:default}
+.answers button.armed{background:rgba(255,194,74,.35);color:#fff}
+.answers button.armed.k-reject_once,.answers button.armed.k-reject_always{background:rgba(255,107,94,.35)}
 .answers .ans-msg{font:12px var(--mono);color:var(--silk-3)}
 .answers .ans-msg.err{color:#ffc7c1}
 details.closed>summary,details.fold>summary{cursor:pointer;color:var(--silk-2);margin:16px 0 8px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em}
@@ -462,11 +464,26 @@ __LOGIN_HTML__
 
   function answerButtons(session, p, choices) {
     var msg = h("div", { class: "ans-msg" });
-    var buttons = choices.map(function (c) {
+    var armed = null;
+    var disarmTimer = null;
+    function disarm() {
+      clearTimeout(disarmTimer);
+      armed = null;
+      buttons.forEach(function (b, i) { b.textContent = choices[i].label; b.classList.remove("armed"); });
+    }
+    var buttons = choices.map(function (c, i) {
       return h("button", {
         type: "button", class: c.kind ? "k-" + c.kind : null,
         onclick: function () {
-          if (!window.confirm(c.label + "?")) return;
+          if (armed !== i) {
+            disarm();
+            armed = i;
+            buttons[i].classList.add("armed");
+            buttons[i].textContent = "Tap again to confirm: " + c.label;
+            disarmTimer = setTimeout(disarm, 6000);
+            return;
+          }
+          disarm();
           buttons.forEach(function (b) { b.disabled = true; });
           msg.className = "ans-msg";
           msg.textContent = "Sending…";
@@ -485,6 +502,33 @@ __LOGIN_HTML__
     return h("div", { class: "answers" }, buttons, msg);
   }
 
+  function answerChoices(p) {
+    if (p.kind === "approval") {
+      return p.options.map(function (o) { return { label: o.label, answer: o.id, kind: o.kind }; });
+    }
+    var q = p.questions[0];
+    if (p.questions.length !== 1 || q.multiSelect || !q.options.length) return null;
+    return q.options.map(function (o) { return { label: o.label, answer: o.label }; });
+  }
+
+  function answerUi(session, p) {
+    var choices = answerChoices(p);
+    return choices ? answerButtons(session, p, choices) : null;
+  }
+
+  function syncTimelineAnswers() {
+    var cur = drawer.detail && drawer.detail.state === "waiting" ? drawer.detail.pending : null;
+    Array.prototype.forEach.call($("timeline").querySelectorAll("[data-req]"), function (el) {
+      var live = cur && el.getAttribute("data-req") === cur.id;
+      var existing = el.querySelector(".answers");
+      if (!live) { if (existing) existing.remove(); return; }
+      if (existing) return;
+      var box = el.querySelector(".pending");
+      var ui = box && answerUi(drawer.name, cur);
+      if (ui) box.insertBefore(ui, box.querySelector("details.fold"));
+    });
+  }
+
   function pendingBlock(p, compact, session) {
     var box = h("div", { class: "pending" });
     if (p.kind === "approval") {
@@ -497,11 +541,8 @@ __LOGIN_HTML__
         box.appendChild(h("ul", { class: "optlist" }, p.options.map(function (o) {
           return h("li", null, o.label, h("small", null, o.kind + " · id " + o.id));
         })));
-        if (session) {
-          box.appendChild(answerButtons(session, p, p.options.map(function (o) {
-            return { label: o.label, answer: o.id, kind: o.kind };
-          })));
-        }
+        var ui = session && answerUi(session, p);
+        if (ui) box.appendChild(ui);
         if (p.input !== undefined) {
           box.appendChild(h("details", { class: "fold" }, h("summary", null, "tool input"), h("pre", { class: "box", text: JSON.stringify(p.input, null, 2) })));
         }
@@ -521,11 +562,10 @@ __LOGIN_HTML__
         box.appendChild(h("ul", { class: "optlist" }, q.options.map(function (o, i) {
           return h("li", null, (i + 1) + ". " + o.label, o.description ? h("small", null, o.description) : null);
         })));
-        if (session && p.questions.length === 1 && !q.multiSelect && q.options.length) {
-          box.appendChild(answerButtons(session, p, q.options.map(function (o) { return { label: o.label, answer: o.label }; })));
-        }
       }
     });
+    var qui = !compact && session && answerUi(session, p);
+    if (qui) box.appendChild(qui);
     return box;
   }
 
@@ -1119,7 +1159,7 @@ __LOGIN_HTML__
       case "plan":
         body = h("ul", { class: "plan eb" }, ev.entries.map(function (p) { return h("li", { class: p.status }, p.content); }));
         break;
-      case "request": body = h("div", { class: "eb" }, pendingBlock(ev.request, false)); break;
+      case "request": body = h("div", { class: "eb", "data-req": ev.request.id }, pendingBlock(ev.request, false)); break;
       case "turn_end":
         body = h("div", { class: "eb" }, ev.stopReason +
           (ev.costUsd !== undefined ? " · " + money(ev.costUsd) : "") +
@@ -1245,6 +1285,7 @@ __LOGIN_HTML__
         if (row) list.appendChild(row);
         d.lastSeq = Math.max(d.lastSeq, e.seq);
       });
+      syncTimelineAnswers();
       if (!res.events.length && !d.loaded) $("dnote").textContent = "No events yet.";
       else if (res.events.length && !res.truncated && !d.truncated) $("dnote").textContent = "";
       d.loaded = true;
