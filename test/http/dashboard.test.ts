@@ -427,3 +427,77 @@ describe("subagents on the dashboard", () => {
     for (const code of scripts) expect(() => new Function(code)).not.toThrow();
   });
 });
+
+describe("answering from the dashboard", () => {
+  async function post(base: string, path: string, body: unknown, headers: Record<string, string> = {}) {
+    return fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+  type Pending = { id: string; kind: string };
+  type Detail = { session: { state: string; pending?: Pending } };
+
+  it("answers a pending approval for the owner, with the same rules as the respond tool", async () => {
+    const t = await boot();
+    const token = await t.jwt();
+    const started = await t.manager.start({ prompt: "approve bash" }, { email: OWNER });
+    await settled(t.manager, started.session, { email: OWNER });
+    const before = (await (
+      await t.get(`/dashboard/api/sessions/${started.session}`, token)
+    ).json()) as Detail;
+    const pending = before.session.pending as Pending;
+    expect(pending.kind).toBe("approval");
+    const path = `/dashboard/api/sessions/${started.session}/respond`;
+    const auth = { "cf-access-jwt-assertion": token };
+
+    expect((await post(t.base, path, { request: pending.id, answer: "allow" })).status).toBe(403);
+    expect((await post(t.base, path, { request: pending.id }, auth)).status).toBe(400);
+    expect((await post(t.base, path, { request: "nope", answer: "allow" }, auth)).status).toBe(409);
+    expect((await post(t.base, path, { request: pending.id, answer: "maybe" }, auth)).status).toBe(400);
+    const cross = await post(
+      t.base,
+      path,
+      { request: pending.id, answer: "allow" },
+      { ...auth, "sec-fetch-site": "cross-site" },
+    );
+    expect(cross.status).toBe(403);
+    const form = await fetch(`${t.base}${path}`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "text/plain" },
+      body: JSON.stringify({ request: pending.id, answer: "allow" }),
+    });
+    expect(form.status).toBe(403);
+
+    const ok = await post(t.base, path, { request: pending.id, answer: "allow" }, auth);
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as Detail).session.pending).toBeUndefined();
+    await settled(t.manager, started.session, { email: OWNER });
+    const after = (await (await t.get(`/dashboard/api/sessions/${started.session}`, token)).json()) as Detail;
+    expect(after.session.state).toBe("idle");
+    expect((await post(t.base, path, { request: pending.id, answer: "allow" }, auth)).status).toBe(409);
+  });
+
+  it("does not let a restricted user answer someone else's session", async () => {
+    const t = await boot({ users: { [ALICE]: { agents: ["other"], workspaces: ["side"] } } });
+    const started = await t.manager.start({ prompt: "approve bash" }, { email: OWNER });
+    await settled(t.manager, started.session, { email: OWNER });
+    const pending = t.manager.list(undefined, { email: OWNER })[0]?.pending as Pending;
+    const res = await post(
+      t.base,
+      `/dashboard/api/sessions/${started.session}/respond`,
+      { request: pending.id, answer: "allow" },
+      { "cf-access-jwt-assertion": await t.jwt({ email: ALICE }) },
+    );
+    expect(res.status).toBe(404);
+    expect(t.manager.list(undefined, { email: OWNER })[0]?.state).toBe("waiting");
+  });
+
+  it("serves tappable answer buttons in the drawer", async () => {
+    const t = await boot({ auth: { login: "none" } });
+    const html = await (await t.get("/dashboard")).text();
+    expect(html).toContain("/respond");
+    expect(html).toContain("pendingBlock(s.pending, false, s.name)");
+  });
+});

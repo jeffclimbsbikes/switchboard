@@ -237,6 +237,12 @@ div.pending{margin-top:8px;border:1px solid rgba(255,194,74,.55);background:rgba
 .optlist{margin:6px 0 0;padding:0;list-style:none}
 .optlist li{padding:5px 0;border-top:1px solid rgba(255,194,74,.2)}
 .optlist li small{display:block;color:var(--silk-3)}
+.answers{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.answers button{min-height:44px;padding:10px 14px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(255,194,74,.12);color:#ffd58a;font:600 15px var(--mono);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,194,74,.3)}
+.answers button.k-reject_once,.answers button.k-reject_always{border-color:rgba(255,107,94,.7);background:rgba(255,107,94,.1);color:#ffc7c1}
+.answers button:disabled{opacity:.5;cursor:default}
+.answers .ans-msg{font:12px var(--mono);color:var(--silk-3)}
+.answers .ans-msg.err{color:#ffc7c1}
 details.closed>summary,details.fold>summary{cursor:pointer;color:var(--silk-2);margin:16px 0 8px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em}
 details.fold>summary{margin:12px 0 6px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
@@ -437,7 +443,49 @@ __LOGIN_HTML__
   }
   function pill(st) { return h("span", { class: "pill s-" + st }, st); }
 
-  function pendingBlock(p, compact) {
+  function postJson(url, body) {
+    return fetch(url, {
+      method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) {
+          var e = new Error(j.message || "HTTP " + res.status);
+          e.status = res.status;
+          throw e;
+        }
+        return j;
+      });
+    });
+  }
+
+  function answerButtons(session, p, choices) {
+    var msg = h("div", { class: "ans-msg" });
+    var buttons = choices.map(function (c) {
+      return h("button", {
+        type: "button", class: c.kind ? "k-" + c.kind : null,
+        onclick: function () {
+          if (!window.confirm(c.label + "?")) return;
+          buttons.forEach(function (b) { b.disabled = true; });
+          msg.className = "ans-msg";
+          msg.textContent = "Sending…";
+          postJson("/dashboard/api/sessions/" + encodeURIComponent(session) + "/respond", { request: p.id, answer: c.answer })
+            .then(function () {
+              msg.textContent = "Sent: " + c.label;
+              if (drawer.name === session) { drawer.pendingKey = null; fetchDetail().catch(function () {}); }
+            }, function (err) {
+              buttons.forEach(function (b) { b.disabled = false; });
+              msg.className = "ans-msg err";
+              msg.textContent = "Not sent: " + err.message;
+            });
+        }
+      }, c.label);
+    });
+    return h("div", { class: "answers" }, buttons, msg);
+  }
+
+  function pendingBlock(p, compact, session) {
     var box = h("div", { class: "pending" });
     if (p.kind === "approval") {
       box.appendChild(h("div", { class: "pending-h" }, "Approval needed · ", h("code", null, p.tool)));
@@ -449,6 +497,11 @@ __LOGIN_HTML__
         box.appendChild(h("ul", { class: "optlist" }, p.options.map(function (o) {
           return h("li", null, o.label, h("small", null, o.kind + " · id " + o.id));
         })));
+        if (session) {
+          box.appendChild(answerButtons(session, p, p.options.map(function (o) {
+            return { label: o.label, answer: o.id, kind: o.kind };
+          })));
+        }
         if (p.input !== undefined) {
           box.appendChild(h("details", { class: "fold" }, h("summary", null, "tool input"), h("pre", { class: "box", text: JSON.stringify(p.input, null, 2) })));
         }
@@ -468,6 +521,9 @@ __LOGIN_HTML__
         box.appendChild(h("ul", { class: "optlist" }, q.options.map(function (o, i) {
           return h("li", null, (i + 1) + ". " + o.label, o.description ? h("small", null, o.description) : null);
         })));
+        if (session && p.questions.length === 1 && !q.multiSelect && q.options.length) {
+          box.appendChild(answerButtons(session, p, q.options.map(function (o) { return { label: o.label, answer: o.label }; })));
+        }
       }
     });
     return box;
@@ -1122,9 +1178,12 @@ __LOGIN_HTML__
       kv.appendChild(h("dd", null, r[1]));
     });
     meta.appendChild(kv);
+    var pendingKey = s.pending ? s.pending.id : "";
+    if (drawer.pendingKey === pendingKey) return;
+    drawer.pendingKey = pendingKey;
     var pend = clear($("dpending"));
     if (s.pending) {
-      pend.appendChild(pendingBlock(s.pending, false));
+      pend.appendChild(pendingBlock(s.pending, false, s.name));
       pend.appendChild(h("div", { class: "sub mono", style: "margin-top:4px" }, "request id " + s.pending.id));
     }
   }
@@ -1202,7 +1261,7 @@ __LOGIN_HTML__
 
   function openDrawer(name) {
     if (drawer.name === name) return;
-    drawer = { name: name, lastSeq: 0, seen: {}, tools: {}, loaded: false, truncated: false, missing: false, detail: null };
+    drawer = { name: name, lastSeq: 0, seen: {}, tools: {}, loaded: false, truncated: false, missing: false, detail: null, pendingKey: null };
     clear($("timeline"));
     $("dnote").textContent = "Loading…";
     var s = sessionByName(name);
