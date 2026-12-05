@@ -98,6 +98,8 @@ describe("mcp server", () => {
 
   it("offers history only when the manager has it, and passes caller-scoped arguments through", async () => {
     expect(INSTRUCTIONS).toContain("history");
+    expect(INSTRUCTIONS).toMatch(/default model \(its strongest\)/);
+    expect(INSTRUCTIONS).toMatch(/Pick a lighter model only when the user asks/);
     const m = stubManager();
     const seen: unknown[] = [];
     const withHistory = {

@@ -190,7 +190,11 @@ tr.pick:hover td{background:rgba(255,255,255,.03)}
 .gh2 .count{border:1px solid currentColor;border-radius:10px;padding:0 8px;font-size:11px}
 .sgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 14px;align-items:start}
 .board-group.g-waiting{grid-column:1/-1}
-.sgroups>details{grid-column:1/-1}
+.sgroups>details,.sgroups>.inactive,.sgroups>.more{grid-column:1/-1}
+.sgroups.inactive{margin:0}
+.more{justify-self:stretch;margin:12px 0 4px;padding:10px 14px;min-height:44px;background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:6px;color:var(--silk-2);font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em;cursor:pointer}
+.more:hover{background:rgba(0,0,0,.3);color:var(--silk)}
+.more:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
 .board-group.g-waiting .gh2{color:var(--warn)}
 .board-group.g-waiting .gh2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 10px var(--warn)}
 .scard{background:rgba(0,0,0,.2);border-left:3px solid var(--line);border-radius:4px;padding:10px 12px;min-width:0;cursor:pointer;display:block;width:100%;text-align:left;overflow-wrap:anywhere}
@@ -362,6 +366,9 @@ __LOGIN_HTML__
 (function () {
   "use strict";
   var POLL_MS = 3000;
+  var INACTIVE_KEY = "switchboard.inactiveOpen";
+  var INACTIVE_LIMIT = 5;
+  var LIVE_GROUPS = ["waiting", "working"];
   var CLOSED_NOTE = "Showing the 100 most recent closed sessions.";
   var GROUPS = [
     { id: "waiting", label: "Waiting on you", states: ["waiting"] },
@@ -382,6 +389,7 @@ __LOGIN_HTML__
   var tab = "tools";
   var rawTools = false;
   var closedOpen = false;
+  var inactiveOpen = readInactiveOpen();
   var costOpen = false;
   var lastKey = "";
   var timer = null;
@@ -757,29 +765,67 @@ __LOGIN_HTML__
     return "idle";
   }
 
+  function readInactiveOpen() {
+    try { return localStorage.getItem(INACTIVE_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function writeInactiveOpen(v) {
+    try { localStorage.setItem(INACTIVE_KEY, v ? "1" : "0"); } catch (e) {}
+  }
+
+  function toggleInactive() {
+    inactiveOpen = !inactiveOpen;
+    writeInactiveOpen(inactiveOpen);
+    var y = window.scrollY;
+    lastKey = "";
+    render();
+    window.scrollTo(0, y);
+  }
+
   function renderSessions(root) {
     var sessions = state.sessions.slice().sort(function (a, b) {
       var d = (b.subagents ? b.subagents.running : 0) - (a.subagents ? a.subagents.running : 0);
       return d !== 0 ? d : Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
     });
     var total = state.counts.byState;
-    var kids = [];
+    var inactive = sessions.filter(function (s) { return LIVE_GROUPS.indexOf(groupOf(s)) < 0; })
+      .sort(function (a, b) { return Date.parse(b.updatedAt) - Date.parse(a.updatedAt); });
+    var collapsed = inactive.length > INACTIVE_LIMIT && !inactiveOpen;
+    var shown = {};
+    inactive.slice(0, INACTIVE_LIMIT).forEach(function (s) { shown[s.name] = true; });
+    var live = [];
+    var rest = [];
     GROUPS.forEach(function (g) {
-      var list = sessions.filter(function (s) { return groupOf(s) === g.id; });
+      var all = sessions.filter(function (s) { return groupOf(s) === g.id; });
+      if (!all.length) return;
+      var isLive = LIVE_GROUPS.indexOf(g.id) >= 0;
+      var list = collapsed && !isLive ? all.filter(function (s) { return shown[s.name]; }) : all;
       if (!list.length) return;
-      var count = g.id === "closed" ? total.closed : list.length;
+      var count = g.id === "closed" ? total.closed : all.length;
       var grid = h("div", { class: "grid" }, list.map(sessionCard));
-      if (g.id === "closed") {
-        var det = h("details", { class: "closed", ontoggle: function (e) { closedOpen = e.target.open; } },
+      var node;
+      if (g.id === "closed" && !collapsed) {
+        node = h("details", { class: "closed", ontoggle: function (e) { closedOpen = e.target.open; } },
           h("summary", null, "Closed (" + count + ")"), grid);
-        if (closedOpen) det.open = true;
-        if (count > list.length) det.appendChild(h("p", { class: "note" }, CLOSED_NOTE));
-        kids.push(det);
+        if (closedOpen) node.open = true;
+        if (count > list.length) node.appendChild(h("p", { class: "note" }, CLOSED_NOTE));
       } else {
-        kids.push(h("div", { class: "board-group g-" + g.id },
-          h("div", { class: "gh2 s-" + g.states[0] }, g.label, h("span", { class: "count" }, count)), grid));
+        node = h("div", { class: "board-group g-" + g.id },
+          h("div", { class: "gh2 s-" + g.states[0] }, g.label, h("span", { class: "count" }, count)), grid);
       }
+      (isLive ? live : rest).push(node);
     });
+    var kids = live.slice();
+    if (rest.length) {
+      kids.push(h("div", { class: "sgroups inactive", id: "inactive-groups" }, rest));
+      if (inactive.length > INACTIVE_LIMIT) {
+        kids.push(h("button", {
+          type: "button", class: "more", id: "inactive-toggle",
+          "aria-expanded": inactiveOpen ? "true" : "false", "aria-controls": "inactive-groups",
+          onclick: toggleInactive
+        }, inactiveOpen ? "Show less" : "Show " + (inactive.length - INACTIVE_LIMIT) + " more"));
+      }
+    }
     if (!kids.length) kids.push(h("div", { class: "empty" }, "No sessions yet. They appear here when a client calls start."));
     var p = part("J3 · session board", "wide", kids.length && !kids[0].classList.contains("empty") ? h("div", { class: "sgroups" }, kids) : kids);
     p.firstChild.appendChild(h("span", { class: "count" }, plural(state.counts.total, "session")));
@@ -1092,11 +1138,13 @@ __LOGIN_HTML__
     lastKey = key;
     renderTabs();
     renderKpis();
+    var hadFocus = document.activeElement && document.activeElement.id === "inactive-toggle";
     var main = clear($("main"));
     renderNow(main);
     renderSessions(main);
     renderAgents(main);
     renderUsage(main);
+    if (hadFocus && $("inactive-toggle")) $("inactive-toggle").focus({ preventScroll: true });
     var tb = clear($("tabbody"));
     if (tab === "tools") renderTools(tb);
     else if (tab === "archive" && state.archive) renderArchive(tb);
