@@ -499,5 +499,7 @@ describe("answering from the dashboard", () => {
     const html = await (await t.get("/dashboard")).text();
     expect(html).toContain("/respond");
     expect(html).toContain("pendingBlock(s.pending, false, s.name)");
+    expect(html).toContain("syncTimelineAnswers()");
+    expect(html).not.toContain("window.confirm");
   });
 });
