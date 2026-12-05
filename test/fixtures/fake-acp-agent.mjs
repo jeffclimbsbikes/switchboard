@@ -379,4 +379,6 @@ const app = acp
     cancels.get(params.sessionId)?.();
   });
 
+if (openCodeDb) initOpenCodeDb();
+
 app.connect(acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
