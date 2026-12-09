@@ -259,6 +259,13 @@ div.pending{margin-top:8px;border:1px solid rgba(255,194,74,.55);background:rgba
 .answers button.armed.k-reject_once,.answers button.armed.k-reject_always{background:rgba(255,107,94,.35)}
 .answers .ans-msg{font:12px var(--mono);color:var(--silk-3)}
 .answers .ans-msg.err{color:#ffc7c1}
+.answers .ans-msg:empty{display:none}
+.answers .ans-row{display:flex;gap:8px}
+.answers .ans-text{flex:1;min-width:0;min-height:44px;padding:10px 12px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(0,0,0,.25);color:inherit;font:16px var(--mono)}
+.answers .ans-send{flex:none}
+.jump,.kbtn{cursor:pointer;touch-action:manipulation;font:inherit;color:inherit;text-align:left}
+.now button.big{width:100%}
+.summary .kbtn{all:unset;display:grid;gap:1px;align-content:start;margin:-8px -11px;padding:8px 11px;cursor:pointer;touch-action:manipulation}
 details.closed>summary,details.fold>summary{cursor:pointer;color:var(--silk-2);margin:16px 0 8px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em}
 details.fold>summary{margin:12px 0 6px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
@@ -480,44 +487,88 @@ __LOGIN_HTML__
     });
   }
 
-  function answerButtons(session, p, choices) {
-    var msg = h("div", { class: "ans-msg" });
-    var armed = null;
-    var disarmTimer = null;
-    function disarm() {
-      clearTimeout(disarmTimer);
-      armed = null;
-      buttons.forEach(function (b, i) { b.textContent = choices[i].label; b.classList.remove("armed"); });
+  var answerState = {};
+
+  function answerUi(session, p) {
+    var st = answerState[p.id] || (answerState[p.id] = {});
+    var choices = answerChoices(p);
+    var msg = h("div", { class: "ans-msg" + (st.err ? " err" : "") });
+    var buttons = [];
+    var input = null;
+    var sendText = null;
+    function controls() { return buttons.concat(sendText ? [sendText] : []); }
+    function paint() {
+      var armed = st.armed !== undefined && Date.now() < st.until ? st.armed : undefined;
+      buttons.forEach(function (b, i) {
+        var on = armed === i;
+        b.textContent = on ? "Tap again to confirm: " + choices[i].label : choices[i].label;
+        b.classList.toggle("armed", on);
+      });
+      controls().forEach(function (b) { b.disabled = !!(st.sending || st.sent); });
+      if (input) input.disabled = !!(st.sending || st.sent);
+      msg.className = "ans-msg" + (st.err ? " err" : "");
+      msg.textContent = st.sending ? "Sending…" : st.sent ? "Sent: " + st.sent : st.err ? "Not sent: " + st.err : "";
     }
-    var buttons = choices.map(function (c, i) {
-      return h("button", {
-        type: "button", class: c.kind ? "k-" + c.kind : null,
-        onclick: function () {
-          if (armed !== i) {
-            disarm();
-            armed = i;
-            buttons[i].classList.add("armed");
-            buttons[i].textContent = "Tap again to confirm: " + c.label;
-            disarmTimer = setTimeout(disarm, 6000);
-            return;
+    function send(answer, label) {
+      st.armed = undefined;
+      st.sending = true;
+      st.err = null;
+      paint();
+      postJson("/dashboard/api/sessions/" + encodeURIComponent(session) + "/respond", { request: p.id, answer: answer })
+        .then(function () {
+          st.sending = false;
+          st.sent = label;
+          paint();
+          if (drawer.name === session) { drawer.pendingKey = null; fetchDetail().catch(function () {}); }
+          lastKey = "";
+          tick();
+        }, function (err) {
+          st.sending = false;
+          st.err = err.message;
+          paint();
+        });
+    }
+    if (choices) {
+      buttons = choices.map(function (c, i) {
+        return h("button", {
+          type: "button", class: "ans-btn" + (c.kind ? " k-" + c.kind : ""),
+          onclick: function () {
+            if (st.sending || st.sent) return;
+            if (st.armed !== i || Date.now() >= st.until) {
+              st.armed = i;
+              st.until = Date.now() + 6000;
+              paint();
+              setTimeout(paint, 6050);
+              return;
+            }
+            send(c.answer, c.label);
           }
-          disarm();
-          buttons.forEach(function (b) { b.disabled = true; });
-          msg.className = "ans-msg";
-          msg.textContent = "Sending…";
-          postJson("/dashboard/api/sessions/" + encodeURIComponent(session) + "/respond", { request: p.id, answer: c.answer })
-            .then(function () {
-              msg.textContent = "Sent: " + c.label;
-              if (drawer.name === session) { drawer.pendingKey = null; fetchDetail().catch(function () {}); }
-            }, function (err) {
-              buttons.forEach(function (b) { b.disabled = false; });
-              msg.className = "ans-msg err";
-              msg.textContent = "Not sent: " + err.message;
-            });
+        }, c.label);
+      });
+    }
+    if (p.kind === "question") {
+      input = h("input", {
+        type: "text", class: "ans-text", "aria-label": "Type an answer",
+        placeholder: p.questions.length > 1 ? "Type answers, separated by ;" : "Type an answer",
+        oninput: function (e) { st.draft = e.target.value; },
+        onkeydown: function (e) { if (e.key === "Enter") { e.preventDefault(); sendText.click(); } }
+      });
+      input.value = st.draft || "";
+      sendText = h("button", {
+        type: "button", class: "ans-btn ans-send",
+        onclick: function () {
+          var t = (input.value || "").trim();
+          if (!t || st.sending || st.sent) return;
+          send(t, t);
         }
-      }, c.label);
-    });
-    return h("div", { class: "answers" }, buttons, msg);
+      }, "Send answer");
+    }
+    paint();
+    return h("div", {
+      class: "answers", "data-answers": p.id,
+      onclick: function (e) { e.stopPropagation(); },
+      onkeydown: function (e) { e.stopPropagation(); }
+    }, buttons, input ? h("div", { class: "ans-row" }, input, sendText) : null, msg);
   }
 
   function answerChoices(p) {
@@ -529,11 +580,6 @@ __LOGIN_HTML__
     return q.options.map(function (o) { return { label: o.label, answer: o.label }; });
   }
 
-  function answerUi(session, p) {
-    var choices = answerChoices(p);
-    return choices ? answerButtons(session, p, choices) : null;
-  }
-
   function syncTimelineAnswers() {
     var cur = drawer.detail && drawer.detail.state === "waiting" ? drawer.detail.pending : null;
     Array.prototype.forEach.call($("timeline").querySelectorAll("[data-req]"), function (el) {
@@ -542,28 +588,23 @@ __LOGIN_HTML__
       if (!live) { if (existing) existing.remove(); return; }
       if (existing) return;
       var box = el.querySelector(".pending");
-      var ui = box && answerUi(drawer.name, cur);
-      if (ui) box.insertBefore(ui, box.querySelector("details.fold"));
+      if (box) box.insertBefore(answerUi(drawer.name, cur), box.querySelector("details.fold"));
     });
   }
 
   function pendingBlock(p, compact, session) {
-    var box = h("div", { class: "pending" });
+    var box = h("div", { class: "pending", "data-req-id": p.id });
     if (p.kind === "approval") {
       box.appendChild(h("div", { class: "pending-h" }, "Approval needed · ", h("code", null, p.tool)));
       box.appendChild(h("div", { class: "pending-q", text: p.summary }));
-      var labels = p.options.map(function (o) { return o.label; });
-      if (compact) {
-        box.appendChild(h("div", { class: "opts" }, labels.slice(0, 4).map(function (l) { return h("span", { class: "opt" }, l); })));
-      } else {
+      if (!compact) {
         box.appendChild(h("ul", { class: "optlist" }, p.options.map(function (o) {
           return h("li", null, o.label, h("small", null, o.kind + " · id " + o.id));
         })));
-        var ui = session && answerUi(session, p);
-        if (ui) box.appendChild(ui);
-        if (p.input !== undefined) {
-          box.appendChild(h("details", { class: "fold" }, h("summary", null, "tool input"), h("pre", { class: "box", text: JSON.stringify(p.input, null, 2) })));
-        }
+      }
+      if (session) box.appendChild(answerUi(session, p));
+      if (!compact && p.input !== undefined) {
+        box.appendChild(h("details", { class: "fold" }, h("summary", null, "tool input"), h("pre", { class: "box", text: JSON.stringify(p.input, null, 2) })));
       }
       return box;
     }
@@ -571,20 +612,21 @@ __LOGIN_HTML__
     box.appendChild(h("div", { class: "pending-h" }, "Question" + (p.questions.length > 1 ? "s" : "") + " for you"));
     qs.forEach(function (q) {
       box.appendChild(h("div", { class: "pending-q" }, q.header ? h("b", null, q.header + " — ") : null, q.question));
-      if (compact) {
-        var shown = q.options.slice(0, 4);
-        box.appendChild(h("div", { class: "opts" }, shown.map(function (o) { return h("span", { class: "opt" }, o.label); }),
-          q.options.length > shown.length ? h("span", { class: "opt" }, "+" + (q.options.length - shown.length)) : null));
-      } else {
-        if (q.multiSelect) box.appendChild(h("div", { class: "sub" }, "more than one allowed"));
+      if (q.multiSelect) box.appendChild(h("div", { class: "sub" }, "more than one allowed"));
+      if (!compact || !answerChoices(p)) {
         box.appendChild(h("ul", { class: "optlist" }, q.options.map(function (o, i) {
           return h("li", null, (i + 1) + ". " + o.label, o.description ? h("small", null, o.description) : null);
         })));
       }
     });
-    var qui = !compact && session && answerUi(session, p);
-    if (qui) box.appendChild(qui);
+    if (compact && p.questions.length > 1) box.appendChild(h("div", { class: "sub" }, "+" + (p.questions.length - 1) + " more; open the session to read them all"));
+    if (session) box.appendChild(answerUi(session, p));
     return box;
+  }
+
+  function jumpToWaiting() {
+    var g = document.querySelector(".board-group.g-waiting");
+    if (g) g.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function sessionByName(name) {
@@ -651,7 +693,16 @@ __LOGIN_HTML__
       h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt))),
       h("div", { class: "sub" }, s.title),
       last ? h("div", { class: "act" }, last) : null,
-      subTree(s));
+      subTree(s),
+      s.state === "waiting" && s.pending ? pendingBlock(s.pending, true, s.name) : null);
+  }
+
+  function waitingCounter(cls, waiting, children) {
+    if (!(waiting > 0)) return h("div", { class: cls }, children);
+    return h("button", {
+      type: "button", class: cls + " jump", "aria-label": "Show the sessions waiting on you",
+      onclick: jumpToWaiting
+    }, children);
   }
 
   function renderNow(root) {
@@ -667,7 +718,7 @@ __LOGIN_HTML__
     var kids = [h("div", { class: "now" },
       h("div", { class: "big" + (c.executing > 0 ? " on" : "") }, h("b", null, c.executing), h("span", null, c.executing === 1 ? "session working now" : "sessions working now")),
       h("div", { class: "big" + (c.subagentsRunning > 0 ? " on" : "") }, h("b", null, c.subagentsRunning), h("span", null, c.subagentsRunning === 1 ? "subagent running" : "subagents running")),
-      h("div", { class: "big" + (waiting > 0 ? " hot" : "") }, h("b", null, waiting), h("span", null, "waiting on you")))];
+      waitingCounter("big" + (waiting > 0 ? " hot" : ""), waiting, [h("b", null, waiting), h("span", null, "waiting on you")]))];
     kids.push(busy.length
       ? h("div", { class: "nowlist" }, busy.map(nowRow))
       : h("div", { class: "empty", style: "margin-top:12px" }, "Nothing is executing right now."));
@@ -698,7 +749,7 @@ __LOGIN_HTML__
       h("div", { class: "sub mono" }, s.workspace + (s.model ? " · " + s.model : "") + (s.owner ? " · " + s.owner : "")),
       last ? h("div", { class: "act" }, last) : null,
       subTree(s),
-      s.pending ? pendingBlock(s.pending, true) : null);
+      s.state === "waiting" && s.pending ? pendingBlock(s.pending, true, s.name) : null);
   }
 
   function renderHeader() {
@@ -707,8 +758,10 @@ __LOGIN_HTML__
     $("auth").textContent = state.config.auth.login + (state.viewer.email ? " · " + state.viewer.email : "");
   }
 
-  function kpi(cls, n, label, extra) {
-    return h("li", { class: cls }, h("span", null, label), h("b", null, n, extra || null));
+  function kpi(cls, n, label, extra, onclick) {
+    var body = [h("span", null, label), h("b", null, n, extra || null)];
+    if (!onclick) return h("li", { class: cls }, body);
+    return h("li", { class: cls }, h("button", { type: "button", class: "kbtn", "aria-label": n + " " + label + ": show them", onclick: onclick }, body));
   }
 
   function renderKpis() {
@@ -721,7 +774,7 @@ __LOGIN_HTML__
       kpi("k-live", c.live, "live agents", h("small", null, " / " + c.maxLive)),
       kpi("k-working", c.executing, "working"),
       kpi("k-subs", c.subagentsRunning, "subagents"),
-      kpi("k-waiting" + (waiting > 0 ? " hot" : ""), waiting, "waiting on you"),
+      kpi("k-waiting" + (waiting > 0 ? " hot" : ""), waiting, "waiting on you", null, waiting > 0 ? jumpToWaiting : null),
       kpi("k-idle", b.idle, "idle"),
       kpi("k-parked", b.parked, "parked"),
       kpi("k-failed" + (b.failed > 0 ? " on" : ""), b.failed, "failed"),
@@ -1164,6 +1217,8 @@ __LOGIN_HTML__
     var key = JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
     renderHeader();
     if (key === lastKey) return;
+    var typing = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ans-text");
+    if (typing && $("main").contains(document.activeElement)) return;
     lastKey = key;
     renderTabs();
     renderKpis();
