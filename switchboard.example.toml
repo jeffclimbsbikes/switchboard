@@ -5,7 +5,7 @@ listen = "127.0.0.1:8787"
 # state_dir = "~/.local/state/switchboard"
 max_wait = "25s"            # no tool call blocks longer than this
 idle_park_after = "30m"     # idle sessions stop their process; send resumes them
-max_live_sessions = 4
+max_live_sessions = 10
 
 [agents.claude]
 driver = "claude"

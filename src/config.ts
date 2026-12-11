@@ -157,7 +157,7 @@ export const configSchema = z
     state_dir: path.default(join(homedir(), ".local", "state", "switchboard")),
     max_wait: duration.default(25_000),
     idle_park_after: duration.default(1_800_000),
-    max_live_sessions: z.number().int().positive().default(4),
+    max_live_sessions: z.number().int().positive().default(10),
     agents: z
       .record(z.string(), agent)
       .refine((a) => Object.keys(a).length > 0, "configure at least one agent"),
