@@ -94,7 +94,14 @@ describe("model catalog and usage config", () => {
       { id: "ollama-cloud/glm-5.3", notes: "fast" },
     ]);
     expect(agentModels(c.agents.oc as AgentConfig)).toEqual([
-      { id: "ollama-cloud/kimi-k3.1-pro", label: "Kimi", inputPrice: 0.6, outputPrice: 2.5, default: true },
+      {
+        id: "ollama-cloud/kimi-k3.1-pro",
+        label: "Kimi",
+        inputPrice: 0.6,
+        outputPrice: 2.5,
+        priceSource: "config",
+        default: true,
+      },
       { id: "ollama-cloud/glm-5.3", notes: "fast", default: false },
     ]);
   });

@@ -62,7 +62,7 @@ describe("agents and start tools with a model catalog", () => {
     expect(text).toContain(
       [
         "claude (default) · model opus",
-        "  · opus — Opus: hardest work (default)",
+        "  · opus — Opus: hardest work (no published price) (default)",
         "  · sonnet (in/out $3/$15 per M)",
         "opencode",
         "  · ollama-cloud/kimi-k3.1-pro — Kimi: cheap (in $0.6 per M)",

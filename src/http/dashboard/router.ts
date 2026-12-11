@@ -172,6 +172,33 @@ export function dashboardRouter(deps: DashboardDeps): Router {
     }
   });
 
+  router.post("/dashboard/api/agents/:id/default-model", express.json({ limit: "4kb" }), (req, res) => {
+    if (!dashboard.setDefaultModel)
+      return void res.status(404).json({ error: "not_found", message: "not supported" });
+    if (!req.is("application/json") || req.get("sec-fetch-site") === "cross-site") {
+      return void res.status(403).json({ error: "forbidden", message: "same-origin JSON only" });
+    }
+    const { model } = (req.body ?? {}) as Record<string, unknown>;
+    if (model !== null && (typeof model !== "string" || !model)) {
+      return void res.status(400).json({ error: "bad_input", message: "model must be a string or null" });
+    }
+    try {
+      const agent = dashboard.setDefaultModel(req.params.id as string, model, callerOf(res));
+      res.json({ agent, model: agent.model ?? null });
+    } catch (err) {
+      if (!(err instanceof SwitchboardError)) throw err;
+      const status =
+        err.code === "not_found"
+          ? 404
+          : err.code === "forbidden"
+            ? 403
+            : err.code === "bad_input"
+              ? 400
+              : 409;
+      res.status(status).json({ error: err.code, message: err.message });
+    }
+  });
+
   router.get("/dashboard/api/history", async (req, res) => {
     const { q, session, limit } = req.query;
     if (

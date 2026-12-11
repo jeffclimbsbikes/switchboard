@@ -145,6 +145,12 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .mdl .md{font-size:12.5px;color:var(--silk-2);margin-top:3px}
 .mdl .mn{font-size:12px;color:var(--silk-3);margin-top:2px}
 .mdl.def{border-top-color:var(--copper)}
+.mdl .mk{flex:0 0 auto;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--copper);background:transparent;color:var(--copper-hi);font:600 12px var(--mono);cursor:pointer;touch-action:manipulation}
+.mdl .mk:disabled{opacity:.5;cursor:default}
+.mdl .mk:focus-visible,.mreset:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.mreset{margin-top:8px;min-height:36px;padding:0;border:0;background:none;color:var(--copper-hi);font:12px var(--mono);text-decoration:underline;cursor:pointer;text-align:left;touch-action:manipulation}
+.mreset:disabled{opacity:.5;cursor:default}
+.merr{font:12px var(--mono);color:#ffc7c1;margin-top:6px}
 .wsrow{display:flex;flex-wrap:wrap;gap:8px}
 .wchip{flex:1 1 230px;min-width:0;display:grid;grid-template-columns:14px 1fr;gap:1px 10px;padding:8px 10px 8px 8px;border-radius:5px;background:rgba(0,0,0,.16);border:1px solid #1d4a3b}
 .pin{width:14px;height:14px;border-radius:3px;border:2px solid var(--copper);display:grid;place-items:center;grid-row:span 3;margin-top:2px}
@@ -784,21 +790,61 @@ __LOGIN_HTML__
   }
 
   function priceText(m) {
-    if (m.inputPrice === undefined && m.outputPrice === undefined) return "price not published";
-    var f = function (n) { return n === undefined ? "?" : "$" + Number(n.toFixed(4)); };
+    if (m.inputPrice === undefined && m.outputPrice === undefined) return "no published price";
+    var f = function (n) { return n === undefined ? "?" : "$" + (n >= 0.01 ? n.toFixed(2) : String(Number(n.toFixed(4)))); };
     return f(m.inputPrice) + " in / " + f(m.outputPrice) + " out per M tokens";
   }
 
-  function modelRow(m) {
+  var modelUi = {};
+
+  function setDefaultModel(agentId, model) {
+    modelUi[agentId] = { busy: model === null ? "reset" : model };
+    lastKey = "";
+    render();
+    postJson("/dashboard/api/agents/" + encodeURIComponent(agentId) + "/default-model", { model: model })
+      .then(function () {
+        delete modelUi[agentId];
+        lastKey = "";
+        return fetchState();
+      }, function (err) {
+        modelUi[agentId] = { err: err.message };
+        lastKey = "";
+        render();
+      });
+  }
+
+  function modelRow(m, a) {
     var none = m.inputPrice === undefined && m.outputPrice === undefined;
+    var ui = modelUi[a.id] || {};
+    var canEdit = state.viewer && !state.viewer.restricted;
+    var title = m.priceSource === "config" ? "price from config" : m.priceSource ? "price from " + m.priceSource + (m.pricedAt ? ", fetched " + fullTime(m.pricedAt) : "") : "";
     return h("div", { class: "mdl" + (m.default ? " def" : "") },
       h("div", { class: "mh" },
         m.label ? h("span", { class: "ml" }, m.label) : null,
         h("code", { class: "mi" }, m.id),
         m.default ? h("span", { class: "badge b-default" }, "★ default") : null,
-        h("span", { class: "mp" + (none ? " none" : "") }, priceText(m))),
+        h("span", { class: "mp" + (none ? " none" : ""), title: title }, priceText(m)),
+        canEdit && !m.default ? h("button", {
+          class: "mk", type: "button", disabled: !!ui.busy,
+          "aria-label": "Make " + m.id + " the default model for " + a.id,
+          onclick: function () { setDefaultModel(a.id, m.id); }
+        }, ui.busy === m.id ? "Saving…" : "Make default") : null),
       m.description ? h("div", { class: "md" }, m.description) : null,
       m.notes ? h("div", { class: "mn" }, m.notes) : null);
+  }
+
+  function modelList(a, models) {
+    var ui = modelUi[a.id] || {};
+    var configModel = a.configDefault ? models.filter(function (m) { return m.id === a.configDefault; })[0] : null;
+    var canEdit = state.viewer && !state.viewer.restricted;
+    return h("div", { class: "mdls" },
+      h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length),
+      models.map(function (m) { return modelRow(m, a); }),
+      canEdit && a.defaultOverridden ? h("button", {
+        class: "mreset", type: "button", disabled: !!ui.busy,
+        onclick: function () { setDefaultModel(a.id, null); }
+      }, ui.busy === "reset" ? "Resetting…" : "Reset to config default (" + ((configModel && configModel.label) || a.configDefault || "none") + ")") : null,
+      ui.err ? h("div", { class: "merr", role: "alert" }, "Not changed: " + ui.err) : null);
   }
 
   function agentChip(a, i) {
@@ -820,7 +866,7 @@ __LOGIN_HTML__
           a.runAs ? [h("i", null, " · run_as "), a.runAs] : null),
         a.description ? h("p", { class: "desc" }, a.description) : null,
         chips.length ? h("div", { class: "chips" }, chips) : null,
-        models.length ? h("div", { class: "mdls" }, h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length), models.map(modelRow)) : null));
+        models.length ? modelList(a, models) : null));
   }
 
   function renderAgents(root) {
@@ -828,7 +874,13 @@ __LOGIN_HTML__
     if (!Object.keys(state.catalog).length) {
       kids.push(h("p", { class: "note" }, "No model catalogs configured. Add [[agents.<id>.models]] entries to choose models per agent."));
     } else {
-      kids.push(h("p", { class: "note" }, "Prices are list prices per million tokens, for comparison only."));
+      var fetched = [];
+      Object.keys(state.catalog).forEach(function (id) {
+        state.catalog[id].forEach(function (m) { if (m.pricedAt) fetched.push(m.pricedAt); });
+      });
+      fetched.sort();
+      kids.push(h("p", { class: "note" }, "Prices are list prices per million tokens from the providers' pricing pages, for comparison only" +
+        (fetched.length ? " (latest fetch " + fullTime(fetched[fetched.length - 1]) + ")." : ".")));
     }
     kids.push(sublab("Workspaces", state.workspaces.length));
     kids.push(h("div", { class: "wsrow" }, state.workspaces.map(function (w) {
@@ -1214,7 +1266,7 @@ __LOGIN_HTML__
 
   function render() {
     if (!state) return;
-    var key = JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
+    var key = JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, modelUi, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
     renderHeader();
     if (key === lastKey) return;
     var typing = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ans-text");

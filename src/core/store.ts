@@ -105,6 +105,12 @@ export function migrate(db: Db): void {
       at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS queued_messages_session ON queued_messages (session, id);
+    CREATE TABLE IF NOT EXISTS agent_defaults (
+      agent TEXT PRIMARY KEY,
+      model TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT
+    );
   `);
   const columns = db.prepare("PRAGMA table_info(sessions)").all();
   if (!columns.some((c) => c.name === "owner")) db.exec("ALTER TABLE sessions ADD COLUMN owner TEXT");
@@ -375,6 +381,23 @@ export class SessionStore {
   queueCounts(): Map<string, number> {
     const rows = this.db.prepare("SELECT session, COUNT(*) AS n FROM queued_messages GROUP BY session").all();
     return new Map(rows.map((r) => [r.session as string, Number(r.n)]));
+  }
+
+  agentDefaults(): Map<string, string> {
+    const rows = this.db.prepare("SELECT agent, model FROM agent_defaults").all();
+    return new Map(rows.map((r) => [r.agent as string, r.model as string]));
+  }
+
+  setAgentDefault(agent: string, model: string, at: string, by?: string): void {
+    this.db
+      .prepare(
+        "INSERT INTO agent_defaults (agent, model, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(agent) DO UPDATE SET model = excluded.model, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+      )
+      .run(agent, model, at, by ?? null);
+  }
+
+  clearAgentDefault(agent: string): void {
+    this.db.prepare("DELETE FROM agent_defaults WHERE agent = ?").run(agent);
   }
 
   /** Removes and returns the whole queue, oldest first. */

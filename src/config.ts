@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
+import { PRICE_REF, type PriceLookup } from "./core/pricing.js";
 import type { ModelInfo } from "./types.js";
 
 const duration = z
@@ -31,6 +32,7 @@ const modelEntry = z.object({
   description: z.string().max(300).optional(),
   input_price: price.optional(),
   output_price: price.optional(),
+  price_ref: z.string().regex(PRICE_REF, 'must look like "ollama:<model>" or "anthropic:<model>"').optional(),
   notes: z.string().max(500).optional(),
   default: z.boolean().default(false),
 });
@@ -265,20 +267,49 @@ export function defaultAgentId(config: Config): string {
   return (entries.find(([, a]) => a.default) ?? entries[0])?.[0] as string;
 }
 
-export function agentModels(agent: AgentConfig): ModelInfo[] {
-  return (agent.models ?? []).map((m) => ({
-    id: m.id,
-    ...(m.label && { label: m.label }),
-    ...(m.description && { description: m.description }),
-    ...(m.input_price !== undefined && { inputPrice: m.input_price }),
-    ...(m.output_price !== undefined && { outputPrice: m.output_price }),
-    ...(m.notes && { notes: m.notes }),
-    default: m.default,
-  }));
+export interface ModelOptions {
+  /** A stored default-model override; ignored unless it is in the agent's catalog. */
+  override?: string;
+  prices?: PriceLookup;
 }
 
-/** The agent's own `model` wins; the catalog default only fills in when it is unset. */
-export function agentDefaultModel(agent: AgentConfig): string | undefined {
+/** Every `price_ref` in the config, for the price book. */
+export function priceRefs(config: Config): string[] {
+  return Object.values(config.agents).flatMap((a) =>
+    (a.models ?? []).flatMap((m) => (m.price_ref ? [m.price_ref] : [])),
+  );
+}
+
+/** Live list price when found, else the configured one. */
+export function agentModels(agent: AgentConfig, options: ModelOptions = {}): ModelInfo[] {
+  const catalog = agent.models ?? [];
+  const effective = agentDefaultModel(agent, options.override);
+  const flagged = catalog.some((m) => m.id === effective);
+  return catalog.map((m) => {
+    const live = m.price_ref ? options.prices?.lookup(m.price_ref) : undefined;
+    const useLive = live !== undefined && (live.input !== undefined || live.output !== undefined);
+    const input = useLive ? live.input : m.input_price;
+    const output = useLive ? live.output : m.output_price;
+    const priced = input !== undefined || output !== undefined;
+    return {
+      id: m.id,
+      ...(m.label && { label: m.label }),
+      ...(m.description && { description: m.description }),
+      ...(input !== undefined && { inputPrice: input }),
+      ...(output !== undefined && { outputPrice: output }),
+      ...(priced && { priceSource: useLive ? live.source : "config" }),
+      ...(useLive && { pricedAt: live.fetchedAt }),
+      ...(m.notes && { notes: m.notes }),
+      default: flagged ? m.id === effective : m.default,
+    };
+  });
+}
+
+/**
+ * A stored override (when still in the catalog) wins, then the agent's own `model`, then the catalog default.
+ */
+export function agentDefaultModel(agent: AgentConfig, override?: string): string | undefined {
+  if (override && agent.models?.some((m) => m.id === override)) return override;
   return ("model" in agent ? agent.model : undefined) ?? agent.models?.find((m) => m.default)?.id;
 }
 
