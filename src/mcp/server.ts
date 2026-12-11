@@ -83,7 +83,7 @@ function describeModel(m: ModelInfo): string {
         ? ` (in ${money(m.inputPrice)} per M)`
         : m.outputPrice !== undefined
           ? ` (out ${money(m.outputPrice)} per M)`
-          : "";
+          : " (no published price)";
   return `  · ${m.id}${text ? ` — ${text}` : ""}${price}${m.default ? " (default)" : ""}`;
 }
 

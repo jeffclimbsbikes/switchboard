@@ -112,6 +112,10 @@ export interface ModelInfo {
   /** USD per million tokens, list price for comparison. */
   inputPrice?: number;
   outputPrice?: number;
+  /** Where the price comes from: a provider pricing page ("ollama.com/pricing") or "config". */
+  priceSource?: string;
+  /** When a live price was fetched (ISO). */
+  pricedAt?: string;
   notes?: string;
   default: boolean;
 }
@@ -141,6 +145,10 @@ export interface WorkspaceInfo {
 
 export interface DashboardAgent extends Omit<AgentInfo, "models"> {
   runAs?: string;
+  /** What the config says the default model is, before any dashboard override. */
+  configDefault?: string;
+  /** True when a stored override, not the config, decides `model`. */
+  defaultOverridden: boolean;
   live: number;
   liveSessions: string[];
 }

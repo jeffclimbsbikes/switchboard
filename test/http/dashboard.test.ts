@@ -494,6 +494,53 @@ describe("answering from the dashboard", () => {
     expect(t.manager.list(undefined, { email: OWNER })[0]?.state).toBe("waiting");
   });
 
+  it("switches an agent's default model for unrestricted users only", async () => {
+    const models = [{ id: "m1", default: true }, { id: "m2" }];
+    const t = await boot({
+      agents: { fake: { driver: "fake", default: true, models }, other: { driver: "fake" } },
+      users: { [ALICE]: { agents: ["fake"], workspaces: ["w"] } },
+    });
+    const path = "/dashboard/api/agents/fake/default-model";
+    const owner = { "cf-access-jwt-assertion": await t.jwt() };
+    const alice = { "cf-access-jwt-assertion": await t.jwt({ email: ALICE }) };
+
+    expect((await post(t.base, path, { model: "m2" })).status).toBe(403);
+    expect((await post(t.base, path, { model: "m2" }, alice)).status).toBe(403);
+    expect(
+      (await post(t.base, path, { model: "m2" }, { ...owner, "sec-fetch-site": "cross-site" })).status,
+    ).toBe(403);
+    expect((await post(t.base, path, { model: "nope" }, owner)).status).toBe(400);
+    expect((await post(t.base, path, {}, owner)).status).toBe(400);
+    expect((await post(t.base, path, { model: 3 }, owner)).status).toBe(400);
+    expect(
+      (await post(t.base, "/dashboard/api/agents/other/default-model", { model: "m1" }, owner)).status,
+    ).toBe(400);
+    expect(
+      (await post(t.base, "/dashboard/api/agents/ghost/default-model", { model: "m1" }, owner)).status,
+    ).toBe(404);
+
+    const ok = await post(t.base, path, { model: "m2" }, owner);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ model: "m2", agent: { id: "fake", model: "m2" } });
+    const state = (await (
+      await t.get("/dashboard/api/state?tools=0", owner["cf-access-jwt-assertion"])
+    ).json()) as {
+      agents: { id: string; model?: string; configDefault?: string; defaultOverridden: boolean }[];
+      catalog: Record<string, { id: string; default: boolean }[]>;
+      viewer: { restricted: boolean };
+    };
+    expect(state.agents.find((a) => a.id === "fake")).toMatchObject({
+      model: "m2",
+      configDefault: "m1",
+      defaultOverridden: true,
+    });
+    expect(state.catalog.fake?.filter((m) => m.default).map((m) => m.id)).toEqual(["m2"]);
+
+    const reset = await post(t.base, path, { model: null }, owner);
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toMatchObject({ model: "m1" });
+  });
+
   it("serves tappable answer buttons in the drawer", async () => {
     const t = await boot({ auth: { login: "none" } });
     const html = await (await t.get("/dashboard")).text();

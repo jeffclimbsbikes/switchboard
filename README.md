@@ -136,9 +136,25 @@ models = [
 - `id` is what the agent itself expects: `provider/model` for OpenCode, `opus`
   or `sonnet` for Claude Code.
 - Prices are USD per million tokens, list prices for comparison only; the
-  Models tab shows "price not published" when they are omitted.
+  dashboard shows "no published price" when there is none.
+- `price_ref = "<source>:<name>"` keeps a price live instead of hand-typed.
+  `ollama:<model>` reads the row with exactly that name on
+  `https://ollama.com/pricing` (a `-` means not published; "Off-Peak" rows
+  are separate names); `anthropic:<model>` reads the first matching row of
+  the model table on the Claude pricing page (`Claude Opus 5.5`, or a name
+  followed by a parenthetical such as the short-prompt Haiku row). Pages are
+  fetched at startup and every 12 hours, only for sources a model references;
+  a failed fetch keeps the last good values and logs a line. A live price
+  beats `input_price`/`output_price`, which stay as the fallback.
 - At most one model is `default`. The agent's own top-level `model` wins when
   it is set; the catalog default only applies when `model` is unset.
+- On the dashboard, an unrestricted viewer sees "Make default" on each model
+  row of an agent. It is stored in switchboard's database (`agent_defaults`),
+  survives restarts and beats the config; "Reset to config default" removes
+  it. The override is ignored if its model is no longer in the catalog. The
+  order is: stored override, the agent's own `model`, the catalog `default`.
+  The same switch is `POST /dashboard/api/agents/<id>/default-model` with
+  `{ "model": "<id>" }` (or `null` to reset), same-origin JSON only.
 - With a catalog, `start({ model })` must be one of its ids, otherwise the
   error lists the options. Without a catalog the model string is passed
   through as before.

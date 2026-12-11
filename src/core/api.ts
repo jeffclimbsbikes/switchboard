@@ -80,6 +80,11 @@ export interface DashboardApi {
   history?(input: HistoryQuery, caller?: Caller): Promise<HistoryResult>;
   /** Answer a pending request from the dashboard; same contract and access policy as the `respond` tool. */
   respond?(session: string, requestId: string, answer: string, caller?: Caller): Promise<SessionView>;
+  /**
+   * Persist which model an agent starts with (null goes back to the config's). Unrestricted callers only;
+   * the model must be in the agent's catalog. Returns the agent as `agents()` lists it.
+   */
+  setDefaultModel?(agent: string, model: string | null, caller?: Caller): AgentInfo;
   /** Without `since`: the newest `limit` events. With it: events after that seq, oldest first. */
   detail(session: string, opts?: { since?: number; limit?: number }, caller?: Caller): DashboardSessionDetail;
 }
@@ -94,6 +99,7 @@ export class SwitchboardError extends Error {
       | "bad_answer"
       | "bad_input"
       | "capacity"
+      | "forbidden"
       | "closed" = "bad_input",
   ) {
     super(message);

@@ -194,3 +194,21 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   drain ends; that lives in the deployer's unit, not here.
 - Dashboard stays read-only: queued badge, queue list in the drawer, and a
   "restarting" notice while draining.
+
+## Live list prices and a persisted default model
+
+- Prices: a model may carry `price_ref` (`ollama:<name>` or `anthropic:<name>`).
+  `PriceBook` scrapes the provider's public pricing page (HTML table for ollama,
+  the markdown page for anthropic) at startup and every 12 h, only for sources
+  referenced; there is no API for either. A failed fetch or a page whose table
+  vanished keeps the last good values and logs one line. Resolution per model:
+  live price, then `input_price`/`output_price`, then none ("no published
+  price"). `ModelInfo.priceSource` / `pricedAt` say which. Scraping is brittle
+  by nature, so the config prices stay as the fallback and nothing blocks on it.
+- Default model: an unrestricted dashboard viewer can switch an agent's default
+  among its catalog. It is stored in SQLite (`agent_defaults`) so it survives
+  restarts, and beats the config (override, then the agent's `model`, then the
+  catalog `default`). An override whose model left the catalog is ignored
+  rather than deleted, so putting the model back revives it. Choosing the
+  config's own default clears the override. Restricted users cannot change it
+  (`forbidden`, HTTP 403).

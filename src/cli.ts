@@ -3,9 +3,10 @@ import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { archiveDir, type Config, defaultConfigPath, loadConfig, workspaces } from "./config.js";
+import { archiveDir, type Config, defaultConfigPath, loadConfig, priceRefs, workspaces } from "./config.js";
 import { ArchiveService } from "./core/archive.js";
 import { createNotifier } from "./core/notifier.js";
+import { PriceBook } from "./core/pricing.js";
 import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
 import { openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
@@ -40,8 +41,10 @@ function boot(config: Config) {
     db,
     drivers: createDrivers(config),
     notifier: createNotifier(config.notify),
+    prices: new PriceBook(priceRefs(config)),
   });
   manager.usage.start();
+  manager.prices?.start();
   manager.archive?.start();
   return { db, manager };
 }

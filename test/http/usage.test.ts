@@ -96,7 +96,7 @@ describe("dashboard usage and catalog", () => {
     expect(DASHBOARD_HTML).toContain('["tools", "Tools"]');
     expect(DASHBOARD_HTML).toContain("API-equivalent cost (subscription usage, not a bill)");
     expect(DASHBOARD_HTML).toContain("https://ollama.com/settings");
-    expect(DASHBOARD_HTML).toContain("price not published");
+    expect(DASHBOARD_HTML).toContain("no published price");
     expect(DASHBOARD_HTML).toContain("undocumented API");
   });
 });

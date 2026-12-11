@@ -40,6 +40,7 @@ import { HistoryService } from "./history.js";
 import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
+import type { PriceBook } from "./pricing.js";
 import { type QueuedRow, type SessionRow, SessionStore, type StoredEvent } from "./store.js";
 import { UsageService } from "./usage.js";
 
@@ -50,6 +51,8 @@ export interface SessionManagerOptions {
   notifier?: Notifier;
   now?: () => Date;
   usage?: UsageService;
+  /** Live list prices for models with a `price_ref`; the caller starts it. Stopped on shutdown. */
+  prices?: PriceBook;
 }
 
 interface Proc {
@@ -130,6 +133,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private readonly now: () => Date;
   private readonly store: SessionStore;
   readonly usage: UsageService;
+  readonly prices?: PriceBook;
   readonly archive?: ArchiveService;
   /** Present only when `[archive]` is configured, so the `history` tool stays opt-in. */
   readonly history?: (input: HistoryQuery, caller?: Caller) => Promise<HistoryResult>;
@@ -145,6 +149,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.notifier = options.notifier ?? nullNotifier;
     this.now = options.now ?? (() => new Date());
     this.store = new SessionStore(options.db);
+    this.prices = options.prices;
     this.usage = options.usage ?? new UsageService({ config: options.config, db: options.db, now: this.now });
     this.historyService = new HistoryService(options.config, options.db);
     if (options.config.archive) {
@@ -172,11 +177,16 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
   agents(caller?: Caller): AgentInfo[] {
     const access = resolveAccess(this.config, caller);
+    const overrides = this.store.agentDefaults();
     return Object.entries(this.config.agents)
       .filter(([id]) => access.agents.includes(id))
       .map(([id, a]) => {
-        const model = agentDefaultModel(a);
-        const models = agentModels(a);
+        const override = overrides.get(id);
+        const model = agentDefaultModel(a, override);
+        const models = agentModels(a, {
+          ...(override && { override }),
+          ...(this.prices && { prices: this.prices }),
+        });
         return {
           id,
           driver: a.driver,
@@ -186,6 +196,38 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
           default: id === access.defaultAgent,
         };
       });
+  }
+
+  setDefaultModel(agentId: string, model: string | null, caller?: Caller): AgentInfo {
+    const access = resolveAccess(this.config, caller);
+    if (access.restricted) {
+      throw new SwitchboardError(
+        "Only an unrestricted user can change an agent's default model.",
+        "forbidden",
+      );
+    }
+    const agent = this.config.agents[agentId];
+    if (!agent) {
+      throw new SwitchboardError(
+        `There is no agent called ${agentId}. Available: ${Object.keys(this.config.agents).join(", ")}.`,
+        "not_found",
+      );
+    }
+    const catalog = agent.models ?? [];
+    if (catalog.length === 0) {
+      throw new SwitchboardError(`The ${agentId} agent has no model catalog to choose from.`, "bad_input");
+    }
+    if (model === null || model === agentDefaultModel(agent)) {
+      this.store.clearAgentDefault(agentId);
+    } else if (catalog.some((m) => m.id === model)) {
+      this.store.setAgentDefault(agentId, model, this.stamp(), access.email);
+    } else {
+      throw new SwitchboardError(
+        `The ${agentId} agent has no model called ${model}. Choose one of: ${catalog.map((m) => m.id).join(", ")}.`,
+        "bad_input",
+      );
+    }
+    return this.agents(caller).find((a) => a.id === agentId) as AgentInfo;
   }
 
   usageHint(caller?: Caller): string | undefined {
@@ -229,7 +271,15 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         !access.restricted && configured && "run_as" in configured ? configured.run_as : undefined;
       const { models, ...info } = a;
       if (models) catalog[a.id] = models;
-      return { ...info, ...(runAs && { runAs }), live: liveSessions.length, liveSessions };
+      const configDefault = configured ? agentDefaultModel(configured) : undefined;
+      return {
+        ...info,
+        ...(runAs && { runAs }),
+        ...(configDefault && { configDefault }),
+        defaultOverridden: !!a.model && a.model !== configDefault,
+        live: liveSessions.length,
+        liveSessions,
+      };
     });
     const drivers = visibleAgents.map((a) => a.driver);
     const archive = this.historyService.archiveSummary(access);
@@ -356,7 +406,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     await this.ensureCapacity();
 
     const name = pickName(this.store.names());
-    const model = input.model ?? agentDefaultModel(agent);
+    const model = input.model ?? agentDefaultModel(agent, this.store.agentDefaults().get(agentId));
     const at = this.stamp();
     this.store.create({
       name,
@@ -632,6 +682,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   async shutdown(): Promise<void> {
     this.usage.stop();
     this.archive?.stop();
+    this.prices?.stop();
     const procs = [...this.live.values()];
     this.live.clear();
     await Promise.all(procs.map((p) => this.retire(p)));
