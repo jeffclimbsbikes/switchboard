@@ -185,7 +185,7 @@ describe("dashboard state", () => {
       owner: OWNER,
       pending: { kind: "question" },
     });
-    expect(body.counts).toMatchObject({ live: 1, maxLive: 4, total: 1 });
+    expect(body.counts).toMatchObject({ live: 1, maxLive: 10, total: 1 });
     expect(body.counts.byState.waiting).toBe(1);
     expect(body.config.notify.channels).toEqual(["telegram", "ntfy"]);
     const raw = JSON.stringify(body);

@@ -91,7 +91,7 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `state_dir` | default `~/.local/state/switchboard` |
 | `max_wait` | longest any tool call blocks, default `25s` (`ms`, `s`, `m`, `h`, `d`) |
 | `idle_park_after` | idle time before a session's process exits, default `30m` |
-| `max_live_sessions` | concurrent agent processes, default 4 |
+| `max_live_sessions` | concurrent agent processes, default 10 |
 | `[agents.<id>]` | `driver = "claude"`, `"acp"` or `"fake"`; see below |
 | `[workspaces]` | `id = "path"` or `id = { path, description, default }` |
 | `[auth]` | `login = "none"`, `"cloudflare-access"` (`team`, `aud`, `allow`) or `"dev"` (`email`) |
