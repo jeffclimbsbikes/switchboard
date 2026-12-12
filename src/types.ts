@@ -117,7 +117,42 @@ export interface ModelInfo {
   /** When a live price was fetched (ISO). */
   pricedAt?: string;
   notes?: string;
+  /** Best matching LMArena rows per axis; absent when the model has no `arena` reference or no match. */
+  bench?: ModelBench;
+  /** Rank within this agent's catalog (1 is best, ties share a rank). */
+  ranks?: ModelRanks;
+  /** Quality above 1000 per blended dollar; present when the model has a rating and both prices. */
+  valueScore?: number;
   default: boolean;
+}
+
+export interface ModelBenchEntry {
+  rating: number;
+  /** Rank on the LMArena board itself. */
+  arenaRank: number;
+  arenaName: string;
+}
+
+export interface ModelBench {
+  coding?: ModelBenchEntry;
+  reasoning?: ModelBenchEntry;
+}
+
+export interface ModelRanks {
+  coding?: number;
+  reasoning?: number;
+  /** Rating above 1000 per blended dollar. */
+  value?: number;
+}
+
+export interface DashboardBenchmarks {
+  boards: {
+    axis: "coding" | "reasoning";
+    label: string;
+    url: string;
+    published?: string;
+    fetchedAt: string;
+  }[];
 }
 
 export interface TokenUsage {
@@ -232,6 +267,8 @@ export interface DashboardSnapshot {
   viewer: { email?: string; restricted: boolean };
   agents: DashboardAgent[];
   catalog: Record<string, ModelInfo[]>;
+  /** Present when any model has an `arena` reference. */
+  benchmarks?: DashboardBenchmarks;
   usage: UsageSnapshot;
   workspaces: WorkspaceInfo[];
   sessions: DashboardSession[];

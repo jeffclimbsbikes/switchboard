@@ -111,6 +111,12 @@ export function migrate(db: Db): void {
       updated_at TEXT NOT NULL,
       updated_by TEXT
     );
+    CREATE TABLE IF NOT EXISTS bench_boards (
+      board TEXT PRIMARY KEY,
+      published TEXT,
+      fetched_at TEXT NOT NULL,
+      rows TEXT NOT NULL
+    );
   `);
   const columns = db.prepare("PRAGMA table_info(sessions)").all();
   if (!columns.some((c) => c.name === "owner")) db.exec("ALTER TABLE sessions ADD COLUMN owner TEXT");

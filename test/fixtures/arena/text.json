@@ -1,0 +1,161 @@
+{
+  "features": [],
+  "rows": [
+    {
+      "row_idx": 3530,
+      "row": {
+        "model_name": "Gemini 4 Carbon (High)",
+        "organization": "google",
+        "license": "Proprietary",
+        "rating": 1550.591608819831,
+        "rating_lower": 1538.5394589799569,
+        "rating_upper": 1562.6437586597053,
+        "variance": 37.8122797985727,
+        "vote_count": 2658.0,
+        "rank": 1.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3531,
+      "row": {
+        "model_name": "Gemini 4 Neon (High)",
+        "organization": "google",
+        "license": "Proprietary",
+        "rating": 1546.7125744915431,
+        "rating_lower": 1536.2001907273782,
+        "rating_upper": 1557.2249582557083,
+        "variance": 28.767772235317874,
+        "vote_count": 3545.0,
+        "rank": 2.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3533,
+      "row": {
+        "model_name": "Claude Opus 5.5 (High)",
+        "organization": "anthropic",
+        "license": "Proprietary",
+        "rating": 1531.2396675316334,
+        "rating_lower": 1524.4646969734292,
+        "rating_upper": 1538.0146380898375,
+        "variance": 11.948644566294917,
+        "vote_count": 11906.0,
+        "rank": 4.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3551,
+      "row": {
+        "model_name": "GLM-5.3 (Max)",
+        "organization": "zai",
+        "license": "MIT",
+        "rating": 1491.8808176042107,
+        "rating_lower": 1486.596913489053,
+        "rating_upper": 1497.1647217193686,
+        "variance": 7.267979171812853,
+        "vote_count": 22178.0,
+        "rank": 22.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3552,
+      "row": {
+        "model_name": "GLM-5.3-Flash",
+        "organization": "zai",
+        "license": "MIT",
+        "rating": 1490.5055103226118,
+        "rating_lower": 1485.5333276919027,
+        "rating_upper": 1495.4776929533214,
+        "variance": 6.43573217027486,
+        "vote_count": 36417.0,
+        "rank": 23.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3568,
+      "row": {
+        "model_name": "DeepSeek-V4.1-Flash-20260910 (Max)",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1481.8103484654935,
+        "rating_lower": 1474.6639805353218,
+        "rating_upper": 1488.956716395665,
+        "variance": 13.294578173860684,
+        "vote_count": 8628.0,
+        "rank": 39.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3589,
+      "row": {
+        "model_name": "DeepSeek-V4-Pro",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1461.4268604996205,
+        "rating_lower": 1456.8658190866574,
+        "rating_upper": 1465.9879019125835,
+        "variance": 5.415416314941941,
+        "vote_count": 37830.0,
+        "rank": 60.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3597,
+      "row": {
+        "model_name": "DeepSeek-V4-Pro (High, 20260813)",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1456.0913052824903,
+        "rating_lower": 1448.2942085507855,
+        "rating_upper": 1463.8884020141952,
+        "variance": 15.825945371601822,
+        "vote_count": 6339.0,
+        "rank": 68.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 3604,
+      "row": {
+        "model_name": "DeepSeek-V4-Pro Preview (High)",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1452.0944116188589,
+        "rating_lower": 1447.4670018772554,
+        "rating_upper": 1456.7218213604622,
+        "variance": 5.574163857056987,
+        "vote_count": 36291.0,
+        "rank": 75.0,
+        "category": "hard_prompts",
+        "leaderboard_publish_date": "2026-11-22"
+      },
+      "truncated_cells": []
+    }
+  ],
+  "num_rows_total": 9,
+  "num_rows_per_page": 100,
+  "partial": false
+}

@@ -1,0 +1,144 @@
+{
+  "features": [],
+  "rows": [
+    {
+      "row_idx": 0,
+      "row": {
+        "model_name": "Claude Opus 5.5 (Max)",
+        "organization": "anthropic",
+        "license": "Proprietary",
+        "rating": 1817.3623296783314,
+        "rating_lower": 1807.5923469078539,
+        "rating_upper": 1827.1323124488092,
+        "variance": 24.847998583564575,
+        "vote_count": 6167,
+        "rank": 1,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 1,
+      "row": {
+        "model_name": "Claude Fable 5.2 (xHigh)",
+        "organization": "anthropic",
+        "license": "Proprietary",
+        "rating": 1815.4926677047265,
+        "rating_lower": 1802.6219929281467,
+        "rating_upper": 1828.363342481306,
+        "variance": 43.12275021981101,
+        "vote_count": 3113,
+        "rank": 2,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 24,
+      "row": {
+        "model_name": "DeepSeek-V4.1-Flash-20261017 (Max)",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1657.3595813963607,
+        "rating_lower": 1651.561779681401,
+        "rating_upper": 1663.1573831113205,
+        "variance": 8.75045296461526,
+        "vote_count": 23114,
+        "rank": 25,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 37,
+      "row": {
+        "model_name": "GLM-5.3 (Max)",
+        "organization": "zai",
+        "license": "MIT",
+        "rating": 1621.872408011038,
+        "rating_lower": 1615.5877949981766,
+        "rating_upper": 1628.1570210238992,
+        "variance": 10.281604610378118,
+        "vote_count": 15395,
+        "rank": 38,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 43,
+      "row": {
+        "model_name": "GLM-5.3-Flash",
+        "organization": "zai",
+        "license": "MIT",
+        "rating": 1612.0122871272201,
+        "rating_lower": 1606.1918023545702,
+        "rating_upper": 1617.8327718998703,
+        "variance": 8.8190566578897,
+        "vote_count": 26429,
+        "rank": 44,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 53,
+      "row": {
+        "model_name": "DeepSeek-V4-Pro (High, 20260813)",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1581.4798378114683,
+        "rating_lower": 1571.9528144215183,
+        "rating_upper": 1591.0068612014186,
+        "variance": 23.627527694350942,
+        "vote_count": 4582,
+        "rank": 54,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 90,
+      "row": {
+        "model_name": "DeepSeek-V4-Pro Preview (High)",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1463.7045826731965,
+        "rating_lower": 1457.3440522653796,
+        "rating_upper": 1470.0651130810131,
+        "variance": 10.531506117109073,
+        "vote_count": 12891,
+        "rank": 91,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    },
+    {
+      "row_idx": 94,
+      "row": {
+        "model_name": "DeepSeek-V4-Pro",
+        "organization": "deepseek",
+        "license": "MIT",
+        "rating": 1448.64462975126,
+        "rating_lower": 1442.269055957471,
+        "rating_upper": 1455.020203545049,
+        "variance": 10.581381474422605,
+        "vote_count": 13706,
+        "rank": 95,
+        "category": "overall",
+        "leaderboard_publish_date": "2026-12-10"
+      },
+      "truncated_cells": []
+    }
+  ],
+  "num_rows_total": 8,
+  "num_rows_per_page": 100,
+  "partial": false
+}
