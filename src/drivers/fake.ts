@@ -123,6 +123,22 @@ class FakeSession implements AgentSession {
         this.background.add(timer);
         return this.finish("launched");
       }
+      case "selfwake": {
+        const delay = Number(rest[0] ?? 0) || 0;
+        const work = Number(rest[1] ?? 0) || 0;
+        const timer = setTimeout(() => {
+          this.background.delete(timer);
+          this.emit({ type: "text", text: "woke up on my own" });
+          this.emit({ type: "tool", id: `wake-${turn}`, title: "working", status: "running" });
+          this.slowTimer = setTimeout(() => {
+            this.slowTimer = undefined;
+            this.emit({ type: "tool", id: `wake-${turn}`, title: "working", status: "done" });
+            this.finish("self-started turn done");
+          }, work);
+        }, delay);
+        this.background.add(timer);
+        return this.finish("waiting for a notification");
+      }
       case "crash":
         this.later({ type: "error", message: "fake agent crashed", fatal: true });
         queueMicrotask(() => queueMicrotask(() => this.shutdown()));

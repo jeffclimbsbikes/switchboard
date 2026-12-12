@@ -351,6 +351,21 @@ describe("drain", () => {
     expect(queued(second.manager, session)).toBe(0);
   });
 
+  it("waits for a turn the agent started on its own after going idle", async () => {
+    const db = openDb(":memory:");
+    const first = setup(db, new FakeDriver());
+    const { session } = await first.manager.start({ prompt: "selfwake 50 300" });
+    await first.manager.wait(session, { maxWaitMs: 1000 });
+    expect(state(first.manager, session)).toBe("idle");
+    await until(() => state(first.manager, session) === "working");
+
+    const started = Date.now();
+    expect(await first.manager.drain(5000)).toEqual([]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+    expect(state(first.manager, session)).toBe("idle");
+    await first.manager.shutdown();
+  });
+
   it("leaves sessions that are only waiting on a person for the next start to continue", async () => {
     const db = openDb(":memory:");
     const driver = new FakeDriver();

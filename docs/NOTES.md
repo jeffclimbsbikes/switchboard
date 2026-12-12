@@ -179,6 +179,11 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   session that cannot launch. Waiting sessions do not hold the drain (a person
   may take hours). At the limit, executing sessions get `carry_on = 1`, a note,
   and an interrupt. Second signal exits immediately.
+- Self-started turns: Claude Code starts turns on its own (a background task's
+  completion notice) after switchboard saw the previous turn end. Text, tool or plan
+  activity on an idle session flips it to `working` (and cancels its park timer), so
+  the drain waits for it; the agent's own turn end sets it idle again. Not for ACP,
+  whose turns only start from a prompt and whose late updates must not resurrect one.
 - Recovery on start: sessions in `starting`/`working`/`waiting`, marked
   `carry_on`, or idle with running subagents were cut off; they are parked, then
   resumed and sent a short note (switchboard restarted, last turn cut off, pending

@@ -989,7 +989,14 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     const waiting = (this.waiters.get(name)?.size ?? 0) > 0;
     let flush = false;
     const line = condenseActivity([event])[0];
-    const patch = { updatedAt: at, ...(line && { lastActivity: line }) };
+    const row = event.type === "text" || event.type === "tool" || event.type === "plan" ? this.store.get(name) : undefined;
+    const selfStarted = row?.state === "idle" && this.drivers[row.agent]?.kind !== "acp";
+    if (selfStarted) clearTimeout(proc.parkTimer);
+    const patch = {
+      updatedAt: at,
+      ...(line && { lastActivity: line }),
+      ...(selfStarted && { state: "working" as const }),
+    };
     switch (event.type) {
       case "session":
         this.store.update(name, { ...patch, agentSessionId: event.agentSessionId });
