@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path";
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
+  aaRefs,
   archiveDir,
   arenaRefs,
   type Config,
@@ -15,9 +16,9 @@ import {
 import { ArchiveService } from "./core/archive.js";
 import { createNotifier } from "./core/notifier.js";
 import { PriceBook } from "./core/pricing.js";
-import { ArenaBoards } from "./core/rankings.js";
+import { ArenaBoards, ArtificialAnalysisBoard, BenchBoards } from "./core/rankings.js";
 import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
-import { openDb } from "./db.js";
+import { type Db, openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { createHttpApp, listGrants, revokeAll } from "./http/server.js";
 import { createMcpServer, VERSION } from "./mcp/server.js";
@@ -43,6 +44,12 @@ function log(...args: unknown[]) {
   console.error("[switchboard]", ...args);
 }
 
+function artificialAnalysis(config: Config, db: Db): ArtificialAnalysisBoard | undefined {
+  const section = config.rankings.artificial_analysis;
+  const key = section ? process.env[section.api_key_env]?.trim() : undefined;
+  return key && aaRefs(config).length > 0 ? new ArtificialAnalysisBoard(key, db) : undefined;
+}
+
 function boot(config: Config) {
   const db = openDb(join(config.state_dir, "switchboard.db"));
   const manager = new SessionManager({
@@ -51,7 +58,7 @@ function boot(config: Config) {
     drivers: createDrivers(config),
     notifier: createNotifier(config.notify),
     prices: new PriceBook(priceRefs(config)),
-    bench: new ArenaBoards(arenaRefs(config), db),
+    bench: new BenchBoards(new ArenaBoards(arenaRefs(config), db), artificialAnalysis(config, db)),
   });
   manager.usage.start();
   manager.prices?.start();

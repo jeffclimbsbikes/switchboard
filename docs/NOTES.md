@@ -243,3 +243,26 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   it only appears when `benchmarks` is in the snapshot, i.e. some model has
   `arena`. The flip state lives in the page and is flipped in place, so the
   periodic re-render does not interrupt the animation.
+
+## Model rankings (Artificial Analysis)
+
+- A model may carry `aa`, one Artificial Analysis slug matched exactly. The
+  free API (`/api/v2/language/models/free`, `x-api-key` header, paged) gives
+  the Intelligence Index and `performance_v3.mean_output_tokens_per_second`;
+  these are the `intelligence` and `speed` axes. The Coding Index is null for
+  every model on the free tier, so there is no such axis; if a future response
+  carries values, that is still not enough reason to add one without a decision.
+  The old `performance.median_output_tokens_per_second` is always null and unused.
+- A null or missing value is "no data" for that axis. The API has no deprecated
+  flag, so unscored models also show as no data; nothing is guessed or taken
+  from a sibling variant.
+- The free tier is 100 requests per 24 h, so `ArtificialAnalysisBoard` pages
+  sequentially (1 s apart, two retries per page), refreshes daily, and at
+  startup skips the fetch when the stored board (`bench_boards`, id `aa`) is
+  under 20 h old. A response with `x-ratelimit-remaining` below 10 stops the
+  refresh and keeps the stored board. The API has no publication date, so the
+  fetch date is used. Value remains LMArena-based on purpose.
+- `BenchBoards` combines both sources behind the same lookup the session
+  manager already used; snapshot boards gained `axes` (LMArena boards keep
+  `axis`). The two new bar colours are Okabe-Ito reddish purple `#cc79a7`
+  (intelligence) and vermillion `#d55e00` (speed).

@@ -89,6 +89,8 @@ function describeModel(m: ModelInfo): string {
     ? [
         r.coding && `#${r.coding} coding`,
         r.reasoning && `#${r.reasoning} reasoning`,
+        r.intelligence && `#${r.intelligence} intelligence`,
+        r.speed && `#${r.speed} speed`,
         r.value && `#${r.value} value`,
       ]
         .filter(Boolean)
