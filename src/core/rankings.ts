@@ -1,6 +1,7 @@
 import type { Db } from "../db.js";
 import type { ModelBench, ModelBenchEntry, ModelInfo } from "../types.js";
 import { migrate } from "./store.js";
+import type { TerminalBenchBoard, TerminalMatch } from "./terminal-bench.js";
 
 export type BenchAxis = "coding" | "reasoning";
 
@@ -21,7 +22,7 @@ export interface BoardRow {
   votes: number;
 }
 
-export type RankAxis = BenchAxis | "intelligence" | "speed";
+export type RankAxis = BenchAxis | "terminal" | "intelligence" | "speed";
 
 export interface BoardMeta {
   /** Set on LMArena boards, which hold one axis each. */
@@ -41,6 +42,7 @@ export interface AaMatch {
 export interface BenchLookup {
   match(axis: BenchAxis, refs: readonly string[]): ModelBenchEntry | undefined;
   matchAa?(slug: string): AaMatch | undefined;
+  matchTerminal?(name: string): TerminalMatch | undefined;
   boards(): BoardMeta[];
 }
 
@@ -472,25 +474,28 @@ export class ArtificialAnalysisBoard {
   }
 }
 
-/** LMArena and, when a key and `aa` slugs are configured, Artificial Analysis, as one lookup. */
+/** LMArena, Terminal-Bench and, when a key and `aa` slugs are configured, Artificial Analysis, as one lookup. */
 export class BenchBoards implements BenchSource {
   constructor(
     private readonly arena: ArenaBoards,
     private readonly aa?: ArtificialAnalysisBoard,
+    private readonly tbench?: TerminalBenchBoard,
   ) {}
 
   get isEmpty(): boolean {
-    return this.arena.isEmpty && !this.aa;
+    return this.arena.isEmpty && !this.aa && (this.tbench?.isEmpty ?? true);
   }
 
   start(): void {
     this.arena.start();
     this.aa?.start();
+    this.tbench?.start();
   }
 
   stop(): void {
     this.arena.stop();
     this.aa?.stop();
+    this.tbench?.stop();
   }
 
   match(axis: BenchAxis, refs: readonly string[]): ModelBenchEntry | undefined {
@@ -501,9 +506,14 @@ export class BenchBoards implements BenchSource {
     return this.aa?.matchAa(slug);
   }
 
+  matchTerminal(name: string): TerminalMatch | undefined {
+    return this.tbench?.matchTerminal(name);
+  }
+
   boards(): BoardMeta[] {
+    const tbench = this.tbench?.board();
     const aa = this.aa?.board();
-    return [...this.arena.boards(), ...(aa ? [aa] : [])];
+    return [...this.arena.boards(), ...(tbench ? [tbench] : []), ...(aa ? [aa] : [])];
   }
 }
 
@@ -529,12 +539,14 @@ export function valueScore(m: Pick<ModelInfo, "inputPrice" | "outputPrice" | "be
   return Math.max(0, mean - 1000) / price;
 }
 
-const RANKED_AXES = ["coding", "reasoning", "intelligence", "speed", "value"] as const;
+const RANKED_AXES = ["coding", "terminal", "reasoning", "intelligence", "speed", "value"] as const;
 
 function axisScore(m: ModelInfo, axis: (typeof RANKED_AXES)[number]): number | undefined {
   switch (axis) {
     case "coding":
       return m.bench?.coding?.rating;
+    case "terminal":
+      return m.bench?.terminal?.accuracy;
     case "reasoning":
       return m.bench?.reasoning?.rating;
     case "intelligence":
@@ -575,11 +587,13 @@ export function benchFor(
   bench: BenchLookup,
   refs: readonly string[],
   aaSlug?: string,
+  tbenchName?: string,
 ): ModelBench | undefined {
   const coding = refs.length ? bench.match("coding", refs) : undefined;
   const reasoning = refs.length ? bench.match("reasoning", refs) : undefined;
+  const terminal = tbenchName ? bench.matchTerminal?.(tbenchName) : undefined;
   const aa = aaSlug ? bench.matchAa?.(aaSlug) : undefined;
-  return coding || reasoning || aa
-    ? { ...(coding && { coding }), ...(reasoning && { reasoning }), ...aa }
+  return coding || reasoning || terminal || aa
+    ? { ...(coding && { coding }), ...(terminal && { terminal }), ...(reasoning && { reasoning }), ...aa }
     : undefined;
 }

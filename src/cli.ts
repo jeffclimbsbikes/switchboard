@@ -11,6 +11,7 @@ import {
   defaultConfigPath,
   loadConfig,
   priceRefs,
+  tbenchRefs,
   workspaces,
 } from "./config.js";
 import { ArchiveService } from "./core/archive.js";
@@ -18,6 +19,7 @@ import { createNotifier } from "./core/notifier.js";
 import { PriceBook } from "./core/pricing.js";
 import { ArenaBoards, ArtificialAnalysisBoard, BenchBoards } from "./core/rankings.js";
 import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
+import { TerminalBenchBoard } from "./core/terminal-bench.js";
 import { type Db, openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { createHttpApp, listGrants, revokeAll } from "./http/server.js";
@@ -58,7 +60,11 @@ function boot(config: Config) {
     drivers: createDrivers(config),
     notifier: createNotifier(config.notify),
     prices: new PriceBook(priceRefs(config)),
-    bench: new BenchBoards(new ArenaBoards(arenaRefs(config), db), artificialAnalysis(config, db)),
+    bench: new BenchBoards(
+      new ArenaBoards(arenaRefs(config), db),
+      artificialAnalysis(config, db),
+      new TerminalBenchBoard(tbenchRefs(config), db),
+    ),
   });
   manager.usage.start();
   manager.prices?.start();

@@ -181,13 +181,25 @@ api_key_env = "ARTIFICIAL_ANALYSIS_API_KEY"   # the default; the key is read fro
   date. The free tier has no Coding Index, so there is no such axis. Data from
   [Artificial Analysis](https://artificialanalysis.ai), which requires
   attribution; the dashboard footnote links to it.
-- Ranks are within one agent's catalog: `coding`, `reasoning`, `intelligence`
+- `tbench = "<name>"` adds a second coding axis, `terminal`, from the public
+  [Terminal-Bench](https://www.tbench.ai/leaderboard) leaderboard: the
+  percentage of agentic terminal tasks solved. The name is the leaderboard's
+  Model column (`Opus 5.5`, `GLM-5.3`) and matches exactly, never loosely or
+  across versions; when the model was run several times (different agents or
+  reasoning efforts) its best run counts, and the agent and effort are shown
+  with it. It needs no key. The page is fetched at startup and then daily,
+  only when some model has `tbench`; a failed or empty fetch keeps the last
+  good board, which is stored in the database. It stays a separate rank from
+  LMArena WebDev (`coding`) rather than being blended into it: one is a vote
+  rating of generated web apps, the other a pass rate of an agent harness on
+  terminal tasks, and they often disagree.
+- Ranks are within one agent's catalog: `coding`, `terminal`, `reasoning`, `intelligence`
   and `speed` order the models by their score, and `value` orders models that have a rating and both
   prices by (mean of the available ratings minus 1000, floored at 0) divided
   by the blended price `(3 x input + output) / 4`. Ties share a rank. The
   dashboard shows them under each model, and tapping the models section
   flips it into a bar chart comparing the list; the `agents` tool appends
-  `[#2 coding, #4 reasoning, #3 intelligence, #1 speed, #1 value in this list]` to a model line. Value stays LMArena-based.
+  `[#2 coding (WebDev), #1 coding (Terminal-Bench), #4 reasoning, #3 intelligence, #1 speed, #1 value in this list]` to a model line. Value stays LMArena-based.
 - At most one model is `default`. The agent's own top-level `model` wins when
   it is set; the catalog default only applies when `model` is unset.
 - On the dashboard, an unrestricted viewer sees "Make default" on each model

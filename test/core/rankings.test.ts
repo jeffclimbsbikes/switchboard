@@ -338,7 +338,9 @@ describe("MCP agents tool", () => {
       content: { text: string }[];
     };
     const text = r.content[0]?.text ?? "";
-    expect(text).toContain("  · big (in/out $4/$20 per M) [#1 coding, #1 reasoning, #1 value in this list]");
+    expect(text).toContain(
+      "  · big (in/out $4/$20 per M) [#1 coding (WebDev), #1 reasoning, #1 value in this list]",
+    );
     expect(text).toContain("  · plain (no published price)\n");
     await manager.shutdown();
   });

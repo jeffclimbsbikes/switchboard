@@ -54,7 +54,7 @@ export interface SessionManagerOptions {
   usage?: UsageService;
   /** Live list prices for models with a `price_ref`; the caller starts it. Stopped on shutdown. */
   prices?: PriceBook;
-  /** Rankings for models with an `arena` reference or `aa` slug; the caller starts it. Stopped on shutdown. */
+  /** Rankings for models with an `arena` reference, `aa` slug or `tbench` name; the caller starts it. Stopped on shutdown. */
   bench?: BenchSource;
 }
 

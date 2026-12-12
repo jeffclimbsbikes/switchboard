@@ -168,7 +168,7 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .bc-rk{flex:0 0 30px;text-align:right}
 .bc-tps{flex:0 0 54px;text-align:right;color:var(--silk-3)}
 .bc-line.none{color:var(--silk-3)}
-.c-coding{background:#e2b45c}.c-reasoning{background:#56b4e9}.c-intelligence{background:#cc79a7}.c-speed{background:#d55e00}.c-value{background:#3ccf9a}
+.c-coding{background:#e2b45c}.c-terminal{background:#a594f9}.c-reasoning{background:#56b4e9}.c-intelligence{background:#cc79a7}.c-speed{background:#d55e00}.c-value{background:#3ccf9a}
 .bc-note{font-size:11.5px;color:var(--silk-3);margin:8px 0 0}
 .bc-note a{color:var(--copper-hi)}
 .mreset{margin-top:8px;min-height:36px;padding:0;border:0;background:none;color:var(--copper-hi);font:12px var(--mono);text-decoration:underline;cursor:pointer;text-align:left;touch-action:manipulation}
@@ -822,7 +822,8 @@ __LOGIN_HTML__
   var flipped = {};
 
   var TAG_AXES = [
-    { key: "coding", tag: "coding" },
+    { key: "coding", tag: "webdev" },
+    { key: "terminal", tag: "terminal" },
     { key: "reasoning", tag: "reasoning" },
     { key: "intelligence", tag: "intel" },
     { key: "speed", tag: "speed" }
@@ -849,9 +850,15 @@ __LOGIN_HTML__
     return parts.join(" · ");
   }
 
+  function terminalText(t) {
+    return t.accuracy.toFixed(1) + "% (" + t.agent + (t.effort ? ", " + t.effort : "") + ")";
+  }
+
   function rankTitle(m) {
     var b = m.bench || {};
     var parts = [];
+    if (b.coding) parts.push("Coding, LMArena WebDev " + Math.round(b.coding.rating) + " (" + b.coding.arenaName + ")");
+    if (b.terminal) parts.push("Coding, Terminal-Bench " + terminalText(b.terminal));
     if (b.intelligence) parts.push("Intelligence Index " + b.intelligence.score + " (" + b.intelligence.name + ")");
     if (b.speed) parts.push(b.speed.tokensPerSecond.toFixed(0) + " tok/s");
     return parts.join(" · ");
@@ -895,7 +902,8 @@ __LOGIN_HTML__
   }
 
   var AXES = [
-    { key: "coding", name: "Coding", score: function (m) { return m.bench && m.bench.coding ? m.bench.coding.rating : undefined; } },
+    { key: "coding", name: "WebDev", score: function (m) { return m.bench && m.bench.coding ? m.bench.coding.rating : undefined; } },
+    { key: "terminal", name: "Terminal", score: function (m) { return m.bench && m.bench.terminal ? m.bench.terminal.accuracy : undefined; } },
     { key: "reasoning", name: "Reasoning", score: function (m) { return m.bench && m.bench.reasoning ? m.bench.reasoning.rating : undefined; } },
     { key: "intelligence", name: "Intelligence", score: function (m) { return m.bench && m.bench.intelligence ? m.bench.intelligence.score : undefined; } },
     { key: "speed", name: "Speed", score: function (m) { return m.bench && m.bench.speed ? m.bench.speed.tokensPerSecond : undefined; } },
@@ -914,15 +922,17 @@ __LOGIN_HTML__
     };
   }
 
-  function chartRow(m, pcts) {
+  function chartRow(m, pcts, axes) {
     return h("div", { class: "bc-row" },
       h("div", { class: "bc-name", title: m.id }, m.label || m.id),
-      h("div", { class: "bc-bars" }, AXES.map(function (axis) {
+      h("div", { class: "bc-bars" }, axes.map(function (axis) {
         var pct = pcts[axis.key](m);
         var rank = m.ranks && m.ranks[axis.key];
         if (pct === null) return h("div", { class: "bc-line none" }, "no data");
-        var tps = axis.key === "speed" ? Math.round(m.bench.speed.tokensPerSecond) + " tok/s" : "";
-        return h("div", { class: "bc-line", title: axis.name + (rank ? " #" + rank : "") + (tps ? " · " + tps : "") },
+        var tps = axis.key === "speed" ? Math.round(m.bench.speed.tokensPerSecond) + " tok/s"
+          : axis.key === "terminal" ? Math.round(m.bench.terminal.accuracy) + "%" : "";
+        var tip = axis.key === "terminal" ? terminalText(m.bench.terminal) : tps;
+        return h("div", { class: "bc-line", title: axis.name + (rank ? " #" + rank : "") + (tip ? " · " + tip : "") },
           h("div", { class: "bc-track" }, h("div", { class: "bc-bar c-" + axis.key, style: "width:" + pct.toFixed(1) + "%" })),
           tps ? h("span", { class: "bc-tps" }, tps) : null,
           h("span", { class: "bc-rk" }, rank ? "#" + rank : ""));
@@ -932,8 +942,10 @@ __LOGIN_HTML__
   function benchChart(models) {
     var boards = state.benchmarks.boards;
     if (!boards.length) return h("p", { class: "note", style: "margin:4px 0 0" }, "Benchmark data not loaded yet.");
+    var has = function (axis) { return boards.some(function (b) { return b.axes.indexOf(axis) >= 0; }); };
+    var axes = AXES.filter(function (axis) { return axis.key === "value" ? has("coding") || has("reasoning") : has(axis.key); });
     var pcts = {};
-    AXES.forEach(function (axis) { pcts[axis.key] = axisPct(models, axis); });
+    axes.forEach(function (axis) { pcts[axis.key] = axisPct(models, axis); });
     var asOf = function (axis) {
       var b = boards.filter(function (x) { return (x.axes || [x.axis]).indexOf(axis) >= 0; })[0];
       return b && b.published ? " (" + b.published + ")" : "";
@@ -941,16 +953,17 @@ __LOGIN_HTML__
     var link = function (href, text) {
       return h("a", { href: href, target: "_blank", rel: "noopener", onclick: function (e) { e.stopPropagation(); } }, text);
     };
-    var has = function (axis) { return boards.some(function (b) { return b.axes.indexOf(axis) >= 0; }); };
     var sources = [];
     var addSource = function (parts) { if (sources.length) sources.push(" · "); sources.push(parts); };
-    if (has("coding")) addSource(["Coding: ", link(LEADERBOARD, "LMArena"), " WebDev" + asOf("coding")]);
+    if (has("coding")) addSource(["WebDev coding: ", link(LEADERBOARD, "LMArena"), " WebDev" + asOf("coding")]);
+    var tb = boards.filter(function (b) { return b.axes.indexOf("terminal") >= 0; })[0];
+    if (tb) addSource(["Terminal coding: ", link(tb.url, tb.label), asOf("terminal") + ", best agent run of the exact model"]);
     if (has("reasoning")) addSource(["Reasoning: ", link(LEADERBOARD, "LMArena"), " Text, Hard Prompts" + asOf("reasoning")]);
     if (has("intelligence")) addSource(["Intelligence & speed: ", link(AA_SITE, "Artificial Analysis"), asOf("intelligence")]);
     var fetched = boards.map(function (b) { return b.fetchedAt; }).sort().pop();
     return [
-      h("div", { class: "bc-leg" }, AXES.map(function (axis) { return h("span", null, h("i", { class: "c-" + axis.key }), axis.name); })),
-      models.map(function (m) { return chartRow(m, pcts); }),
+      h("div", { class: "bc-leg" }, axes.map(function (axis) { return h("span", null, h("i", { class: "c-" + axis.key }), axis.name); })),
+      models.map(function (m) { return chartRow(m, pcts, axes); }),
       h("p", { class: "bc-note" },
         sources,
         (sources.length ? ". " : "") + "Value: rating above 1000 per blended $ (3:1 in:out). Ranks are within this list. Fetched " + fullTime(fetched) + ".")
