@@ -117,7 +117,7 @@ export interface ModelInfo {
   /** When a live price was fetched (ISO). */
   pricedAt?: string;
   notes?: string;
-  /** Best matching LMArena rows per axis; absent when the model has no `arena` reference or no match. */
+  /** Best matching LMArena rows and the Artificial Analysis row per axis; absent when the model has no reference or no match. */
   bench?: ModelBench;
   /** Rank within this agent's catalog (1 is best, ties share a rank). */
   ranks?: ModelRanks;
@@ -136,18 +136,26 @@ export interface ModelBenchEntry {
 export interface ModelBench {
   coding?: ModelBenchEntry;
   reasoning?: ModelBenchEntry;
+  /** Artificial Analysis Intelligence Index of the model's `aa` slug. */
+  intelligence?: { score: number; name: string };
+  /** Artificial Analysis mean output speed of the model's `aa` slug. */
+  speed?: { tokensPerSecond: number; name: string };
 }
 
 export interface ModelRanks {
   coding?: number;
   reasoning?: number;
+  intelligence?: number;
+  speed?: number;
   /** Rating above 1000 per blended dollar. */
   value?: number;
 }
 
 export interface DashboardBenchmarks {
   boards: {
-    axis: "coding" | "reasoning";
+    /** Set on LMArena boards, which each hold one axis; Artificial Analysis lists `axes` only. */
+    axis?: "coding" | "reasoning";
+    axes: ("coding" | "reasoning" | "intelligence" | "speed")[];
     label: string;
     url: string;
     published?: string;
@@ -267,7 +275,7 @@ export interface DashboardSnapshot {
   viewer: { email?: string; restricted: boolean };
   agents: DashboardAgent[];
   catalog: Record<string, ModelInfo[]>;
-  /** Present when any model has an `arena` reference. */
+  /** Present when any model has an `arena` reference or an `aa` slug with a key configured. */
   benchmarks?: DashboardBenchmarks;
   usage: UsageSnapshot;
   workspaces: WorkspaceInfo[];

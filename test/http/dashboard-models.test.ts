@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { type HTMLElement, Window } from "happy-dom";
 import { afterEach, describe, expect, it } from "vitest";
-import { ArenaBoards } from "../../src/core/rankings.js";
+import { ArenaBoards, ArtificialAnalysisBoard, BenchBoards } from "../../src/core/rankings.js";
 import { SessionManager } from "../../src/core/sessions.js";
 import { openDb } from "../../src/db.js";
 import { FakeDriver } from "../../src/drivers/fake.js";
@@ -31,7 +31,14 @@ const arenaFixture = (name: string) =>
 const arenaFetch = (async (url: string | URL) =>
   new Response(arenaFixture(new URL(String(url)).searchParams.get("config") as string))) as typeof fetch;
 
-async function boot(withArena = false) {
+const aaPages = ["page1", "page2"].map((n) =>
+  readFileSync(new URL(`../fixtures/aa/${n}.json`, import.meta.url), "utf8"),
+);
+
+const aaFetch = (async (url: string | URL) =>
+  new Response(aaPages[Number(new URL(String(url)).searchParams.get("page")) - 1])) as typeof fetch;
+
+async function boot(withArena = false, withAa = false) {
   const config = baseConfig({
     agents: {
       fake: {
@@ -45,8 +52,14 @@ async function boot(withArena = false) {
             input_price: 1,
             output_price: 2,
             ...(withArena && { arena: "Claude Opus 5.5" }),
+            ...(withAa && { aa: "claude-opus-5-5" }),
           },
-          { id: "m2", label: "Second", ...(withArena && { arena: "GLM-5.3" }) },
+          {
+            id: "m2",
+            label: "Second",
+            ...(withArena && { arena: "GLM-5.3" }),
+            ...(withAa && { aa: "kimi-k3" }),
+          },
         ],
       },
     },
@@ -54,10 +67,16 @@ async function boot(withArena = false) {
     auth: { login: "none" },
   });
   const db = openDb(":memory:");
-  const bench = withArena
-    ? new ArenaBoards(["Claude Opus 5.5", "GLM-5.3"], db, { fetch: arenaFetch, sleep: async () => {} })
+  const arena = new ArenaBoards(withArena ? ["Claude Opus 5.5", "GLM-5.3"] : [], db, {
+    fetch: arenaFetch,
+    sleep: async () => {},
+  });
+  const aa = withAa
+    ? new ArtificialAnalysisBoard("k", db, { fetch: aaFetch, sleep: async () => {}, log: () => {} })
     : undefined;
-  await bench?.refresh();
+  const bench = withArena || withAa ? new BenchBoards(arena, aa) : undefined;
+  await aa?.refresh();
+  await arena.refresh();
   const manager = new SessionManager({
     config,
     db,
@@ -142,6 +161,45 @@ describe("dashboard model comparison card", () => {
     expect(section(w).getAttribute("aria-pressed")).toBe("true");
     section(w).click();
     expect(section(w).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("shows intel and speed in the tag and five bars per model on the back", async () => {
+    const { base } = await boot(true, true);
+    const w = await open(base);
+    expect(rows(w)[0]?.querySelector(".mr")?.textContent).toBe(
+      "#1 coding · #1 reasoning · #1 intel · #1 speed · #1 value",
+    );
+    expect(rows(w)[1]?.querySelector(".mr")?.textContent).toBe(
+      "#2 coding · #2 reasoning · intel: no data · #2 speed",
+    );
+    section(w).click();
+    const back = section(w).querySelector(".face.back") as HTMLElement;
+    const chartRows = [...back.querySelectorAll(".bc-row")] as HTMLElement[];
+    expect(chartRows.map((r) => r.querySelectorAll(".bc-line").length)).toEqual([5, 5]);
+    expect(chartRows[0]?.querySelectorAll(".bc-bar").length).toBe(5);
+    expect(chartRows[1]?.querySelectorAll(".bc-bar").length).toBe(3);
+    expect(chartRows[1]?.querySelectorAll(".bc-line.none").length).toBe(2);
+    expect(chartRows[1]?.querySelector(".bc-line.none")?.textContent).toBe("no data");
+    expect(chartRows[0]?.querySelector(".bc-bar.c-intelligence")).not.toBeNull();
+    expect(chartRows[0]?.querySelector(".bc-tps")?.textContent).toBe("116 tok/s");
+    expect(chartRows[1]?.querySelector(".bc-tps")?.textContent).toBe("47 tok/s");
+    expect(back.querySelectorAll(".bc-leg span").length).toBe(5);
+    const note = back.querySelector(".bc-note") as HTMLElement;
+    expect(note.textContent).toContain("Intelligence & speed: Artificial Analysis (");
+    const link = [...note.querySelectorAll("a")].find((a) => a.textContent === "Artificial Analysis");
+    expect(link?.getAttribute("href")).toBe("https://artificialanalysis.ai");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener");
+  });
+
+  it("works with Artificial Analysis alone and omits LMArena from the footnote", async () => {
+    const { base } = await boot(false, true);
+    const w = await open(base);
+    expect(rows(w)[0]?.querySelector(".mr")?.textContent).toBe("#1 intel · #1 speed");
+    section(w).click();
+    const note = (section(w).querySelector(".bc-note") as HTMLElement).textContent;
+    expect(note).not.toContain("LMArena");
+    expect(note).toContain("Artificial Analysis");
   });
 
   it("flips from the keyboard", async () => {

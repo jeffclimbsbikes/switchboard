@@ -1,0 +1,228 @@
+{
+  "tier": "free",
+  "intelligence_index_version": 5,
+  "pagination": {
+    "page": 1,
+    "page_size": 200,
+    "total_pages": 2,
+    "has_more": true
+  },
+  "data": [
+    {
+      "id": "0081ab31-d10a-44a0-a10d-eee5533fec65",
+      "name": "GLM-4.5V (Non-reasoning)",
+      "slug": "glm-4-5v",
+      "release_date": "2025-08-11",
+      "model_creator": {
+        "id": "67437eb6-7dc1-4e93-befd-22c8b8ec2065",
+        "name": "Z AI",
+        "color": "#1c7ff8"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": null,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": null,
+        "artificial_analysis_strategy_and_ops_index": null,
+        "artificial_analysis_legal_index": null,
+        "artificial_analysis_healthcare_and_medical_index": null,
+        "artificial_analysis_engineering_index": null,
+        "artificial_analysis_economics_index": null
+      },
+      "artificial_analysis_intelligence_index_cost": null,
+      "pricing": {
+        "price_1m_input_tokens": null,
+        "price_1m_output_tokens": null,
+        "price_1m_cache_hit_tokens": null,
+        "price_1m_cache_write_tokens": null
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": null
+    },
+    {
+      "id": "19496b81-9f41-4214-a77a-1df803b3c5ae",
+      "name": "GLM-5.3-Flash (Max)",
+      "slug": "glm-5-3-flash",
+      "release_date": "2026-08-26",
+      "model_creator": {
+        "id": "67437eb6-7dc1-4e93-befd-22c8b8ec2065",
+        "name": "Z AI",
+        "color": "#1c7ff8"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 28,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 39,
+        "artificial_analysis_strategy_and_ops_index": 45,
+        "artificial_analysis_legal_index": 35,
+        "artificial_analysis_healthcare_and_medical_index": 37,
+        "artificial_analysis_engineering_index": 34,
+        "artificial_analysis_economics_index": 35
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 377.94,
+        "cost_per_task": {
+          "total_cost": 0.58
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 0.15,
+        "price_1m_output_tokens": 0.5,
+        "price_1m_cache_hit_tokens": 0.03,
+        "price_1m_cache_write_tokens": null
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 59,
+        "mean_time_to_first_token_seconds": 2.48,
+        "mean_time_to_first_answer_token_seconds": 94.04
+      }
+    },
+    {
+      "id": "2f3c4dc9-a450-4303-8697-0237257cf08f",
+      "name": "Claude Opus 5.5 (Max, Default Fallback)",
+      "slug": "claude-opus-5-5",
+      "release_date": "2026-09-22",
+      "model_creator": {
+        "id": "f0aa413f-e8ae-4fcd-9c48-0e049f4f3128",
+        "name": "Anthropic",
+        "color": "#cc785c"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 59,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 59,
+        "artificial_analysis_strategy_and_ops_index": 61,
+        "artificial_analysis_legal_index": 58,
+        "artificial_analysis_healthcare_and_medical_index": 58,
+        "artificial_analysis_engineering_index": 65,
+        "artificial_analysis_economics_index": 60
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 8909.67,
+        "cost_per_task": {
+          "total_cost": 10.04
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 4,
+        "price_1m_output_tokens": 20,
+        "price_1m_cache_hit_tokens": 0.2,
+        "price_1m_cache_write_tokens": 5
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 116,
+        "mean_time_to_first_token_seconds": 351.11,
+        "mean_time_to_first_answer_token_seconds": 351.11
+      }
+    },
+    {
+      "id": "4416ca93-fde6-4b7b-abbc-3a6be109cc3d",
+      "name": "Claude Opus 5.5 (Low, Default Fallback)",
+      "slug": "claude-opus-5-5-low",
+      "release_date": "2026-09-22",
+      "model_creator": {
+        "id": "f0aa413f-e8ae-4fcd-9c48-0e049f4f3128",
+        "name": "Anthropic",
+        "color": "#cc785c"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 35,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 42,
+        "artificial_analysis_strategy_and_ops_index": 48,
+        "artificial_analysis_legal_index": 43,
+        "artificial_analysis_healthcare_and_medical_index": 45,
+        "artificial_analysis_engineering_index": 43,
+        "artificial_analysis_economics_index": 44
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 979.66,
+        "cost_per_task": {
+          "total_cost": 0.98
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 4,
+        "price_1m_output_tokens": 20,
+        "price_1m_cache_hit_tokens": 0.2,
+        "price_1m_cache_write_tokens": 5
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 107,
+        "mean_time_to_first_token_seconds": 4.42,
+        "mean_time_to_first_answer_token_seconds": 4.42
+      }
+    },
+    {
+      "id": "665c67ca-09eb-48f0-a7a3-0096e1d5de51",
+      "name": "Kimi K3.1 Pro",
+      "slug": "kimi-k3-1-pro",
+      "release_date": "2026-10-23",
+      "model_creator": {
+        "id": "0a177021-87dd-4250-9a37-f01df196bfe0",
+        "name": "Kimi",
+        "color": "#047AFE"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 47,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 53,
+        "artificial_analysis_strategy_and_ops_index": 58,
+        "artificial_analysis_legal_index": 49,
+        "artificial_analysis_healthcare_and_medical_index": 52,
+        "artificial_analysis_engineering_index": 51,
+        "artificial_analysis_economics_index": 50
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 3152.8,
+        "cost_per_task": {
+          "total_cost": 3.68
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 2,
+        "price_1m_output_tokens": 10,
+        "price_1m_cache_hit_tokens": 0.2,
+        "price_1m_cache_write_tokens": null
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 30,
+        "mean_time_to_first_token_seconds": 4.3,
+        "mean_time_to_first_answer_token_seconds": 166.64
+      }
+    }
+  ]
+}

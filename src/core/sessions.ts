@@ -41,7 +41,7 @@ import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
 import type { PriceBook } from "./pricing.js";
-import type { ArenaBoards } from "./rankings.js";
+import type { BenchSource } from "./rankings.js";
 import { type QueuedRow, type SessionRow, SessionStore, type StoredEvent } from "./store.js";
 import { UsageService } from "./usage.js";
 
@@ -54,8 +54,8 @@ export interface SessionManagerOptions {
   usage?: UsageService;
   /** Live list prices for models with a `price_ref`; the caller starts it. Stopped on shutdown. */
   prices?: PriceBook;
-  /** LMArena rankings for models with an `arena` reference; the caller starts it. Stopped on shutdown. */
-  bench?: ArenaBoards;
+  /** Rankings for models with an `arena` reference or `aa` slug; the caller starts it. Stopped on shutdown. */
+  bench?: BenchSource;
 }
 
 interface Proc {
@@ -137,7 +137,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private readonly store: SessionStore;
   readonly usage: UsageService;
   readonly prices?: PriceBook;
-  readonly bench?: ArenaBoards;
+  readonly bench?: BenchSource;
   readonly archive?: ArchiveService;
   /** Present only when `[archive]` is configured, so the `history` tool stays opt-in. */
   readonly history?: (input: HistoryQuery, caller?: Caller) => Promise<HistoryResult>;

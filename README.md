@@ -97,6 +97,7 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `[auth]` | `login = "none"`, `"cloudflare-access"` (`team`, `aud`, `allow`) or `"dev"` (`email`) |
 | `[users."email"]` | per-user `agents`, `workspaces`, `notify_chat` |
 | `[usage.ollama]`, `[usage.claude]` | optional usage pollers |
+| `[rankings.artificial_analysis]` | optional: `api_key_env` for the Artificial Analysis intelligence and speed axes; see the model catalog |
 | `[archive]` | optional: summarize and remove old sessions; see Archive and history |
 | `[notify]` | `telegram = { token_env, chat }`, `ntfy = { url }`, `command`, `nag_after` |
 
@@ -157,13 +158,36 @@ models = [
   and then daily, politely and with retries, only when some model has an
   `arena`; the last good board is stored in the database, so a restart or an
   outage keeps the rankings.
-- Ranks are within one agent's catalog: `coding` and `reasoning` order the
-  models by rating, and `value` orders models that have a rating and both
+- `aa = "<slug>"` adds two more axes from Artificial Analysis: `intelligence`
+  (the Intelligence Index, higher is better) and `speed` (mean output tokens
+  per second, shown as `N tok/s`). The slug is Artificial Analysis's own
+  (`claude-opus-5-5`) and matches exactly, never loosely; a model whose row is
+  missing or whose value is null has no data for that axis. They need a key for
+  the free API, so the board is fetched only when the section exists, its
+  environment variable is set and non-empty, and some model has `aa`:
+
+```toml
+[rankings.artificial_analysis]
+api_key_env = "ARTIFICIAL_ANALYSIS_API_KEY"   # the default; the key is read from this variable at startup
+```
+
+  The key goes only in the `x-api-key` header. The free tier allows 100
+  requests per day (the whole board is a handful of pages, fetched one at a
+  time about a second apart, each retried at most twice); the board refreshes
+  every 24 hours, and at startup a stored board younger than 20 hours is used
+  instead of fetching, so restarts do not spend the quota. A failed refresh,
+  or a response reporting fewer than 10 requests left, keeps the last good
+  board. The API has no publication date, so the footnote shows the fetch
+  date. The free tier has no Coding Index, so there is no such axis. Data from
+  [Artificial Analysis](https://artificialanalysis.ai), which requires
+  attribution; the dashboard footnote links to it.
+- Ranks are within one agent's catalog: `coding`, `reasoning`, `intelligence`
+  and `speed` order the models by their score, and `value` orders models that have a rating and both
   prices by (mean of the available ratings minus 1000, floored at 0) divided
   by the blended price `(3 x input + output) / 4`. Ties share a rank. The
   dashboard shows them under each model, and tapping the models section
   flips it into a bar chart comparing the list; the `agents` tool appends
-  `[#2 coding, #4 reasoning, #1 value in this list]` to a model line.
+  `[#2 coding, #4 reasoning, #3 intelligence, #1 speed, #1 value in this list]` to a model line. Value stays LMArena-based.
 - At most one model is `default`. The agent's own top-level `model` wins when
   it is set; the catalog default only applies when `model` is unset.
 - On the dashboard, an unrestricted viewer sees "Make default" on each model

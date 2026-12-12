@@ -39,6 +39,7 @@ const modelEntry = z.object({
   output_price: price.optional(),
   price_ref: z.string().regex(PRICE_REF, 'must look like "ollama:<model>" or "anthropic:<model>"').optional(),
   arena: arenaField.optional(),
+  aa: z.string().min(1).optional(),
   notes: z.string().max(500).optional(),
   default: z.boolean().default(false),
 });
@@ -122,6 +123,14 @@ const usage = z
   })
   .default({});
 
+const rankings = z
+  .object({
+    artificial_analysis: z
+      .object({ api_key_env: z.string().min(1).default("ARTIFICIAL_ANALYSIS_API_KEY") })
+      .optional(),
+  })
+  .default({});
+
 const archive = z.object({
   after: duration.default(35 * 86_400_000),
   dir: path.optional(),
@@ -175,6 +184,7 @@ export const configSchema = z
     auth: auth.default({ login: "none" }),
     notify,
     usage,
+    rankings,
     archive: archive.optional(),
     users,
     machine_clients: z.record(z.string(), machineClient).default({}),
@@ -238,6 +248,7 @@ export type Config = z.output<typeof configSchema>;
 export type AgentConfig = z.output<typeof agent>;
 export type AuthConfig = z.output<typeof auth>;
 export type NotifyConfig = z.output<typeof notify>;
+export type RankingsConfig = z.output<typeof rankings>;
 export type UsageConfig = z.output<typeof usage>;
 export type ArchiveConfig = z.output<typeof archive>;
 
@@ -292,6 +303,11 @@ export function arenaRefs(config: Config): string[] {
   return Object.values(config.agents).flatMap((a) => (a.models ?? []).flatMap((m) => m.arena ?? []));
 }
 
+/** Every `aa` slug in the config, for the Artificial Analysis board. */
+export function aaRefs(config: Config): string[] {
+  return Object.values(config.agents).flatMap((a) => (a.models ?? []).flatMap((m) => (m.aa ? [m.aa] : [])));
+}
+
 /** Live list price when found, else the configured one. */
 export function agentModels(agent: AgentConfig, options: ModelOptions = {}): ModelInfo[] {
   const catalog = agent.models ?? [];
@@ -303,7 +319,7 @@ export function agentModels(agent: AgentConfig, options: ModelOptions = {}): Mod
     const input = useLive ? live.input : m.input_price;
     const output = useLive ? live.output : m.output_price;
     const priced = input !== undefined || output !== undefined;
-    const bench = m.arena && options.bench ? benchFor(options.bench, m.arena) : undefined;
+    const bench = options.bench ? benchFor(options.bench, m.arena ?? [], m.aa) : undefined;
     return {
       id: m.id,
       ...(m.label && { label: m.label }),

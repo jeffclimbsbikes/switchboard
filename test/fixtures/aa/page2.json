@@ -1,0 +1,187 @@
+{
+  "tier": "free",
+  "intelligence_index_version": 5,
+  "pagination": {
+    "page": 2,
+    "page_size": 200,
+    "total_pages": 2,
+    "has_more": false
+  },
+  "data": [
+    {
+      "id": "b171d979-5ec1-45de-b8b9-db1ee65e77ec",
+      "name": "Claude Sonnet 5.5 (Max, Default Fallback)",
+      "slug": "claude-sonnet-5-5",
+      "release_date": "2026-09-28",
+      "model_creator": {
+        "id": "f0aa413f-e8ae-4fcd-9c48-0e049f4f3128",
+        "name": "Anthropic",
+        "color": "#cc785c"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 55,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 56,
+        "artificial_analysis_strategy_and_ops_index": 58,
+        "artificial_analysis_legal_index": 52,
+        "artificial_analysis_healthcare_and_medical_index": 54,
+        "artificial_analysis_engineering_index": 59,
+        "artificial_analysis_economics_index": 54
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 7980.63,
+        "cost_per_task": {
+          "total_cost": 10.02
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 2,
+        "price_1m_output_tokens": 10,
+        "price_1m_cache_hit_tokens": 0.1,
+        "price_1m_cache_write_tokens": 2.5
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 147,
+        "mean_time_to_first_token_seconds": 265.1,
+        "mean_time_to_first_answer_token_seconds": 265.1
+      }
+    },
+    {
+      "id": "cd684ea4-b475-4269-b001-d469d06d8a7a",
+      "name": "GLM-5.3 (Max)",
+      "slug": "glm-5-3",
+      "release_date": "2026-08-18",
+      "model_creator": {
+        "id": "67437eb6-7dc1-4e93-befd-22c8b8ec2065",
+        "name": "Z AI",
+        "color": "#1c7ff8"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 32,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 42,
+        "artificial_analysis_strategy_and_ops_index": 47,
+        "artificial_analysis_legal_index": 36,
+        "artificial_analysis_healthcare_and_medical_index": 39,
+        "artificial_analysis_engineering_index": 38,
+        "artificial_analysis_economics_index": 37
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 3495.62,
+        "cost_per_task": {
+          "total_cost": 5.01
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 1.4,
+        "price_1m_output_tokens": 4.4,
+        "price_1m_cache_hit_tokens": 0.26,
+        "price_1m_cache_write_tokens": null
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 86,
+        "mean_time_to_first_token_seconds": 2.26,
+        "mean_time_to_first_answer_token_seconds": 49.8
+      }
+    },
+    {
+      "id": "f151fd0b-2139-40cf-a3ec-995e8cedc592",
+      "name": "DeepSeek V4.1 Flash 1017 (Max)",
+      "slug": "deepseek-v4-1-flash-1017",
+      "release_date": "2026-10-17",
+      "model_creator": {
+        "id": "58b835bf-4c87-4f87-a846-df4b692c6e7d",
+        "name": "DeepSeek",
+        "color": "#2243e6"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": 32,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": 42,
+        "artificial_analysis_strategy_and_ops_index": 49,
+        "artificial_analysis_legal_index": 38,
+        "artificial_analysis_healthcare_and_medical_index": 41,
+        "artificial_analysis_engineering_index": 37,
+        "artificial_analysis_economics_index": 38
+      },
+      "artificial_analysis_intelligence_index_cost": {
+        "total_cost": 520.63,
+        "cost_per_task": {
+          "total_cost": 0.6
+        }
+      },
+      "pricing": {
+        "price_1m_input_tokens": 0.3,
+        "price_1m_output_tokens": 1.2,
+        "price_1m_cache_hit_tokens": 0.006,
+        "price_1m_cache_write_tokens": null
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 200,
+        "mean_time_to_first_token_seconds": 1.16,
+        "mean_time_to_first_answer_token_seconds": 34.24
+      }
+    },
+    {
+      "id": "f7d2fc3e-1f7b-405f-818c-07952a4af78f",
+      "name": "Kimi K3 (Max)",
+      "slug": "kimi-k3",
+      "release_date": "2026-07-16",
+      "model_creator": {
+        "id": "0a177021-87dd-4250-9a37-f01df196bfe0",
+        "name": "Kimi",
+        "color": "#047AFE"
+      },
+      "evaluations": {
+        "artificial_analysis_intelligence_index": null,
+        "artificial_analysis_coding_index": null,
+        "artificial_analysis_agentic_index": null,
+        "artificial_analysis_finance_and_accounting_index": null,
+        "artificial_analysis_strategy_and_ops_index": null,
+        "artificial_analysis_legal_index": null,
+        "artificial_analysis_healthcare_and_medical_index": null,
+        "artificial_analysis_engineering_index": null,
+        "artificial_analysis_economics_index": null
+      },
+      "artificial_analysis_intelligence_index_cost": null,
+      "pricing": {
+        "price_1m_input_tokens": 3,
+        "price_1m_output_tokens": 15,
+        "price_1m_cache_hit_tokens": 0.3,
+        "price_1m_cache_write_tokens": null
+      },
+      "performance": {
+        "median_output_tokens_per_second": null,
+        "median_time_to_first_token_seconds": null,
+        "median_time_to_first_answer_token_seconds": null,
+        "median_end_to_end_response_time_seconds": null
+      },
+      "performance_v3": {
+        "mean_output_tokens_per_second": 47,
+        "mean_time_to_first_token_seconds": 7.55,
+        "mean_time_to_first_answer_token_seconds": 57.08
+      }
+    }
+  ]
+}
