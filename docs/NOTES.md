@@ -212,3 +212,29 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   rather than deleted, so putting the model back revives it. Choosing the
   config's own default clears the override. Restricted users cannot change it
   (`forbidden`, HTTP 403).
+
+## Model rankings (LMArena)
+
+- A model may carry `arena` (a name or list). `ArenaBoards` reads two LMArena
+  boards through the Hugging Face datasets-server JSON API (`lmarena-ai/
+  leaderboard-dataset`): coding = config `webdev`, category `overall`;
+  reasoning = config `text`, category `hard_prompts`. Daily plus once at
+  startup, only when some model has `arena`. Pages are fetched one at a time
+  with a pause and up to three retries, because bursts are rate limited and an
+  empty body is the usual symptom. A board that still fails keeps its last
+  good copy, which is stored in SQLite (`bench_boards`) so restarts do not
+  blank it.
+- Why LMArena: it is the only current, machine-readable source without a key
+  that covers closed and open models alike. Artificial Analysis now needs an
+  API key; Aider, SWE-bench and LiveBench data are stale or not published as a
+  feed. A speed axis is left out for lack of a keyless source.
+- Matching is exact or `name (`; never fuzzy. A snapshot-pinned model
+  (`DeepSeek-V4-Pro (High, 20260813)`) must not borrow an older sibling's score.
+- Ranks are computed per agent catalog, not globally (`withRanks`), because
+  the question on the dashboard is "which of my options", and they are
+  additive on `ModelInfo` (`bench`, `ranks`, `valueScore`). Value is rating
+  above 1000 per 3:1 blended dollar; free or unpriced models get no value rank.
+- The dashboard models section is a CSS 3D flip card (front list, back chart);
+  it only appears when `benchmarks` is in the snapshot, i.e. some model has
+  `arena`. The flip state lives in the page and is flipped in place, so the
+  periodic re-render does not interrupt the animation.

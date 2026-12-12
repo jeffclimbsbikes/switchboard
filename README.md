@@ -146,6 +146,24 @@ models = [
   fetched at startup and every 12 hours, only for sources a model references;
   a failed fetch keeps the last good values and logs a line. A live price
   beats `input_price`/`output_price`, which stay as the fallback.
+- `arena = "<name>"` (or a list of names) ranks the model with LMArena. A name
+  matches a leaderboard row when the row's model name equals it or starts with
+  it followed by ` (` (so `GLM-5.3` matches `GLM-5.3 (Max)` but not
+  `GLM-5.3-Flash`); with several matches the highest rating counts. Names are
+  never matched loosely, so a dated snapshot needs its own exact name. Two
+  boards are read, with no API key, from LMArena's public dataset: coding is
+  the WebDev board (category `overall`) and reasoning is the Text board,
+  category `hard_prompts`. They are fetched once at startup (in the background)
+  and then daily, politely and with retries, only when some model has an
+  `arena`; the last good board is stored in the database, so a restart or an
+  outage keeps the rankings.
+- Ranks are within one agent's catalog: `coding` and `reasoning` order the
+  models by rating, and `value` orders models that have a rating and both
+  prices by (mean of the available ratings minus 1000, floored at 0) divided
+  by the blended price `(3 x input + output) / 4`. Ties share a rank. The
+  dashboard shows them under each model, and tapping the models section
+  flips it into a bar chart comparing the list; the `agents` tool appends
+  `[#2 coding, #4 reasoning, #1 value in this list]` to a model line.
 - At most one model is `default`. The agent's own top-level `model` wins when
   it is set; the catalog default only applies when `model` is unset.
 - On the dashboard, an unrestricted viewer sees "Make default" on each model

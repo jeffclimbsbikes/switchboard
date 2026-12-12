@@ -148,6 +148,28 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .mdl .mk{flex:0 0 auto;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--copper);background:transparent;color:var(--copper-hi);font:600 12px var(--mono);cursor:pointer;touch-action:manipulation}
 .mdl .mk:disabled{opacity:.5;cursor:default}
 .mdl .mk:focus-visible,.mreset:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.mdl .mr{font:11px var(--mono);color:var(--silk-2);margin-top:3px}
+.mdl .mr.none{color:var(--silk-3)}
+.mdls.flip{display:grid;perspective:1200px;cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:6px}
+.mdls.flip:focus-visible{outline:2px solid var(--ind);outline-offset:4px}
+.flip-in{display:grid;grid-area:1/1;transform-style:preserve-3d;transition:transform .45s ease}
+.mdls.flipped .flip-in{transform:rotateY(180deg)}
+.face{grid-area:1/1;min-width:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:visibility 0s .225s}
+.face.back{transform:rotateY(180deg)}
+.mdls.flipped .face.front,.mdls:not(.flipped) .face.back{visibility:hidden}
+.bc-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font:11px var(--mono);color:var(--silk-2);margin:2px 0 8px}
+.bc-leg i{display:inline-block;width:10px;height:5px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.bc-row{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:0 10px;align-items:center;padding:7px 0;border-top:1px dashed #33403a}
+.bc-name{font-weight:650;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-bars{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bc-line{display:flex;align-items:center;gap:6px;height:9px;font:10px/9px var(--mono);color:var(--silk-2)}
+.bc-track{flex:1;min-width:0;display:flex;align-items:center}
+.bc-bar{height:5px;border-radius:2px}
+.bc-rk{flex:0 0 30px;text-align:right}
+.bc-line.none{color:var(--silk-3)}
+.c-coding{background:#e2b45c}.c-reasoning{background:#56b4e9}.c-value{background:#3ccf9a}
+.bc-note{font-size:11.5px;color:var(--silk-3);margin:8px 0 0}
+.bc-note a{color:var(--copper-hi)}
 .mreset{margin-top:8px;min-height:36px;padding:0;border:0;background:none;color:var(--copper-hi);font:12px var(--mono);text-decoration:underline;cursor:pointer;text-align:left;touch-action:manipulation}
 .mreset:disabled{opacity:.5;cursor:default}
 .merr{font:12px var(--mono);color:#ffc7c1;margin-top:6px}
@@ -796,6 +818,17 @@ __LOGIN_HTML__
   }
 
   var modelUi = {};
+  var flipped = {};
+
+  function rankText(m) {
+    var r = m.ranks || {};
+    var parts = [];
+    if (!r.coding && !r.reasoning) return "";
+    parts.push(r.coding ? "#" + r.coding + " coding" : "coding: no data");
+    parts.push(r.reasoning ? "#" + r.reasoning + " reasoning" : "reasoning: no data");
+    if (r.value) parts.push("#" + r.value + " value");
+    return parts.join(" · ");
+  }
 
   function setDefaultModel(agentId, model) {
     modelUi[agentId] = { busy: model === null ? "reset" : model };
@@ -827,24 +860,102 @@ __LOGIN_HTML__
         canEdit && !m.default ? h("button", {
           class: "mk", type: "button", disabled: !!ui.busy,
           "aria-label": "Make " + m.id + " the default model for " + a.id,
-          onclick: function () { setDefaultModel(a.id, m.id); }
+          onclick: function (e) { e.stopPropagation(); setDefaultModel(a.id, m.id); }
         }, ui.busy === m.id ? "Saving…" : "Make default") : null),
+      state.benchmarks ? h("div", { class: "mr" + (rankText(m) ? "" : " none") }, rankText(m) || "no benchmark data") : null,
       m.description ? h("div", { class: "md" }, m.description) : null,
       m.notes ? h("div", { class: "mn" }, m.notes) : null);
+  }
+
+  var AXES = [
+    { key: "coding", name: "Coding", score: function (m) { return m.bench && m.bench.coding ? m.bench.coding.rating : undefined; } },
+    { key: "reasoning", name: "Reasoning", score: function (m) { return m.bench && m.bench.reasoning ? m.bench.reasoning.rating : undefined; } },
+    { key: "value", name: "Value", score: function (m) { return m.valueScore; } }
+  ];
+  var LEADERBOARD = "https://lmarena.ai/leaderboard";
+
+  function axisPct(models, axis) {
+    var vals = models.map(axis.score).filter(function (v) { return v !== undefined; });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    return function (m) {
+      var v = axis.score(m);
+      if (v === undefined) return null;
+      return hi === lo ? 100 : 12 + 88 * (v - lo) / (hi - lo);
+    };
+  }
+
+  function chartRow(m, pcts) {
+    return h("div", { class: "bc-row" },
+      h("div", { class: "bc-name", title: m.id }, m.label || m.id),
+      h("div", { class: "bc-bars" }, AXES.map(function (axis) {
+        var pct = pcts[axis.key](m);
+        var rank = m.ranks && m.ranks[axis.key];
+        if (pct === null) return h("div", { class: "bc-line none" }, "no data");
+        return h("div", { class: "bc-line", title: axis.name + (rank ? " #" + rank : "") },
+          h("div", { class: "bc-track" }, h("div", { class: "bc-bar c-" + axis.key, style: "width:" + pct.toFixed(1) + "%" })),
+          h("span", { class: "bc-rk" }, rank ? "#" + rank : ""));
+      })));
+  }
+
+  function benchChart(models) {
+    var boards = state.benchmarks.boards;
+    if (!boards.length) return h("p", { class: "note", style: "margin:4px 0 0" }, "Benchmark data not loaded yet.");
+    var pcts = {};
+    AXES.forEach(function (axis) { pcts[axis.key] = axisPct(models, axis); });
+    var asOf = function (axis) {
+      var b = boards.filter(function (x) { return x.axis === axis; })[0];
+      return b && b.published ? " (" + b.published + ")" : "";
+    };
+    var fetched = boards.map(function (b) { return b.fetchedAt; }).sort().pop();
+    var link = function () {
+      return h("a", { href: LEADERBOARD, target: "_blank", rel: "noopener", onclick: function (e) { e.stopPropagation(); } }, "LMArena");
+    };
+    return [
+      h("div", { class: "bc-leg" }, AXES.map(function (axis) { return h("span", null, h("i", { class: "c-" + axis.key }), axis.name); })),
+      models.map(function (m) { return chartRow(m, pcts); }),
+      h("p", { class: "bc-note" },
+        "Coding: ", link(), " WebDev" + asOf("coding") + " · Reasoning: ", link(), " Text, Hard Prompts" + asOf("reasoning") +
+        ". Value: rating above 1000 per blended $ (3:1 in:out). Ranks are within this list. Fetched " + fullTime(fetched) + ".")
+    ];
+  }
+
+  function toggleFlip(a, el) {
+    flipped[a.id] = !flipped[a.id];
+    el.classList.toggle("flipped", flipped[a.id]);
+    el.setAttribute("aria-pressed", flipped[a.id] ? "true" : "false");
+    lastKey = renderKey();
   }
 
   function modelList(a, models) {
     var ui = modelUi[a.id] || {};
     var configModel = a.configDefault ? models.filter(function (m) { return m.id === a.configDefault; })[0] : null;
     var canEdit = state.viewer && !state.viewer.restricted;
-    return h("div", { class: "mdls" },
-      h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length),
+    var front = [
+      h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length + (state.benchmarks ? " · tap to compare" : "")),
       models.map(function (m) { return modelRow(m, a); }),
       canEdit && a.defaultOverridden ? h("button", {
         class: "mreset", type: "button", disabled: !!ui.busy,
-        onclick: function () { setDefaultModel(a.id, null); }
+        onclick: function (e) { e.stopPropagation(); setDefaultModel(a.id, null); }
       }, ui.busy === "reset" ? "Resetting…" : "Reset to config default (" + ((configModel && configModel.label) || a.configDefault || "none") + ")") : null,
-      ui.err ? h("div", { class: "merr", role: "alert" }, "Not changed: " + ui.err) : null);
+      ui.err ? h("div", { class: "merr", role: "alert" }, "Not changed: " + ui.err) : null
+    ];
+    if (!state.benchmarks) return h("div", { class: "mdls" }, front);
+    var on = !!flipped[a.id];
+    var el = h("div", {
+      class: "mdls flip" + (on ? " flipped" : ""), role: "button", tabindex: "0", "aria-pressed": on ? "true" : "false",
+      onclick: function () { toggleFlip(a, el); },
+      onkeydown: function (e) {
+        if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        toggleFlip(a, el);
+      }
+    },
+      h("div", { class: "flip-in" },
+        h("div", { class: "face front" }, front),
+        h("div", { class: "face back" },
+          h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length + " · tap to flip back"),
+          benchChart(models))));
+    return el;
   }
 
   function agentChip(a, i) {
@@ -1264,9 +1375,13 @@ __LOGIN_HTML__
     });
   }
 
+  function renderKey() {
+    return JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, state.benchmarks, modelUi, flipped, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
+  }
+
   function render() {
     if (!state) return;
-    var key = JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, modelUi, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
+    var key = renderKey();
     renderHeader();
     if (key === lastKey) return;
     var typing = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ans-text");

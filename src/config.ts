@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { PRICE_REF, type PriceLookup } from "./core/pricing.js";
+import { type BenchLookup, benchFor, withRanks } from "./core/rankings.js";
 import type { ModelInfo } from "./types.js";
 
 const duration = z
@@ -26,6 +27,10 @@ const unixUser = z.string().regex(/^[a-z_][a-z0-9_-]*\$?$/i, "not a valid Unix u
 
 const price = z.number().nonnegative();
 
+const arenaField = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+  .transform((v) => (typeof v === "string" ? [v] : v));
+
 const modelEntry = z.object({
   id: z.string().min(1),
   label: z.string().max(100).optional(),
@@ -33,6 +38,7 @@ const modelEntry = z.object({
   input_price: price.optional(),
   output_price: price.optional(),
   price_ref: z.string().regex(PRICE_REF, 'must look like "ollama:<model>" or "anthropic:<model>"').optional(),
+  arena: arenaField.optional(),
   notes: z.string().max(500).optional(),
   default: z.boolean().default(false),
 });
@@ -271,6 +277,7 @@ export interface ModelOptions {
   /** A stored default-model override; ignored unless it is in the agent's catalog. */
   override?: string;
   prices?: PriceLookup;
+  bench?: BenchLookup;
 }
 
 /** Every `price_ref` in the config, for the price book. */
@@ -280,17 +287,23 @@ export function priceRefs(config: Config): string[] {
   );
 }
 
+/** Every `arena` reference in the config, for the benchmark boards. */
+export function arenaRefs(config: Config): string[] {
+  return Object.values(config.agents).flatMap((a) => (a.models ?? []).flatMap((m) => m.arena ?? []));
+}
+
 /** Live list price when found, else the configured one. */
 export function agentModels(agent: AgentConfig, options: ModelOptions = {}): ModelInfo[] {
   const catalog = agent.models ?? [];
   const effective = agentDefaultModel(agent, options.override);
   const flagged = catalog.some((m) => m.id === effective);
-  return catalog.map((m) => {
+  const infos = catalog.map((m) => {
     const live = m.price_ref ? options.prices?.lookup(m.price_ref) : undefined;
     const useLive = live !== undefined && (live.input !== undefined || live.output !== undefined);
     const input = useLive ? live.input : m.input_price;
     const output = useLive ? live.output : m.output_price;
     const priced = input !== undefined || output !== undefined;
+    const bench = m.arena && options.bench ? benchFor(options.bench, m.arena) : undefined;
     return {
       id: m.id,
       ...(m.label && { label: m.label }),
@@ -300,9 +313,11 @@ export function agentModels(agent: AgentConfig, options: ModelOptions = {}): Mod
       ...(priced && { priceSource: useLive ? live.source : "config" }),
       ...(useLive && { pricedAt: live.fetchedAt }),
       ...(m.notes && { notes: m.notes }),
+      ...(bench && { bench }),
       default: flagged ? m.id === effective : m.default,
     };
   });
+  return options.bench ? withRanks(infos) : infos;
 }
 
 /**

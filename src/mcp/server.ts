@@ -84,7 +84,17 @@ function describeModel(m: ModelInfo): string {
         : m.outputPrice !== undefined
           ? ` (out ${money(m.outputPrice)} per M)`
           : " (no published price)";
-  return `  · ${m.id}${text ? ` — ${text}` : ""}${price}${m.default ? " (default)" : ""}`;
+  const r = m.ranks;
+  const ranks = r
+    ? [
+        r.coding && `#${r.coding} coding`,
+        r.reasoning && `#${r.reasoning} reasoning`,
+        r.value && `#${r.value} value`,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+  return `  · ${m.id}${text ? ` — ${text}` : ""}${price}${m.default ? " (default)" : ""}${ranks ? ` [${ranks} in this list]` : ""}`;
 }
 
 function describeHistory(e: HistoryEntry): string {

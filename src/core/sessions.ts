@@ -41,6 +41,7 @@ import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
 import type { PriceBook } from "./pricing.js";
+import type { ArenaBoards } from "./rankings.js";
 import { type QueuedRow, type SessionRow, SessionStore, type StoredEvent } from "./store.js";
 import { UsageService } from "./usage.js";
 
@@ -53,6 +54,8 @@ export interface SessionManagerOptions {
   usage?: UsageService;
   /** Live list prices for models with a `price_ref`; the caller starts it. Stopped on shutdown. */
   prices?: PriceBook;
+  /** LMArena rankings for models with an `arena` reference; the caller starts it. Stopped on shutdown. */
+  bench?: ArenaBoards;
 }
 
 interface Proc {
@@ -134,6 +137,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private readonly store: SessionStore;
   readonly usage: UsageService;
   readonly prices?: PriceBook;
+  readonly bench?: ArenaBoards;
   readonly archive?: ArchiveService;
   /** Present only when `[archive]` is configured, so the `history` tool stays opt-in. */
   readonly history?: (input: HistoryQuery, caller?: Caller) => Promise<HistoryResult>;
@@ -150,6 +154,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.now = options.now ?? (() => new Date());
     this.store = new SessionStore(options.db);
     this.prices = options.prices;
+    this.bench = options.bench;
     this.usage = options.usage ?? new UsageService({ config: options.config, db: options.db, now: this.now });
     this.historyService = new HistoryService(options.config, options.db);
     if (options.config.archive) {
@@ -186,6 +191,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         const models = agentModels(a, {
           ...(override && { override }),
           ...(this.prices && { prices: this.prices }),
+          ...(this.bench && { bench: this.bench }),
         });
         return {
           id,
@@ -287,6 +293,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       viewer: { ...(access.email && { email: access.email }), restricted: access.restricted },
       agents,
       catalog,
+      ...(this.bench && !this.bench.isEmpty && { benchmarks: { boards: this.bench.boards() } }),
       usage: this.usage.snapshot({
         agents: visibleAgents,
         rows,
@@ -683,6 +690,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.usage.stop();
     this.archive?.stop();
     this.prices?.stop();
+    this.bench?.stop();
     const procs = [...this.live.values()];
     this.live.clear();
     await Promise.all(procs.map((p) => this.retire(p)));
