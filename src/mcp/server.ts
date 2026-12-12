@@ -87,7 +87,8 @@ function describeModel(m: ModelInfo): string {
   const r = m.ranks;
   const ranks = r
     ? [
-        r.coding && `#${r.coding} coding`,
+        r.coding && `#${r.coding} coding (WebDev)`,
+        r.terminal && `#${r.terminal} coding (Terminal-Bench)`,
         r.reasoning && `#${r.reasoning} reasoning`,
         r.intelligence && `#${r.intelligence} intelligence`,
         r.speed && `#${r.speed} speed`,

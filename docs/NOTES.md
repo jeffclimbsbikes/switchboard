@@ -266,3 +266,27 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   manager already used; snapshot boards gained `axes` (LMArena boards keep
   `axis`). The two new bar colours are Okabe-Ito reddish purple `#cc79a7`
   (intelligence) and vermillion `#d55e00` (speed).
+
+## Model rankings (Terminal-Bench)
+
+- A model may carry `tbench`, its exact name in the Model column of the public
+  leaderboard at tbench.ai. There is no API (robots.txt disallows `/api/`), so
+  `TerminalBenchBoard` reads the leaderboard page itself: the Next.js flight
+  data holds one `{"leaderboard":…,"rows":[…]}` record, the same data the table
+  renders. The leaderboard's title ("Terminal-Bench 4.1") is the label and its
+  `updated_at` date the as-of date, so a new benchmark version shows up as
+  such. One request a day; a failed, unparseable or empty page keeps the
+  stored board (`bench_boards`, id `tbench`).
+- Separate axis, not blended into coding (decided 2026-12-12). WebDev is an Elo
+  from human votes on generated web apps; Terminal-Bench is the share of
+  terminal tasks an agent harness plus model solves. Combining them needs an
+  arbitrary normalisation, and on our catalogs they disagree a lot (Kimi K3 is
+  #2 on WebDev and #5 on Terminal-Bench among the OpenCode models), which a
+  blend would hide. The tag reads `webdev` and `terminal`; value stays
+  LMArena-based.
+- A model run several times (agents, efforts) uses its best run; agent and
+  effort travel with it (`bench.terminal`) and appear in tooltips, because a
+  score from a weaker harness (mini-swe-agent) is not comparable to one from
+  Claude Code. Nothing is taken from another version of the model.
+- The chart shows only axes that have a board, so a deployment without
+  `tbench` keeps its old layout. Bar colour lavender `#a594f9`.

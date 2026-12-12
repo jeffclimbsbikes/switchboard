@@ -4,6 +4,7 @@ import { type HTMLElement, Window } from "happy-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { ArenaBoards, ArtificialAnalysisBoard, BenchBoards } from "../../src/core/rankings.js";
 import { SessionManager } from "../../src/core/sessions.js";
+import { TerminalBenchBoard } from "../../src/core/terminal-bench.js";
 import { openDb } from "../../src/db.js";
 import { FakeDriver } from "../../src/drivers/fake.js";
 import { createHttpApp } from "../../src/http/server.js";
@@ -38,7 +39,10 @@ const aaPages = ["page1", "page2"].map((n) =>
 const aaFetch = (async (url: string | URL) =>
   new Response(aaPages[Number(new URL(String(url)).searchParams.get("page")) - 1])) as typeof fetch;
 
-async function boot(withArena = false, withAa = false) {
+const tbenchPage = readFileSync(new URL("../fixtures/tbench/leaderboard.html", import.meta.url), "utf8");
+const tbenchFetch = (async () => new Response(tbenchPage)) as typeof fetch;
+
+async function boot(withArena = false, withAa = false, withTbench = false) {
   const config = baseConfig({
     agents: {
       fake: {
@@ -53,12 +57,14 @@ async function boot(withArena = false, withAa = false) {
             output_price: 2,
             ...(withArena && { arena: "Claude Opus 5.5" }),
             ...(withAa && { aa: "claude-opus-5-5" }),
+            ...(withTbench && { tbench: "Opus 5.5" }),
           },
           {
             id: "m2",
             label: "Second",
             ...(withArena && { arena: "GLM-5.3" }),
             ...(withAa && { aa: "kimi-k3" }),
+            ...(withTbench && { tbench: "Sonnet 5.5" }),
           },
         ],
       },
@@ -74,7 +80,15 @@ async function boot(withArena = false, withAa = false) {
   const aa = withAa
     ? new ArtificialAnalysisBoard("k", db, { fetch: aaFetch, sleep: async () => {}, log: () => {} })
     : undefined;
-  const bench = withArena || withAa ? new BenchBoards(arena, aa) : undefined;
+  const tbench = withTbench
+    ? new TerminalBenchBoard(["Opus 5.5", "Sonnet 5.5"], db, {
+        fetch: tbenchFetch,
+        sleep: async () => {},
+        log: () => {},
+      })
+    : undefined;
+  const bench = withArena || withAa || withTbench ? new BenchBoards(arena, aa, tbench) : undefined;
+  await tbench?.refresh();
   await aa?.refresh();
   await arena.refresh();
   const manager = new SessionManager({
@@ -140,8 +154,8 @@ describe("dashboard model comparison card", () => {
   it("shows ranks on rows and flips to the chart on tap and back", async () => {
     const { base } = await boot(true);
     const w = await open(base);
-    expect(rows(w)[0]?.querySelector(".mr")?.textContent).toBe("#1 coding · #1 reasoning · #1 value");
-    expect(rows(w)[1]?.querySelector(".mr")?.textContent).toBe("#2 coding · #2 reasoning");
+    expect(rows(w)[0]?.querySelector(".mr")?.textContent).toBe("#1 webdev · #1 reasoning · #1 value");
+    expect(rows(w)[1]?.querySelector(".mr")?.textContent).toBe("#2 webdev · #2 reasoning");
     expect(section(w).getAttribute("aria-pressed")).toBe("false");
     expect(section(w).textContent).toContain("tap to compare");
 
@@ -167,10 +181,10 @@ describe("dashboard model comparison card", () => {
     const { base } = await boot(true, true);
     const w = await open(base);
     expect(rows(w)[0]?.querySelector(".mr")?.textContent).toBe(
-      "#1 coding · #1 reasoning · #1 intel · #1 speed · #1 value",
+      "#1 webdev · #1 reasoning · #1 intel · #1 speed · #1 value",
     );
     expect(rows(w)[1]?.querySelector(".mr")?.textContent).toBe(
-      "#2 coding · #2 reasoning · intel: no data · #2 speed",
+      "#2 webdev · #2 reasoning · intel: no data · #2 speed",
     );
     section(w).click();
     const back = section(w).querySelector(".face.back") as HTMLElement;
@@ -190,6 +204,34 @@ describe("dashboard model comparison card", () => {
     expect(link?.getAttribute("href")).toBe("https://artificialanalysis.ai");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener");
+  });
+
+  it("shows Terminal-Bench as its own coding rank and bar, no data where the model has no entry", async () => {
+    const { base } = await boot(true, false, true);
+    const w = await open(base);
+    expect(rows(w)[0]?.querySelector(".mr")?.textContent).toBe(
+      "#1 webdev · #1 terminal · #1 reasoning · #1 value",
+    );
+    expect(rows(w)[1]?.querySelector(".mr")?.textContent).toBe(
+      "#2 webdev · terminal: no data · #2 reasoning",
+    );
+    expect(rows(w)[0]?.querySelector(".mr")?.getAttribute("title")).toContain(
+      "Coding, Terminal-Bench 65.8% (Claude Code, max)",
+    );
+    section(w).click();
+    const back = section(w).querySelector(".face.back") as HTMLElement;
+    const chartRows = [...back.querySelectorAll(".bc-row")] as HTMLElement[];
+    expect(chartRows.map((r) => r.querySelectorAll(".bc-line").length)).toEqual([4, 4]);
+    expect(chartRows[0]?.querySelector(".bc-bar.c-terminal")).not.toBeNull();
+    expect(chartRows[0]?.querySelector(".bc-tps")?.textContent).toBe("66%");
+    expect(chartRows[1]?.querySelector(".bc-bar.c-terminal")).toBeNull();
+    expect(chartRows[1]?.querySelectorAll(".bc-line.none").length).toBe(2);
+    const note = back.querySelector(".bc-note") as HTMLElement;
+    expect(note.textContent).toContain(
+      "Terminal coding: Terminal-Bench 4.1 (2026-12-12), best agent run of the exact model",
+    );
+    const link = [...note.querySelectorAll("a")].find((a) => a.textContent === "Terminal-Bench 4.1");
+    expect(link?.getAttribute("href")).toBe("https://www.tbench.ai/leaderboard");
   });
 
   it("works with Artificial Analysis alone and omits LMArena from the footnote", async () => {

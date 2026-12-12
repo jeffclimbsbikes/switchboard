@@ -136,6 +136,8 @@ export interface ModelBenchEntry {
 export interface ModelBench {
   coding?: ModelBenchEntry;
   reasoning?: ModelBenchEntry;
+  /** Best Terminal-Bench run of the model's exact `tbench` name: percent of tasks solved, with the agent that ran it. */
+  terminal?: { accuracy: number; boardRank: number; name: string; agent: string; effort?: string };
   /** Artificial Analysis Intelligence Index of the model's `aa` slug. */
   intelligence?: { score: number; name: string };
   /** Artificial Analysis mean output speed of the model's `aa` slug. */
@@ -144,6 +146,7 @@ export interface ModelBench {
 
 export interface ModelRanks {
   coding?: number;
+  terminal?: number;
   reasoning?: number;
   intelligence?: number;
   speed?: number;
@@ -155,7 +158,7 @@ export interface DashboardBenchmarks {
   boards: {
     /** Set on LMArena boards, which each hold one axis; Artificial Analysis lists `axes` only. */
     axis?: "coding" | "reasoning";
-    axes: ("coding" | "reasoning" | "intelligence" | "speed")[];
+    axes: ("coding" | "reasoning" | "terminal" | "intelligence" | "speed")[];
     label: string;
     url: string;
     published?: string;

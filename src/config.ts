@@ -40,6 +40,7 @@ const modelEntry = z.object({
   price_ref: z.string().regex(PRICE_REF, 'must look like "ollama:<model>" or "anthropic:<model>"').optional(),
   arena: arenaField.optional(),
   aa: z.string().min(1).optional(),
+  tbench: z.string().min(1).optional(),
   notes: z.string().max(500).optional(),
   default: z.boolean().default(false),
 });
@@ -308,6 +309,13 @@ export function aaRefs(config: Config): string[] {
   return Object.values(config.agents).flatMap((a) => (a.models ?? []).flatMap((m) => (m.aa ? [m.aa] : [])));
 }
 
+/** Every `tbench` name in the config, for the Terminal-Bench board. */
+export function tbenchRefs(config: Config): string[] {
+  return Object.values(config.agents).flatMap((a) =>
+    (a.models ?? []).flatMap((m) => (m.tbench ? [m.tbench] : [])),
+  );
+}
+
 /** Live list price when found, else the configured one. */
 export function agentModels(agent: AgentConfig, options: ModelOptions = {}): ModelInfo[] {
   const catalog = agent.models ?? [];
@@ -319,7 +327,7 @@ export function agentModels(agent: AgentConfig, options: ModelOptions = {}): Mod
     const input = useLive ? live.input : m.input_price;
     const output = useLive ? live.output : m.output_price;
     const priced = input !== undefined || output !== undefined;
-    const bench = options.bench ? benchFor(options.bench, m.arena ?? [], m.aa) : undefined;
+    const bench = options.bench ? benchFor(options.bench, m.arena ?? [], m.aa, m.tbench) : undefined;
     return {
       id: m.id,
       ...(m.label && { label: m.label }),
