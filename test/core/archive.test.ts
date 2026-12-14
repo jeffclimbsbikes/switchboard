@@ -63,6 +63,7 @@ function setup(
     archive?: Record<string, unknown>;
     users?: Record<string, unknown>;
     agents?: Record<string, unknown>;
+    workspaces?: Record<string, unknown>;
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "sb-archive-test-"));
@@ -72,7 +73,7 @@ function setup(
   const config = parseConfig({
     state_dir: root,
     agents: { fake: { driver: "fake" }, sum: { driver: "fake" }, ...over.agents },
-    workspaces: { main: "/tmp/work.space_1" },
+    workspaces: over.workspaces ?? { main: "/tmp/work.space_1" },
     max_wait: 200,
     users: over.users ?? {},
     archive: { dir, summarizer: { agent: "sum" }, ...over.archive },
@@ -326,6 +327,43 @@ describe("session archive", () => {
       expect(asked[0]).toBe("bob");
       expect(existsSync(transcript)).toBe(!del);
     }
+  });
+
+  it("neither reads nor deletes the transcript of a session that ran on an SSH host", async () => {
+    const s = setup({
+      agents: { claude: { driver: "claude", host: "build-box" } },
+      workspaces: { far: { path: "/srv/app", host: "build-box" } },
+      archive: { delete_agent_transcripts: true },
+    });
+    const view = await s.manager.start({ prompt: "reply remote", agent: "claude" });
+    await s.manager.wait(view.session, { maxWaitMs: 1000 });
+    await s.manager.stop(view.session, "close");
+    const id = s.db.prepare("SELECT agent_session_id AS id FROM sessions").get()?.id as string;
+    const home = join(s.root, "home");
+    const projectDir = join(home, ".claude", "projects", "-srv-app");
+    mkdirSync(projectDir, { recursive: true });
+    const transcript = join(projectDir, `${id}.jsonl`);
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: "user", message: { role: "user", content: "LOCAL-LOOKALIKE" } })}\n`,
+    );
+    s.advance(40 * DAY);
+    const asked: (string | undefined)[] = [];
+    const run = await new ArchiveService({
+      config: s.config,
+      db: s.db,
+      drivers: s.drivers,
+      now: () => s.clock.now,
+      home: (user) => {
+        asked.push(user);
+        return home;
+      },
+    }).run();
+    expect(run.failed).toEqual([]);
+    expect(run.sessions).toHaveLength(1);
+    expect(s.summarizer.prompts[0]).not.toContain("LOCAL-LOOKALIKE");
+    expect(asked).toEqual([]);
+    expect(existsSync(transcript)).toBe(true);
   });
 
   it("archives fine when the Claude transcript is unreadable", async () => {

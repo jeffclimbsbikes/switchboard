@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type AgentConfig,
@@ -128,5 +130,82 @@ describe("model catalog and usage config", () => {
     expect(parseConfig(minimal).usage).toEqual({});
     const c = parseConfig({ ...minimal, usage: { ollama: {}, claude: { probe: true } } });
     expect(c.usage).toEqual({ ollama: { api_key_env: "OLLAMA_API_KEY" }, claude: { probe: true } });
+  });
+});
+
+describe("host", () => {
+  const withHost = (over: Record<string, unknown> = {}) => ({
+    agents: {
+      local: { driver: "claude", executable: "~/bin/claude" },
+      remote: { driver: "claude", host: "build-box", executable: "~/bin/claude" },
+      acp: { driver: "acp", command: ["oc", "acp"], host: "me@build-box.lan" },
+    },
+    workspaces: {
+      here: "~/src",
+      there: { path: "~/src/app", host: "build-box" },
+      other: { path: "/srv/x", host: "me@build-box.lan", default: true },
+    },
+    ...over,
+  });
+
+  it("keeps host paths as written and still expands local ones", () => {
+    const c = parseConfig(withHost());
+    const home = homedir();
+    expect(workspaces(c)).toEqual([
+      { id: "here", path: join(home, "src"), default: true },
+      { id: "there", path: "~/src/app", host: "build-box", default: true },
+      { id: "other", path: "/srv/x", host: "me@build-box.lan", default: true },
+    ]);
+    expect((c.agents.local as { executable: string }).executable).toBe(join(home, "bin/claude"));
+    expect((c.agents.remote as { executable: string }).executable).toBe("~/bin/claude");
+    expect((c.agents.remote as { host: string }).host).toBe("build-box");
+  });
+
+  it("makes the first workspace of each host its default unless one is flagged", () => {
+    const c = parseConfig(
+      withHost({
+        workspaces: {
+          a: "/a",
+          b: { path: "/b", default: true },
+          c: { path: "/c", host: "h1" },
+          d: { path: "/d", host: "h1" },
+          e: { path: "/e", host: "h2" },
+        },
+      }),
+    );
+    expect(
+      workspaces(c)
+        .filter((w) => w.default)
+        .map((w) => w.id),
+    ).toEqual(["b", "c", "e"]);
+  });
+
+  it("rejects host together with run_as", () => {
+    expect(() =>
+      parseConfig(withHost({ agents: { x: { driver: "claude", host: "h", run_as: "alice" } } })),
+    ).toThrow(/agents\.x\.host: agent "x" sets both host and run_as/);
+    expect(() =>
+      parseConfig(withHost({ agents: { x: { driver: "acp", command: ["a"], host: "h", run_as: "alice" } } })),
+    ).toThrow(/both host and run_as/);
+  });
+
+  it.each(["-oProxyCommand=x", "a b", "a;b", "h$(id)", "", "h/x", "h:22"])("rejects the host %j", (host) => {
+    expect(() => parseConfig(withHost({ agents: { x: { driver: "claude", host } } }))).toThrow(
+      /not a valid SSH destination|String must|too_small/,
+    );
+    expect(() => parseConfig(withHost({ workspaces: { w: { path: "/p", host } } }))).toThrow(/host/);
+  });
+
+  it("allows at most one default workspace per host", () => {
+    expect(() =>
+      parseConfig(
+        withHost({
+          workspaces: {
+            a: { path: "/a", host: "h", default: true },
+            b: { path: "/b", host: "h", default: true },
+          },
+        }),
+      ),
+    ).toThrow(/at most one default workspace per host; host "h" has a, b/);
   });
 });

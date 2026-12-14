@@ -4,6 +4,7 @@ import {
   archiveDir,
   type Config,
   workspaces as configWorkspaces,
+  withHostDefaults,
 } from "../config.js";
 import type { Db } from "../db.js";
 import type { AgentSession, Driver, DriverEvent } from "../drivers/driver.js";
@@ -198,6 +199,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
           driver: a.driver,
           ...(model ? { model } : {}),
           ...(a.description ? { description: a.description } : {}),
+          ...("host" in a && a.host ? { host: a.host } : {}),
           ...(models.length ? { models } : {}),
           default: id === access.defaultAgent,
         };
@@ -251,9 +253,10 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   workspaces(caller?: Caller): WorkspaceInfo[] {
     const access = resolveAccess(this.config, caller);
     if (!access.restricted) return configWorkspaces(this.config);
-    return configWorkspaces(this.config)
-      .filter((w) => access.workspaces.includes(w.id))
-      .map((w) => ({ ...w, default: w.id === access.defaultWorkspace }));
+    const allowed = configWorkspaces(this.config).filter((w) => access.workspaces.includes(w.id));
+    return withHostDefaults(
+      allowed.map((w) => ({ ...w, default: w.host ? w.default : w.id === access.defaultWorkspace })),
+    );
   }
 
   snapshot(caller?: Caller): DashboardSnapshot {
@@ -391,12 +394,26 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       );
     }
     const workspaces = this.workspaces(caller);
-    const workspace = input.workspace
-      ? workspaces.find((w) => w.id === input.workspace)
-      : (workspaces.find((w) => w.default) ?? workspaces[0]);
-    if (!workspace) {
+    const host = "host" in agent ? agent.host : undefined;
+    const where = host ? `on ${host}` : "on this machine";
+    const usable = workspaces.filter((w) => w.host === host);
+    const named = input.workspace ? workspaces.find((w) => w.id === input.workspace) : undefined;
+    if (input.workspace && !named) {
       throw new SwitchboardError(
         `There is no workspace called ${input.workspace}. Available: ${workspaces.map((w) => w.id).join(", ")}.`,
+        "not_found",
+      );
+    }
+    if (named && named.host !== host) {
+      throw new SwitchboardError(
+        `The ${agentId} agent runs ${where}, but workspace ${named.id} is ${named.host ? `on ${named.host}` : "on this machine"}. Workspaces for ${agentId}: ${usable.map((w) => w.id).join(", ") || "none"}.`,
+        "bad_input",
+      );
+    }
+    const workspace = named ?? usable.find((w) => w.default) ?? usable[0];
+    if (!workspace) {
+      throw new SwitchboardError(
+        `The ${agentId} agent runs ${where}, and there is no workspace ${where}. Available: ${workspaces.map((w) => w.id).join(", ")}.`,
         "not_found",
       );
     }

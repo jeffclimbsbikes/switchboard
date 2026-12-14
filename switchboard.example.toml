@@ -15,6 +15,8 @@ model = "opus"
 permission_mode = "default"            # or acceptEdits, plan, bypassPermissions, …
 # append_system_prompt = "You are working on my server."
 # run_as = "alice"                     # run this agent as another Unix user via sudo -n -u (claude and acp)
+# host = "build-box"                   # run this agent on another machine over ssh (claude and acp; not with run_as);
+#                                      # it then needs a workspace with the same host
 
 # Any Agent Client Protocol agent:
 # [agents.opencode]
@@ -34,6 +36,8 @@ permission_mode = "default"            # or acceptEdits, plan, bypassPermissions
 home = "~/src/my-project"
 # or, with a description the client can choose by:
 # home = { path = "~/src/my-project", description = "My main project", default = true }
+# A workspace on another machine: the path is on that host (no ~ expansion here); one default per host.
+# box = { path = "~/src/my-project", host = "build-box", description = "Project on the build box" }
 
 # Restrict specific people (by sign-in email). Everyone not listed stays unrestricted.
 # [users."alice@example.com"]

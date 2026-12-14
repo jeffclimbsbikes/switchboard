@@ -15,6 +15,7 @@ export function createDrivers(config: Config): Record<string, Driver> {
           permissionMode: agent.permission_mode,
           ...(agent.append_system_prompt ? { appendSystemPrompt: agent.append_system_prompt } : {}),
           ...(agent.run_as ? { runAs: agent.run_as } : {}),
+          ...(agent.host ? { host: agent.host } : {}),
         });
         break;
       case "acp":
@@ -23,6 +24,7 @@ export function createDrivers(config: Config): Record<string, Driver> {
           env: agent.env,
           ...(agent.model ? { model: agent.model } : {}),
           ...(agent.run_as ? { runAs: agent.run_as } : {}),
+          ...(agent.host ? { host: agent.host } : {}),
         });
         break;
       case "fake":

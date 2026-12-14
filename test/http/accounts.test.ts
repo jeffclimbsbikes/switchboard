@@ -3,13 +3,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AccountsService, deriveAccounts, parseAuthorizeUrl } from "../../src/core/accounts.js";
 import { SessionManager } from "../../src/core/sessions.js";
 import { openDb } from "../../src/db.js";
 import { FakeDriver } from "../../src/drivers/fake.js";
 import { createHttpApp } from "../../src/http/server.js";
 import { createMcpServer } from "../../src/mcp/server.js";
+import { FAKE_SSH, fakeRemote } from "../fixtures/fake-remote.js";
 import { AUD, baseConfig, OWNER, PUBLIC_URL, TEAM } from "./harness.js";
 
 const GUEST = "guest@example.com";
@@ -51,6 +52,7 @@ async function boot(timing: Record<string, number> = {}, over: Record<string, un
   const accounts = new AccountsService({
     config,
     sudoPath: FAKE_SUDO,
+    sshPath: FAKE_SSH,
     env: { ...process.env, CLAUDE_CONFIG_DIR: join(homes, "self") },
     ...timing,
   });
@@ -309,3 +311,65 @@ async function waitDead(pid: number) {
   }
   throw new Error(`process ${pid} still alive`);
 }
+
+describe("accounts for agents on an SSH host", () => {
+  const hostAgents = () => ({
+    ...agents(),
+    boxed: { driver: "claude", executable: FAKE_LOGIN, host: "build-box" },
+    boxed2: { driver: "claude", host: "build-box" },
+    other: { driver: "claude", executable: "~/bin/claude", host: "me@lab.example" },
+    oc: { driver: "acp", command: ["oc"], host: "build-box" },
+  });
+  let remote: ReturnType<typeof fakeRemote>;
+  beforeEach(() => {
+    remote = fakeRemote();
+  });
+  afterEach(() => remote.cleanup());
+  const id = encodeURIComponent("ssh:build-box");
+
+  it("derives one account per host, running the first claude agent's executable there", () => {
+    expect(deriveAccounts(baseConfig({ agents: hostAgents() })).slice(2)).toEqual([
+      { id: "ssh:build-box", executable: FAKE_LOGIN, agents: ["boxed", "boxed2"], host: "build-box" },
+      { id: "ssh:me@lab.example", executable: "~/bin/claude", agents: ["other"], host: "me@lab.example" },
+    ]);
+  });
+
+  it("reads status and signs in over ssh, using the host's own credentials", async () => {
+    const { get, post } = await boot({}, { agents: hostAgents() });
+    const list = (await (await get(A)).json()) as Info[];
+    expect(list.map((a) => [a.account, a.status])).toContainEqual(["ssh:build-box", "logged_out"]);
+    expect(list.find((a) => a.account === "ssh:build-box")?.agents).toEqual(["boxed", "boxed2"]);
+    const statusCall = remote.calls().find((c) => c.host === "build-box");
+    expect(statusCall?.host).toBe("build-box");
+    expect(statusCall?.opts).toEqual(["BatchMode=yes", "ServerAliveInterval=30", "ServerAliveCountMax=3"]);
+    expect(statusCall?.cmd).toMatch(/'~' '[^']*fake-claude-login\.mjs' 'auth' 'status' '--json'$/);
+
+    const start = await post(`${A}/${id}/login`, {});
+    expect(start.status).toBe(200);
+    const { loginId, url } = (await start.json()) as { loginId: string; url: string };
+    expect(url).toMatch(/^https:\/\/claude\.com\/cai\/oauth\/authorize\?/);
+    const done = await post(`${A}/${id}/login/${loginId}`, { code: "good-code#abc" });
+    expect(done.status).toBe(200);
+    const body = (await done.json()) as { ok: boolean; account: Info };
+    expect(body.account).toMatchObject({ account: "ssh:build-box", status: "logged_in" });
+    expect(readFileSync(join(remote.home, ".claude", "login.json"), "utf8")).toContain("accessToken");
+    const calls = remote.calls().map((c) => c.cmd);
+    expect(calls.some((c) => c.endsWith("'auth' 'login' '--claudeai'"))).toBe(true);
+    expect(calls.join("\n")).not.toContain("good-code");
+  });
+
+  it("only offers a host account to users whose agents run there", async () => {
+    const { get } = await boot({}, { agents: hostAgents(), users: { [GUEST]: { agents: ["boxed"] } } });
+    const body = (await (await get(A, GUEST)).json()) as Info[];
+    expect(body.map((a) => a.account)).toEqual(["ssh:build-box"]);
+  });
+
+  it("reports an unreachable host as unknown", async () => {
+    const { get } = await boot(
+      {},
+      { agents: { d: { driver: "claude", executable: FAKE_LOGIN, host: "down-host" } }, users: {} },
+    );
+    const body = (await (await get(A)).json()) as Info[];
+    expect(body).toEqual([{ account: "ssh:down-host", agents: ["d"], status: "unknown" }]);
+  });
+});

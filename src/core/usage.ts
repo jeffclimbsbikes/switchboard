@@ -189,7 +189,9 @@ export class UsageService {
 
   private defaultProbe(): (() => Promise<ClaudeProbeResult>) | undefined {
     if (!this.config.usage.claude?.probe) return undefined;
-    const agent = Object.values(this.config.agents).find((a) => a.driver === "claude" && !a.run_as);
+    const agent = Object.values(this.config.agents).find(
+      (a) => a.driver === "claude" && !a.run_as && !a.host,
+    );
     if (agent?.driver !== "claude") return undefined;
     return () => probeClaudeUsage({ ...(agent.executable ? { executable: agent.executable } : {}) });
   }

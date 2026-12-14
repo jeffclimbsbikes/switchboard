@@ -310,7 +310,12 @@ export class ArchiveService {
 
   private nativeTranscriptPath(row: SessionRow): string | undefined {
     const agent = this.deps.config.agents[row.agent];
-    if (agent?.driver !== "claude" || !row.agentSessionId || !/^[\w.-]+$/.test(row.agentSessionId)) {
+    if (
+      agent?.driver !== "claude" ||
+      agent.host ||
+      !row.agentSessionId ||
+      !/^[\w.-]+$/.test(row.agentSessionId)
+    ) {
       return undefined;
     }
     return join(

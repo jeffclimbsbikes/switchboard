@@ -15,6 +15,7 @@ import type { Answer, ApprovalOption, PendingRequest, Question, StopReason, Toke
 import { SubagentTracker } from "./claude-subagents.js";
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
 import { spawnClaudeAs } from "./run-as.js";
+import { spawnClaudeOverSsh } from "./ssh.js";
 
 export interface ClaudeDriverOptions {
   executable?: string;
@@ -24,6 +25,9 @@ export interface ClaudeDriverOptions {
   env?: Record<string, string>;
   runAs?: string;
   sudoPath?: string;
+  /** SSH destination: Claude Code runs there, in a workspace path on that host. */
+  host?: string;
+  sshPath?: string;
 }
 
 const APPROVAL_OPTIONS: ApprovalOption[] = [
@@ -154,7 +158,16 @@ class ClaudeSession implements AgentSession {
     this.q = query({
       prompt: this.input,
       options: {
-        cwd: driver.runAs ? "/" : opts.cwd,
+        cwd: driver.runAs || driver.host ? "/" : opts.cwd,
+        ...(driver.host
+          ? {
+              spawnClaudeCodeProcess: spawnClaudeOverSsh(
+                { host: driver.host, ...(driver.sshPath ? { sshPath: driver.sshPath } : {}) },
+                opts.cwd,
+                driver.env ?? {},
+              ),
+            }
+          : {}),
         ...(driver.runAs
           ? {
               spawnClaudeCodeProcess: spawnClaudeAs(
@@ -168,7 +181,11 @@ class ClaudeSession implements AgentSession {
         ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
         ...(model ? { model } : {}),
         ...(opts.resume ? { resume: opts.resume } : {}),
-        ...(driver.executable ? { pathToClaudeCodeExecutable: driver.executable } : {}),
+        ...(driver.host
+          ? { pathToClaudeCodeExecutable: driver.executable ?? "claude" }
+          : driver.executable
+            ? { pathToClaudeCodeExecutable: driver.executable }
+            : {}),
         ...(append ? { systemPrompt: { type: "preset", preset: "claude_code", append } } : {}),
         env: { ...process.env, ...driver.env } as Record<string, string>,
         abortController: this.abort,
