@@ -37,6 +37,13 @@ import {
   SwitchboardError,
 } from "./api.js";
 import { ArchiveService } from "./archive.js";
+import {
+  type AttachmentInput,
+  type AttachmentOptions,
+  type AttachmentTarget,
+  attachmentNote,
+  saveAttachments,
+} from "./attachments.js";
 import { HistoryService } from "./history.js";
 import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
@@ -57,6 +64,8 @@ export interface SessionManagerOptions {
   prices?: PriceBook;
   /** Rankings for models with an `arena` reference, `aa` slug or `tbench` name; the caller starts it. Stopped on shutdown. */
   bench?: BenchSource;
+  /** How files for `run_as` and ssh agents are written, and which addresses downloads may reach (tests). */
+  attachments?: AttachmentOptions & { sudoPath?: string; sshPath?: string };
 }
 
 interface Proc {
@@ -135,6 +144,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private readonly drivers: Record<string, Driver>;
   private readonly notifier: Notifier;
   private readonly now: () => Date;
+  private readonly attachmentOptions: NonNullable<SessionManagerOptions["attachments"]>;
   private readonly store: SessionStore;
   readonly usage: UsageService;
   readonly prices?: PriceBook;
@@ -153,6 +163,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.drivers = options.drivers;
     this.notifier = options.notifier ?? nullNotifier;
     this.now = options.now ?? (() => new Date());
+    this.attachmentOptions = { now: this.now, ...options.attachments };
     this.store = new SessionStore(options.db);
     this.prices = options.prices;
     this.bench = options.bench;
@@ -184,10 +195,12 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   agents(caller?: Caller): AgentInfo[] {
     const access = resolveAccess(this.config, caller);
     const overrides = this.store.agentDefaults();
+    const allowedWorkspaces = new Set(this.workspaces(caller).map((w) => w.id));
     return Object.entries(this.config.agents)
       .filter(([id]) => access.agents.includes(id))
       .map(([id, a]) => {
         const override = overrides.get(id);
+        const defaultWorkspace = allowedWorkspaces.has(a.workspace ?? "") ? a.workspace : undefined;
         const model = agentDefaultModel(a, override);
         const models = agentModels(a, {
           ...(override && { override }),
@@ -200,6 +213,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
           ...(model ? { model } : {}),
           ...(a.description ? { description: a.description } : {}),
           ...("host" in a && a.host ? { host: a.host } : {}),
+          ...(defaultWorkspace ? { workspace: defaultWorkspace } : {}),
           ...(models.length ? { models } : {}),
           default: id === access.defaultAgent,
         };
@@ -410,7 +424,8 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         "bad_input",
       );
     }
-    const workspace = named ?? usable.find((w) => w.default) ?? usable[0];
+    const agentDefault = agent.workspace ? usable.find((w) => w.id === agent.workspace) : undefined;
+    const workspace = named ?? agentDefault ?? usable.find((w) => w.default) ?? usable[0];
     if (!workspace) {
       throw new SwitchboardError(
         `The ${agentId} agent runs ${where}, and there is no workspace ${where}. Available: ${workspaces.map((w) => w.id).join(", ")}.`,
@@ -429,6 +444,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
     await this.ensureCapacity();
 
+    const note = attachmentNote(await this.saveAttachments(agent, workspace.path, input.attachments));
     const name = pickName(this.store.names());
     const model = input.model ?? agentDefaultModel(agent, this.store.agentDefaults().get(agentId));
     const at = this.stamp();
@@ -450,7 +466,8 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       model,
       appendSystemPrompt: this.systemPrompt(agent),
     });
-    await this.beginTurn(name, prompt, agent.driver !== "claude" && hint ? `${hint}\n\n${prompt}` : prompt);
+    const text = `${prompt}${note}`;
+    await this.beginTurn(name, text, agent.driver !== "claude" && hint ? `${hint}\n\n${text}` : text);
     return this.view(name);
   }
 
@@ -458,14 +475,15 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     session: string,
     message: string,
     caller?: Caller,
-    opts: { now?: boolean } = {},
+    opts: { now?: boolean; attachments?: AttachmentInput[] } = {},
   ): Promise<SendResult> {
     const row = this.require(session, resolveAccess(this.config, caller));
-    const text = message?.trim();
-    if (!text) throw new SwitchboardError("There is no message to send.", "bad_input");
+    const typed = message?.trim();
+    if (!typed) throw new SwitchboardError("There is no message to send.", "bad_input");
     if (row.state === "closed") {
       throw new SwitchboardError(`${session} is closed. Start a new session instead.`, "closed");
     }
+    const text = `${typed}${attachmentNote(await this.saveAttachments(this.config.agents[row.agent], row.cwd, opts.attachments))}`;
     if (this.draining) return this.queueMessage(session, text);
     const proc = this.live.get(session);
     if (opts.now && (row.state === "working" || row.state === "waiting") && proc?.session) {
@@ -477,6 +495,23 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     if (row.state !== "idle" || !proc?.session) await this.resume(row);
     await this.deliverQueued(session, undefined, [text]);
     return { ...this.view(session), delivery: "sent" };
+  }
+
+  private async saveAttachments(
+    agent: Config["agents"][string] | undefined,
+    cwd: string,
+    inputs: AttachmentInput[] | undefined,
+  ) {
+    if (!inputs?.length) return [];
+    const { sudoPath, sshPath, ...options } = this.attachmentOptions;
+    const host = agent && "host" in agent ? agent.host : undefined;
+    const runAs = agent && "run_as" in agent ? agent.run_as : undefined;
+    const target: AttachmentTarget = host
+      ? { kind: "ssh", ssh: { host, ...(sshPath ? { sshPath } : {}) } }
+      : runAs
+        ? { kind: "runAs", run: { user: runAs, ...(sudoPath ? { sudoPath } : {}) } }
+        : { kind: "local" };
+    return saveAttachments(target, cwd, inputs, options);
   }
 
   private queueMessage(session: string, text: string): SendResult {

@@ -104,7 +104,7 @@ export function createHttpApp(opts: HttpAppOptions): express.Express {
     );
   }
 
-  app.post("/mcp", ...mcpHandlers, express.json({ limit: "4mb" }), async (req, res) => {
+  app.post("/mcp", ...mcpHandlers, express.json({ limit: "12mb" }), async (req, res) => {
     const server = opts.createMcpServer();
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

@@ -17,6 +17,7 @@ permission_mode = "default"            # or acceptEdits, plan, bypassPermissions
 # run_as = "alice"                     # run this agent as another Unix user via sudo -n -u (claude and acp)
 # host = "build-box"                   # run this agent on another machine over ssh (claude and acp; not with run_as);
 #                                      # it then needs a workspace with the same host
+# workspace = "home"                   # workspace id this agent starts in when start names none (same host as the agent)
 
 # Any Agent Client Protocol agent:
 # [agents.opencode]

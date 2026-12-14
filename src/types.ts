@@ -181,6 +181,8 @@ export interface AgentInfo {
   models?: ModelInfo[];
   /** SSH destination the agent runs on; absent for an agent on this machine. */
   host?: string;
+  /** The workspace id this agent starts in when none is named (its configured `workspace`). */
+  workspace?: string;
   default: boolean;
 }
 

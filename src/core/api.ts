@@ -12,11 +12,16 @@ import type {
   WaitResult,
   WorkspaceInfo,
 } from "../types.js";
+import type { AttachmentInput } from "./attachments.js";
+
+export type { AttachmentInput };
 
 export type StopMode = "interrupt" | "close" | "clear_queue";
 
 export interface StartInput {
   prompt: string;
+  /** Files saved under `inbox/` in the session's workspace before the first turn; the agent is told where. */
+  attachments?: AttachmentInput[];
   agent?: string;
   workspace?: string;
   model?: string;
@@ -39,7 +44,12 @@ export interface SessionManagerApi {
    * next send to an idle session. `now` interrupts the current turn (cancelling a pending request) and
    * delivers everything queued plus this message as one turn at once; on an idle session it is a plain send.
    */
-  send(session: string, message: string, caller?: Caller, opts?: { now?: boolean }): Promise<SendResult>;
+  send(
+    session: string,
+    message: string,
+    caller?: Caller,
+    opts?: { now?: boolean; attachments?: AttachmentInput[] },
+  ): Promise<SendResult>;
   /**
    * Answer the pending request. `answer` is what the user said: an option label (case-insensitive),
    * an option number ("2"), "allow"/"yes"/"deny"/"no"/"always" for approvals, or free text.
