@@ -179,12 +179,16 @@ export interface AgentInfo {
   model?: string;
   description?: string;
   models?: ModelInfo[];
+  /** SSH destination the agent runs on; absent for an agent on this machine. */
+  host?: string;
   default: boolean;
 }
 
 export interface WorkspaceInfo {
   id: string;
   path: string;
+  /** SSH destination `path` is on; absent for a path on this machine. */
+  host?: string;
   description?: string;
   default: boolean;
 }

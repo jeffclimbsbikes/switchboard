@@ -8,6 +8,7 @@ import { parseConfig } from "../../src/config.js";
 import { SessionManager } from "../../src/core/sessions.js";
 import { openDb } from "../../src/db.js";
 import { AcpDriver } from "../../src/drivers/acp.js";
+import { FAKE_SSH, fakeRemote } from "../fixtures/fake-remote.js";
 
 const agentPath = fileURLToPath(new URL("../fixtures/fake-acp-agent.mjs", import.meta.url));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -48,7 +49,9 @@ describe("OpenCode subagents follow their child session", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function setup(opts: { dbPath?: string; schema?: "old"; graceMs?: number; name?: string } = {}) {
+  function setup(
+    opts: { dbPath?: string; schema?: "old"; graceMs?: number; name?: string; host?: boolean } = {},
+  ) {
     const fakeDb = join(dir, "fake-opencode.db");
     const driver = new AcpDriver({
       command: [process.execPath, agentPath],
@@ -58,6 +61,7 @@ describe("OpenCode subagents follow their child session", () => {
         FAKE_OPENCODE_DB: fakeDb,
         ...(opts.schema ? { FAKE_OPENCODE_SCHEMA: opts.schema } : {}),
       },
+      ...(opts.host ? { host: "build-box", sshPath: FAKE_SSH } : {}),
       openCode: {
         dbPath: opts.dbPath ?? fakeDb,
         pollMs: 40,
@@ -103,6 +107,21 @@ describe("OpenCode subagents follow their child session", () => {
     const lived = Date.parse(row?.ended_at as string) - Date.parse(row?.started_at as string);
     expect(lived).toBeGreaterThanOrEqual(350);
     expect(manager.list()[0]?.subagents).toEqual({ running: 0, total: 1 });
+  });
+
+  it("does not read a local OpenCode database for an agent running on an SSH host", async () => {
+    const remote = fakeRemote();
+    try {
+      const { manager, rows } = setup({ host: true });
+      const view = await manager.start({ prompt: "bg-subagent 300" });
+      await manager.wait(view.session, { maxWaitMs: 2000 });
+      await sleep(600);
+      expect(remote.calls()).not.toHaveLength(0);
+      expect(rows().map((r) => r.model)).not.toContain("fake-bg-model");
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      remote.cleanup();
+    }
   });
 
   it("marks a child that did not succeed as failed", async () => {

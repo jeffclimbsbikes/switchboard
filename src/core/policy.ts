@@ -21,7 +21,9 @@ export function resolveAccess(config: Config, caller: Caller = {}): Access {
   const user = email && Object.hasOwn(config.users, email) ? config.users[email] : undefined;
   const allWorkspaces = configWorkspaces(config);
   const globalAgent = defaultAgentId(config);
-  const globalWorkspace = (allWorkspaces.find((w) => w.default) ?? allWorkspaces[0])?.id as string;
+  const local = allWorkspaces.filter((w) => !w.host);
+  const globalWorkspace = ((local.find((w) => w.default) ?? local[0] ?? allWorkspaces[0]) as { id: string })
+    .id;
   if (!user) {
     return {
       restricted: false,
@@ -42,7 +44,7 @@ export function resolveAccess(config: Config, caller: Caller = {}): Access {
     defaultAgent: agents.includes(globalAgent) ? globalAgent : (agents[0] ?? globalAgent),
     defaultWorkspace: workspaces.includes(globalWorkspace)
       ? globalWorkspace
-      : (workspaces[0] ?? globalWorkspace),
+      : (workspaces.find((id) => local.some((w) => w.id === id)) ?? workspaces[0] ?? globalWorkspace),
   };
 }
 

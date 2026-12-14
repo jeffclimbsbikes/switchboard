@@ -21,6 +21,13 @@ export function parseDuration(text: string): number {
 
 const path = z.string().transform(expandHome);
 
+const sshHost = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9._@][A-Za-z0-9._@-]*$/,
+    "not a valid SSH destination (letters, digits, . _ - @; must not start with -)",
+  );
+
 const description = z.string().max(300).optional();
 
 const unixUser = z.string().regex(/^[a-z_][a-z0-9_-]*\$?$/i, "not a valid Unix username");
@@ -62,13 +69,14 @@ const models = z
 
 const claudeAgent = z.object({
   driver: z.literal("claude"),
-  executable: path.optional(),
+  executable: z.string().optional(),
   model: z.string().optional(),
   permission_mode: z
     .enum(["default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto"])
     .default("default"),
   append_system_prompt: z.string().optional(),
   run_as: unixUser.optional(),
+  host: sshHost.optional(),
   models,
   description,
   default: z.boolean().default(false),
@@ -80,6 +88,7 @@ const acpAgent = z.object({
   env: z.record(z.string(), z.string()).default({}),
   model: z.string().optional(),
   run_as: unixUser.optional(),
+  host: sshHost.optional(),
   models,
   description,
   default: z.boolean().default(false),
@@ -94,7 +103,23 @@ const fakeAgent = z.object({
 
 const agent = z.discriminatedUnion("driver", [claudeAgent, acpAgent, fakeAgent]);
 
-const workspace = z.union([path, z.object({ path, description, default: z.boolean().default(false) })]);
+const workspace = z.union([
+  z.string(),
+  z.object({ path: z.string(), host: sshHost.optional(), description, default: z.boolean().default(false) }),
+]);
+
+/** A workspace on a host keeps its path as written: it is a path on that machine, not this one. */
+function resolveWorkspace(w: z.output<typeof workspace>): z.output<typeof workspace> {
+  if (typeof w === "string") return expandHome(w);
+  return w.host ? w : { ...w, path: expandHome(w.path) };
+}
+
+/** `~` in a host agent's executable is the remote home; the remote shell expands it. */
+function resolveAgent(a: z.output<typeof agent>): z.output<typeof agent> {
+  return a.driver === "claude" && a.executable !== undefined && !a.host
+    ? { ...a, executable: expandHome(a.executable) }
+    : a;
+}
 
 const auth = z.discriminatedUnion("login", [
   z.object({ login: z.literal("none") }),
@@ -178,10 +203,12 @@ export const configSchema = z
     max_live_sessions: z.number().int().positive().default(10),
     agents: z
       .record(z.string(), agent)
-      .refine((a) => Object.keys(a).length > 0, "configure at least one agent"),
+      .refine((a) => Object.keys(a).length > 0, "configure at least one agent")
+      .transform((a) => Object.fromEntries(Object.entries(a).map(([id, v]) => [id, resolveAgent(v)]))),
     workspaces: z
       .record(z.string(), workspace)
-      .refine((w) => Object.keys(w).length > 0, "configure at least one workspace"),
+      .refine((w) => Object.keys(w).length > 0, "configure at least one workspace")
+      .transform((w) => Object.fromEntries(Object.entries(w).map(([id, v]) => [id, resolveWorkspace(v)]))),
     auth: auth.default({ login: "none" }),
     notify,
     usage,
@@ -209,6 +236,30 @@ export const configSchema = z
             message: `agent "${summarizer.agent}" has no model "${summarizer.model}"; catalog: ${catalog.map((m) => m.id).join(", ")}`,
           });
         }
+      }
+    }
+    for (const [id, a] of Object.entries(config.agents)) {
+      if ("host" in a && a.host && "run_as" in a && a.run_as) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["agents", id, "host"],
+          message: `agent "${id}" sets both host and run_as; choose one`,
+        });
+      }
+    }
+    const defaultsByHost = new Map<string, string[]>();
+    for (const [id, w] of Object.entries(config.workspaces)) {
+      if (typeof w !== "string" && w.host && w.default) {
+        defaultsByHost.set(w.host, [...(defaultsByHost.get(w.host) ?? []), id]);
+      }
+    }
+    for (const [host, ids] of defaultsByHost) {
+      if (ids.length > 1) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["workspaces"],
+          message: `at most one default workspace per host; host "${host}" has ${ids.join(", ")}`,
+        });
       }
     }
     for (const [name, m] of Object.entries(config.machine_clients)) {
@@ -352,19 +403,36 @@ export function agentDefaultModel(agent: AgentConfig, override?: string): string
   return ("model" in agent ? agent.model : undefined) ?? agent.models?.find((m) => m.default)?.id;
 }
 
-export function workspaces(
-  config: Config,
-): { id: string; path: string; description?: string; default: boolean }[] {
-  const list = Object.entries(config.workspaces).map(([id, w]) =>
+export interface ConfiguredWorkspace {
+  id: string;
+  path: string;
+  host?: string;
+  description?: string;
+  default: boolean;
+}
+
+/** `default` is per host: the flagged workspace of that host, else its first (local workspaces are one host). */
+export function workspaces(config: Config): ConfiguredWorkspace[] {
+  const list: ConfiguredWorkspace[] = Object.entries(config.workspaces).map(([id, w]) =>
     typeof w === "string"
       ? { id, path: w, default: false }
       : {
           id,
           path: w.path,
+          ...(w.host ? { host: w.host } : {}),
           ...(w.description ? { description: w.description } : {}),
           default: w.default,
         },
   );
-  if (list.length > 0 && !list.some((w) => w.default)) (list[0] as { default: boolean }).default = true;
-  return list;
+  return withHostDefaults(list);
+}
+
+/** Exactly one default per host among `list`: the first one flagged, else the first listed. */
+export function withHostDefaults<T extends { host?: string; default: boolean }>(list: T[]): T[] {
+  const chosen = new Map<string | undefined, T>();
+  for (const w of list) {
+    const current = chosen.get(w.host);
+    if (!current || (w.default && !current.default)) chosen.set(w.host, w);
+  }
+  return list.map((w) => ({ ...w, default: chosen.get(w.host) === w }));
 }

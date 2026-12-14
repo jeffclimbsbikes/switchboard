@@ -22,6 +22,7 @@ import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
 import { TerminalBenchBoard } from "./core/terminal-bench.js";
 import { type Db, openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
+import { hostHasCommand, hostHasDirectory, hostReachable, type SshOptions } from "./drivers/ssh.js";
 import { createHttpApp, listGrants, revokeAll } from "./http/server.js";
 import { createMcpServer, VERSION } from "./mcp/server.js";
 
@@ -93,6 +94,12 @@ function onPath(cmd: string): boolean {
 
 function check(config: Config): boolean {
   let ok = true;
+  const ssh = (host: string): SshOptions => ({ host });
+  const reachable = new Map<string, boolean>();
+  const isUp = (host: string) => {
+    if (!reachable.has(host)) reachable.set(host, hostReachable(ssh(host)));
+    return reachable.get(host) as boolean;
+  };
   for (const [id, agent] of Object.entries(config.agents)) {
     const cmd =
       agent.driver === "claude"
@@ -104,11 +111,26 @@ function check(config: Config): boolean {
       console.log(`agent ${id}: ${agent.driver}`);
       continue;
     }
+    const host = "host" in agent ? agent.host : undefined;
+    if (host) {
+      const found = isUp(host) ? hostHasCommand(ssh(host), cmd) : "unreachable";
+      ok &&= found === "yes";
+      const mark = { yes: "✓", no: "✗ not found", unreachable: "✗ host unreachable" };
+      console.log(`agent ${id}: ${agent.driver} → ${cmd} on ${host} ${mark[found]}`);
+      continue;
+    }
     const found = onPath(cmd);
     ok &&= found;
     console.log(`agent ${id}: ${agent.driver} → ${cmd} ${found ? "✓" : "✗ not found"}`);
   }
   for (const w of workspaces(config)) {
+    if (w.host) {
+      const found = isUp(w.host) ? hostHasDirectory(ssh(w.host), w.path) : "unreachable";
+      ok &&= found === "yes";
+      const mark = { yes: "✓", no: "✗ missing", unreachable: "✗ host unreachable" };
+      console.log(`workspace ${w.id}: ${w.path} on ${w.host} ${mark[found]}`);
+      continue;
+    }
     let status: "ok" | "missing" | "unreadable";
     try {
       status = statSync(w.path).isDirectory() ? "ok" : "missing";

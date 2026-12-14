@@ -290,3 +290,54 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   Claude Code. Nothing is taken from another version of the model.
 - The chart shows only axes that have a board, so a deployment without
   `tbench` keeps its old layout. Bar colour lavender `#a594f9`.
+
+## Agents on another machine (`host`)
+
+- Decided 2026-12-13: an agent can run on another machine over SSH, chosen per
+  agent (`host` on `claude` and `acp` agents, mutually exclusive with `run_as`).
+  It mirrors `run_as`: `src/drivers/ssh.ts` builds the invocation the way
+  `run-as.ts` builds sudo's, and the claude driver, the ACP driver, accounts and
+  `check` all go through it. The ssh binary is injectable (`sshPath`) for tests,
+  like `sudoPath`; `test/fixtures/fake-ssh.sh` stands in for it.
+- Invocation: `ssh -T -o BatchMode=yes -o ServerAliveInterval=30 -o
+  ServerAliveCountMax=3 <host> -- <string>`. ssh joins its arguments with
+  spaces and gives the result to the remote login shell, so the string is built
+  once with every word single-quoted: `env K='v'... 'bash' '-lc' '<script>'
+  '<cwd>' '<command>' '<args>'...`. The script expands a leading `~` in the cwd
+  (and in the command, so `executable = "~/.local/bin/claude"` works) against
+  the remote `$HOME`, `cd`s and `exec "$@"`s. `bash -l` is what gives the remote
+  command its PATH. Env is `CLAUDE_*`, `ANTHROPIC_*`, `SWITCHBOARD_*` plus the
+  agent's `env`, as with `run_as`, but not the local PATH. Local spawn cwd is `/`
+  (the workspace does not exist here). Aborting kills the ssh client; the agent
+  sees EOF on stdin and exits.
+- Claude Agent SDK (0.3.x): `spawnClaudeCodeProcess` receives `command` and
+  `args`. With `pathToClaudeCodeExecutable` set, `command` is that value as given
+  (or `node` plus the path in `args` when it ends in `.js/.mjs/.ts/.tsx/.jsx`);
+  the SDK never checks that the path exists, it only does so when it has to find
+  its own bundled binary. For host agents the driver therefore always passes
+  `pathToClaudeCodeExecutable = executable ?? "claude"` and forwards the SDK's
+  `command` and `args` unchanged to the remote. `executable` and workspace paths
+  of host agents are not `~`-expanded by the config parser.
+- Workspaces: a workspace belongs to the host it names (or to this machine).
+  `default` is per host: the flagged workspace of that host, else its first; at
+  most one flagged per host is a config error (for hosts only: local
+  workspaces keep the old lenient "first flagged wins" rule so existing configs
+  still load). `start` picks the agent's host's default; a workspace on another
+  host is refused with the valid ones listed. Restricted users get the same
+  rule over the workspaces they may use. `host` is added to `AgentInfo` and
+  `WorkspaceInfo`, so the `agents` tool, `workspaces` and the dashboard show it.
+- Accounts: one per host, id `ssh:<host>` (e.g. `ssh:build-box`), running the
+  first claude agent's `executable` (default `claude`) on that host for
+  `auth status --json` and `auth login --claudeai` (code on stdin). Ssh
+  failures show as status `unknown`.
+- Archive: native transcripts of host sessions are skipped (neither read nor
+  deleted, even with `delete_agent_transcripts`). They are optional input to the
+  summary, and reading or deleting them over ssh would add a second remote
+  channel for little gain. The summary then uses switchboard's own event record.
+- Not done for host agents: the Claude usage probe (local, non-`run_as`,
+  non-`host` agent only), and the OpenCode child-session watcher (its SQLite
+  file is local), so OpenCode subagents on a host fall back to tool-call
+  tracking. `switchboard check` probes over ssh (`ConnectTimeout=5`) that each
+  host agent's command exists (`command -v`) and each host workspace is a
+  directory; an unreachable host is reported as such, not as a failure to find
+  things.

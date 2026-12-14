@@ -1025,7 +1025,8 @@ __LOGIN_HTML__
           h("div", { class: "ic-name" }, a.id, a.default ? h("span", { class: "badge b-default" }, "default") : null),
           h("div", { class: "ic-live" + (a.live > 0 ? " on" : "") }, h("b", null, a.live), h("span", null, a.live === 1 ? "live session" : "live sessions"))),
         h("div", { class: "ic-spec" }, h("i", null, "driver "), a.driver, h("i", null, " · "), a.model || "model: agent default",
-          a.runAs ? [h("i", null, " · run_as "), a.runAs] : null),
+          a.runAs ? [h("i", null, " · run_as "), a.runAs] : null,
+          a.host ? [h("i", null, " · host "), a.host] : null),
         a.description ? h("p", { class: "desc" }, a.description) : null,
         chips.length ? h("div", { class: "chips" }, chips) : null,
         models.length ? modelList(a, models) : null));
@@ -1048,7 +1049,7 @@ __LOGIN_HTML__
     kids.push(h("div", { class: "wsrow" }, state.workspaces.map(function (w) {
       return h("div", { class: "wchip" }, h("i", { class: "pin" }),
         h("div", { class: "wn" }, w.id, w.default ? h("span", { class: "badge b-default" }, "default") : null),
-        h("div", { class: "wp" }, w.path),
+        h("div", { class: "wp" }, (w.host ? w.host + ":" : "") + w.path),
         w.description ? h("div", { class: "wd" }, w.description) : null);
     })));
     root.appendChild(part("J1 · available agents", "wide", kids));

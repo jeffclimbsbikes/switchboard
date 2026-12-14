@@ -5,6 +5,7 @@ import type { Answer, ApprovalOption, PendingRequest, Question, StopReason } fro
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
 import { isOpenCode, OpenCodeChildWatcher, type OpenCodeWatchOptions } from "./opencode-children.js";
 import { runAsInvocation } from "./run-as.js";
+import { sshExecInvocation } from "./ssh.js";
 
 export interface AcpDriverOptions {
   command: string[];
@@ -12,6 +13,9 @@ export interface AcpDriverOptions {
   model?: string;
   runAs?: string;
   sudoPath?: string;
+  /** SSH destination: `command` runs there, in a workspace path on that host. */
+  host?: string;
+  sshPath?: string;
   /** Tuning for the OpenCode child-session watcher (where its database is, how often to poll); tests use it. */
   openCode?: OpenCodeWatchOptions;
 }
@@ -94,15 +98,20 @@ class AcpSession implements AgentSession {
     private readonly start: DriverStartOptions,
   ) {
     const [cmd, ...args] = opts.command as [string, ...string[]];
-    const inv = opts.runAs
-      ? runAsInvocation(
-          { user: opts.runAs, ...(opts.sudoPath ? { sudoPath: opts.sudoPath } : {}) },
+    const inv = opts.host
+      ? sshExecInvocation(
+          { host: opts.host, ...(opts.sshPath ? { sshPath: opts.sshPath } : {}) },
           { cwd: start.cwd, command: cmd, args, env: opts.env ?? {} },
         )
-      : { command: cmd, args };
+      : opts.runAs
+        ? runAsInvocation(
+            { user: opts.runAs, ...(opts.sudoPath ? { sudoPath: opts.sudoPath } : {}) },
+            { cwd: start.cwd, command: cmd, args, env: opts.env ?? {} },
+          )
+        : { command: cmd, args };
     this.cost = start.resume ? undefined : 0;
     this.child = spawn(inv.command, inv.args, {
-      cwd: opts.runAs ? "/" : start.cwd,
+      cwd: opts.runAs || opts.host ? "/" : start.cwd,
       env: { ...process.env, ...opts.env },
       stdio: ["pipe", "pipe", "ignore"],
     });
@@ -154,7 +163,7 @@ class AcpSession implements AgentSession {
       clientInfo: { name: "switchboard", version: "0.1.0" },
     });
     const caps = init.agentCapabilities;
-    if (isOpenCode(init.agentInfo?.name, this.opts.command)) {
+    if (!this.opts.host && isOpenCode(init.agentInfo?.name, this.opts.command)) {
       this.watcher = new OpenCodeChildWatcher(
         {
           ...this.opts.openCode,

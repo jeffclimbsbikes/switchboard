@@ -33,7 +33,7 @@ switchboard is the missing control plane: a small MCP server whose tools map to 
 - `claude` drives Claude Code through the official [Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk), the most direct way to answer its questions and approvals.
 - `acp` drives any [ACP](https://agentclientprotocol.com) agent by command (`opencode acp`, `codex-acp`, `gemini`, ...). Adding one is a config entry.
 
-A `fake` driver exists for tests. Agents can optionally run as another Unix user (`run_as`).
+A `fake` driver exists for tests. Agents can optionally run as another Unix user (`run_as`) or on another machine over SSH (`host`).
 
 **Subagents.** Agents spawn subagents (Claude Code's `Agent`/`Task` tool, OpenCode's `task` tool). switchboard tracks them, without putting their chatter in the transcript: a `subagents` table records each one with its session, description, type, model, status (`running`, `completed`, `failed`, `stopped`) and start and end times. For OpenCode, whose subagents run in the background and whose task tool call returns at launch, the real lifetime is read from OpenCode's own SQLite record of child sessions (read-only; it falls back to the tool call if the database is unreadable or its layout is not the expected one). A background subagent keeps running after its turn ends, so the session counts as executing and is not parked until it finishes. Interrupting, closing, a crashed agent process or a server restart marks the running ones `stopped`. The `sessions` tool and the dashboard show how many are running.
 
@@ -93,7 +93,7 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `idle_park_after` | idle time before a session's process exits, default `30m` |
 | `max_live_sessions` | concurrent agent processes, default 10 |
 | `[agents.<id>]` | `driver = "claude"`, `"acp"` or `"fake"`; see below |
-| `[workspaces]` | `id = "path"` or `id = { path, description, default }` |
+| `[workspaces]` | `id = "path"` or `id = { path, host, description, default }` |
 | `[auth]` | `login = "none"`, `"cloudflare-access"` (`team`, `aud`, `allow`) or `"dev"` (`email`) |
 | `[users."email"]` | per-user `agents`, `workspaces`, `notify_chat` |
 | `[usage.ollama]`, `[usage.claude]` | optional usage pollers |
@@ -101,7 +101,7 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `[archive]` | optional: summarize and remove old sessions; see Archive and history |
 | `[notify]` | `telegram = { token_env, chat }`, `ntfy = { url }`, `command`, `nag_after` |
 
-Agent keys: every agent takes `description` (max 300 characters), `models` and `default`. `claude` agents also take `executable` (defaults to the SDK's bundled or PATH `claude`), `model`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`; default `default`), `append_system_prompt` and `run_as`. `acp` agents take `command` (required), `env`, `model` and `run_as`. Without `[auth]` the login is `none`.
+Agent keys: every agent takes `description` (max 300 characters), `models` and `default`. `claude` agents also take `executable` (defaults to the SDK's bundled or PATH `claude`), `model`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`; default `default`), `append_system_prompt`, `run_as` and `host`. `acp` agents take `command` (required), `env`, `model`, `run_as` and `host`. Without `[auth]` the login is `none`.
 
 ### Agents, workspaces and descriptions
 
@@ -118,6 +118,43 @@ description = "Strongest model; best for hard or open-ended work."
 site = { path = "~/src/site", description = "My website", default = true }
 scratch = "~/scratch"          # the plain path form still works
 ```
+
+### Agents on another machine (`host`)
+
+An agent with `host` runs on another machine over SSH, chosen per agent, so a client can say "run this on
+that box". `host` is an SSH destination (`build-box` or `user@build-box`: letters, digits, `.`, `_`, `-`,
+`@`, not starting with `-`), resolved by your `~/.ssh/config`. It works for `claude` and `acp` agents and
+cannot be combined with `run_as`.
+
+```toml
+[agents.claude-box]
+driver = "claude"
+host = "build-box"
+executable = "~/.local/bin/claude"   # on the host; defaults to `claude` on its PATH
+
+[workspaces]
+box-site = { path = "~/src/site", host = "build-box", default = true }
+```
+
+- A workspace with `host` is a path **on that host**: switchboard does not expand `~` or look for it
+  locally. An agent and its workspace must be on the same host. `start` without a workspace picks the
+  default workspace of the agent's host (else that host's first one); a workspace on another host is
+  refused with the list of valid ones. Local agents only ever get local workspaces. At most one workspace
+  per host can be `default = true`; the local workspaces count as one host.
+- The `agents` and `workspaces` listings (MCP tools and dashboard) carry each one's `host`, so a client
+  can pick a machine.
+- Switchboard runs `ssh -T -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 <host> --
+  <command>`, where the command is the agent's executable (or `command`), run in the workspace by the
+  host's login shell (`bash -l`, so its PATH applies). Key-based, non-interactive login must already work
+  (`ssh <host> true`); passwords and host-key prompts are not answered. `CLAUDE_*`, `ANTHROPIC_*` and
+  `SWITCHBOARD_*` variables and the agent's `env` are forwarded; the local `PATH` is not. Closing or
+  interrupting a session ends the ssh client, which closes the agent's stdin so it exits.
+- The host needs `bash` and the agent installed and logged in. Each host gets its own Claude login
+  account on the dashboard (see Claude login). `switchboard check` tests over ssh that the executable and
+  each of the host's workspaces exist, and reports an unreachable host as such.
+- Not available for host agents: the `[usage.claude]` probe (it only uses local agents), OpenCode's
+  child-session watcher (its database is local; OpenCode subagents are tracked from tool calls instead)
+  and reading or deleting the agent's own transcript when archiving.
 
 ### Models
 
@@ -250,7 +287,7 @@ the API, so the tab links to ollama.com/settings.
 
 `[usage.claude] probe = true` fills the plan windows when no live
 `rate_limit_event` arrived in the last 15 minutes. It opens a short-lived SDK
-query with the first claude agent that has no `run_as`, calls the SDK's
+query with the first claude agent that has neither `run_as` nor `host`, calls the SDK's
 experimental usage request and closes it. It never sends a prompt, so it
 spends no tokens. It depends on an SDK method named
 `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`; any error is
@@ -287,7 +324,7 @@ summarizer = { agent = "claude", model = "claude-haiku-4-5" }   # required; mode
 
 **Runs.** Once a day (the first about 10 minutes after the server starts), and on demand with `switchboard archive`; `switchboard archive --dry-run` only lists what would be archived. A run that archived something sends the notifier one line ("archived 3 sessions").
 
-**What is summarized.** A transcript built from switchboard's own events (prompts, assistant text, tool lines, requests and the answers given, turn results, errors, cost) plus, when readable, the agent's native transcript. For Claude Code that is `~/.claude/projects/<slug>/<agentSessionId>.jsonl`, where `~` is the home of the agent's `run_as` user (or the current user), and `<slug>` is the session's cwd with every non-alphanumeric character replaced by `-` (`/home/me/my.app` becomes `-home-me-my-app`). An unreadable transcript is skipped silently. Each part is cut to a size budget, keeping its head and tail with an elision marker. The summarizer runs through the normal driver interface as a one-shot session in a temporary directory; it must not need approvals (a request fails that session's archiving). Its cost is not recorded.
+**What is summarized.** A transcript built from switchboard's own events (prompts, assistant text, tool lines, requests and the answers given, turn results, errors, cost) plus, when readable, the agent's native transcript (not for `host` agents: theirs lives on the other machine and is neither read nor deleted, so the summary uses switchboard's own record only). For Claude Code that is `~/.claude/projects/<slug>/<agentSessionId>.jsonl`, where `~` is the home of the agent's `run_as` user (or the current user), and `<slug>` is the session's cwd with every non-alphanumeric character replaced by `-` (`/home/me/my.app` becomes `-home-me-my-app`). An unreadable transcript is skipped silently. Each part is cut to a size budget, keeping its head and tail with an elision marker. The summarizer runs through the normal driver interface as a one-shot session in a temporary directory; it must not need approvals (a request fails that session's archiving). Its cost is not recorded.
 
 **Output.** `<dir>/<YYYY>/<MM>/<YYYY-MM-DD>-<session>-<agent>.md` (the date is when the session was created): YAML front matter (`session`, `agent`, `workspace`, `cwd`, `owner`, `model`, `title`, `state`, `created`, `updated`, `archived`, `turns`, `cost_usd`, `agent_session_id`), the summary (Goal, What happened, Changes, Decisions and why, Outcome, Open issues / follow-ups, Notable errors) and an Outline of the user's prompts with timestamps. A line with the same metadata, the file name and a 2-3 sentence `abstract` is appended to `<dir>/index.jsonl` (newest last). Files are written atomically, mode 0644 (directories 0755), so other accounts can read them.
 
@@ -385,11 +422,13 @@ card (hidden when no `claude` agent is configured) so you can log the right acco
 phone, without SSH.
 
 - **Accounts** are derived from the config: one per Unix user a `claude` agent runs as (`self` is the
-  switchboard user, for agents without `run_as`). The card shows the agents using each account.
+  switchboard user, for agents without `run_as`), plus one per SSH `host` with id `ssh:<host>` (for
+  example `ssh:build-box`). The card shows the agents using each account.
 - **Access**: unrestricted callers see every account. Users under `[users]` see only the accounts their
   allowed agents run as; any other account answers 404. No extra config.
 - **Status** comes from `claude auth status --json` (run through `sudo -n -u <user>` for `run_as`
-  accounts): `logged_in`, `expiring` (sign-in ends within 3 days), `expired_refreshable`,
+  accounts; over the same ssh connection setup as the agents, with the host agent's `executable`, for
+  `ssh:<host>` accounts): `logged_in`, `expiring` (sign-in ends within 3 days), `expired_refreshable`,
   `logged_out`, `unknown`. Only the status, the sign-in end time and the plan are read; tokens are
   never read, returned or logged.
 - **Log in** runs `claude auth login --claudeai` as that user (plain pipes, no TTY needed), returns the
@@ -417,6 +456,7 @@ switchboard runs coding agents with whatever permissions you configure; with `by
 - Tokens are stored hashed, and refresh tokens rotate with reuse detection.
 - The Access bypass on the host only exposes switchboard's own token check; `/authorize` and `/dashboard` verify the Cloudflare Access JWT.
 - `[users]` restricts what a signed-in person can see and start, but it is not a sandbox: it is bookkeeping inside one process. For real isolation give a guest a `run_as` agent, so their agent runs as a separate Unix user with its own files and credentials.
+- A `host` agent runs with the permissions of the SSH user on that machine; switchboard needs a key that logs in there non-interactively, so treat that key like the access it grants.
 - `run_as` needs a sudoers rule for the switchboard user; only `PATH`, `CLAUDE_*`, `ANTHROPIC_*` and `SWITCHBOARD_*` variables are passed through.
 - Run switchboard as a user whose blast radius you accept. It has no built-in sandbox for the agents themselves.
 

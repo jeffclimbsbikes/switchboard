@@ -23,6 +23,7 @@ How to work with it:
 - When a turn ends (state "idle"), tell the user the outcome in a sentence or two: what was done, the URL if there is one, and anything the agent flagged. Follow-ups go to the same session with send; it keeps its context.
 - If the user wants to move on, that's fine: the agent keeps working and the user gets a notification when it finishes or needs them. sessions lists everything later.
 - To choose an agent or workspace, call agents when the user names a tool or model or you are unsure which fits, and pick by description; otherwise use the defaults. Tell the user which agent you used when it isn't the default. A session keeps its agent: start a new session to switch.
+- An agent with a host runs on that other machine, and its workspace must be on the same host (each agent and workspace lists its host, when it has one). To run something on a machine, pick an agent on that host; its default workspace is chosen from that host's workspaces.
 - Start sessions on the agent's default model (its strongest). The agent hands heavy lifting to smaller subagents itself and checks their work. Pick a lighter model only when the user asks.
 - Use history when the user refers to earlier work ("the thing we built last month"): it searches live and archived sessions, and a session name returns its full summary.
 - You can send while a session is busy: the message is queued, any number can be, and they all go out together, in order, as the next turn once the current one ends. If the user wants it handled immediately ("interrupt", "stop and do this instead", "right now"), call send with now: true: it interrupts the current turn and delivers everything queued plus that message at once. Tell the user whether you queued or interrupted. While switchboard restarts, running turns finish and new messages queue; agents cut off by a restart carry on by themselves.
@@ -207,7 +208,7 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
     {
       title: "What can run",
       description:
-        "List the coding agents and workspaces (repositories) this switchboard can use, with what each is for. Call it to choose which agent or workspace fits a task.",
+        "List the coding agents and workspaces (repositories) this switchboard can use, with what each is for. An agent's host is the machine it runs on, and its workspace must be on that host. Call it to choose which agent or workspace fits a task.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -217,10 +218,19 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
       const line = (id: string, isDefault: boolean, description?: string, detail?: string) =>
         `${id}${isDefault ? " (default)" : ""}${description ? ` — ${description}` : ""}${detail ? ` · ${detail}` : ""}`;
       const agentLines = agents.flatMap((a) => [
-        line(a.id, a.default, a.description, a.model ? `model ${a.model}` : undefined),
+        line(
+          a.id,
+          a.default,
+          a.description,
+          [a.model ? `model ${a.model}` : "", a.host ? `runs on ${a.host}` : ""]
+            .filter(Boolean)
+            .join(" · ") || undefined,
+        ),
         ...(a.models ?? []).map(describeModel),
       ]);
-      const workspaceLines = workspaces.map((w) => line(w.id, w.default, w.description, w.path));
+      const workspaceLines = workspaces.map((w) =>
+        line(w.id, w.default, w.description, w.host ? `${w.path} on ${w.host}` : w.path),
+      );
       const usage = manager.usageHint?.(caller);
       return result(
         `Agents:\n${agentLines.join("\n")}\n\nWorkspaces:\n${workspaceLines.join("\n")}${usage ? `\n\n${usage}` : ""}`,
@@ -238,7 +248,12 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
       inputSchema: {
         prompt: z.string().min(1).describe("The task, in plain words, with any context that helps."),
         agent: z.string().optional().describe("Agent id from the agents tool (default if omitted)."),
-        workspace: z.string().optional().describe("Workspace id from the agents tool (default if omitted)."),
+        workspace: z
+          .string()
+          .optional()
+          .describe(
+            "Workspace id from the agents tool, on the agent's host (that host's default if omitted).",
+          ),
         model: z.string().optional().describe("Model id from the agents tool for the chosen agent."),
         title: z.string().optional().describe("Short title for the session list."),
       },

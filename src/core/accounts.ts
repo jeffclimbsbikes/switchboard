@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Config } from "../config.js";
 import { runAsInvocation } from "../drivers/run-as.js";
+import { sshExecInvocation } from "../drivers/ssh.js";
 
 export const SELF = "self";
 
@@ -11,6 +12,8 @@ export interface Account {
   id: string;
   executable: string;
   agents: string[];
+  /** SSH destination whose Claude Code this account is; the login runs there. */
+  host?: string;
 }
 
 export interface AccountInfo {
@@ -42,6 +45,7 @@ export class AccountError extends Error {
 export interface AccountsOptions {
   config: Config;
   sudoPath?: string;
+  sshPath?: string;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   urlTimeoutMs?: number;
@@ -58,13 +62,18 @@ const BEL = String.fromCharCode(7);
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, "g");
 const OUTPUT_CAP = 32_768;
 
-/** One account per Unix user an agent's Claude Code runs as; `self` is the switchboard user. */
+/** One account per Unix user an agent's Claude Code runs as (`self` is the switchboard user) and per SSH host (`ssh:<host>`). */
 export function deriveAccounts(config: Config): Account[] {
   const byId = new Map<string, Account>();
   for (const [agentId, agent] of Object.entries(config.agents)) {
     if (agent.driver !== "claude") continue;
-    const id = agent.run_as ?? SELF;
-    const account = byId.get(id) ?? { id, executable: agent.executable ?? "claude", agents: [] };
+    const id = agent.host ? `ssh:${agent.host}` : (agent.run_as ?? SELF);
+    const account = byId.get(id) ?? {
+      id,
+      executable: agent.executable ?? "claude",
+      agents: [],
+      ...(agent.host ? { host: agent.host } : {}),
+    };
     account.agents.push(agentId);
     byId.set(id, account);
   }
@@ -96,8 +105,8 @@ interface ActiveLogin {
 export class AccountsService {
   private readonly accountList: Account[];
   private readonly logins = new Map<string, ActiveLogin>();
-  private readonly o: Required<Omit<AccountsOptions, "config" | "sudoPath" | "env">> &
-    Pick<AccountsOptions, "sudoPath" | "env">;
+  private readonly o: Required<Omit<AccountsOptions, "config" | "sudoPath" | "sshPath" | "env">> &
+    Pick<AccountsOptions, "sudoPath" | "sshPath" | "env">;
 
   constructor(options: AccountsOptions) {
     this.accountList = deriveAccounts(options.config);
@@ -122,6 +131,13 @@ export class AccountsService {
 
   private command(account: Account, args: string[]) {
     const env = this.o.env ?? process.env;
+    if (account.host) {
+      const inv = sshExecInvocation(
+        { host: account.host, ...(this.o.sshPath ? { sshPath: this.o.sshPath } : {}) },
+        { cwd: "~", command: account.executable, args },
+      );
+      return { command: inv.command, args: inv.args, env };
+    }
     if (account.id === SELF) return { command: account.executable, args, env };
     const inv = runAsInvocation(
       { user: account.id, ...(this.o.sudoPath ? { sudoPath: this.o.sudoPath } : {}) },
