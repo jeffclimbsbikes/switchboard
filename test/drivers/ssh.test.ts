@@ -11,6 +11,7 @@ import {
   hostHasCommand,
   hostHasDirectory,
   hostReachable,
+  resolveRemotePath,
   shellQuote,
   sshEnv,
   sshExecInvocation,
@@ -104,6 +105,18 @@ describe("ssh command construction", () => {
   it("drops env names that are not shell identifiers", () => {
     const inv = sshInvocation(ssh, ["true"], { "BAD NAME": "x", "A;B": "y", GOOD: "z" });
     expect(inv.args.at(-1)).toBe("env GOOD='z' 'true'");
+  });
+});
+
+describe("remote paths", () => {
+  it("resolves a leading ~ against the remote home and leaves absolute paths alone", async () => {
+    expect(await resolveRemotePath(ssh, "~")).toBe(remote.home);
+    expect(await resolveRemotePath(ssh, "~/src/app")).toBe(`${remote.home}/src/app`);
+    expect(await resolveRemotePath(ssh, "/srv/app")).toBe("/srv/app");
+  });
+
+  it("fails clearly when the host is unreachable", async () => {
+    await expect(resolveRemotePath({ ...ssh, host: "down-host" }, "~/x")).rejects.toThrow(/down-host/);
   });
 });
 
@@ -228,6 +241,20 @@ describe("agents over ssh", () => {
     expect(call?.host).toBe("build-box");
     expect(call?.cmd).toContain(`FAKE_ACP_STATE_DIR='${acpState}'`);
     expect(call?.cmd).toContain(`'${cwd}' '${process.execPath}' '${fakeAcp}'`);
+  });
+
+  it("starts an ACP agent in a ~ workspace (ACP needs an absolute cwd)", async () => {
+    const driver = new AcpDriver({
+      command: [process.execPath, fakeAcp],
+      env: { FAKE_ACP_STATE_DIR: acpState, FAKE_ACP_RESUME_MODE: "resume" },
+      host: "build-box",
+      sshPath: FAKE_SSH,
+    });
+    const rec = new Recorder();
+    const session = await driver.start({ cwd: "~", onEvent: rec.push });
+    await session.prompt("reply hello");
+    await rec.waitFor(isTurnEnd);
+    await session.close();
   });
 
   it("ends the ssh client when the session closes", async () => {

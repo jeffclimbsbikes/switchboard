@@ -345,7 +345,9 @@ const app = acp
       },
     };
   })
-  .onRequest(acp.methods.agent.session.new, () => {
+  .onRequest(acp.methods.agent.session.new, ({ params }) => {
+    if (!params.cwd?.startsWith("/"))
+      throw acp.RequestError.invalidParams(undefined, `cwd must be an absolute path: ${params.cwd}`);
     const sessionId = `fake-${randomUUID()}`;
     save(sessionId, { turns: 0 });
     return { sessionId, configOptions: [modelOption] };

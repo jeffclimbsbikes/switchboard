@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { type Invocation, passthroughEnv } from "./run-as.js";
 
@@ -95,6 +95,34 @@ export function spawnClaudeOverSsh(
     });
     return child as unknown as SpawnedProcess;
   };
+}
+
+const homes = new Map<string, Promise<string>>();
+
+/** The host's $HOME, asked once per host and kept; a failed lookup is retried next time. */
+export function remoteHome(ssh: SshOptions): Promise<string> {
+  const key = `${ssh.sshPath ?? "ssh"}\0${ssh.host}`;
+  let home = homes.get(key);
+  if (!home) {
+    const inv = sshScriptInvocation({ connectTimeout: 10, ...ssh }, 'printf %s "$HOME"');
+    home = new Promise<string>((resolve, reject) => {
+      execFile(inv.command, inv.args, { timeout: PROBE_TIMEOUT_MS }, (err, stdout) => {
+        const out = String(stdout).trim();
+        if (err || !out.startsWith("/")) reject(new Error(`cannot read $HOME on ${ssh.host}`));
+        else resolve(out);
+      });
+    });
+    homes.set(key, home);
+    home.catch(() => homes.delete(key));
+  }
+  return home;
+}
+
+/** An absolute path on the host: a leading `~` becomes its $HOME (ACP agents require an absolute cwd). */
+export async function resolveRemotePath(ssh: SshOptions, path: string): Promise<string> {
+  if (path !== "~" && !path.startsWith("~/")) return path;
+  const home = await remoteHome(ssh);
+  return path === "~" ? home : `${home}/${path.slice(2)}`;
 }
 
 export type HostProbe = "yes" | "no" | "unreachable";
