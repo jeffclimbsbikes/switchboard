@@ -5,7 +5,7 @@ import type { Answer, ApprovalOption, PendingRequest, Question, StopReason } fro
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
 import { isOpenCode, OpenCodeChildWatcher, type OpenCodeWatchOptions } from "./opencode-children.js";
 import { runAsInvocation } from "./run-as.js";
-import { sshExecInvocation } from "./ssh.js";
+import { resolveRemotePath, sshExecInvocation } from "./ssh.js";
 
 export interface AcpDriverOptions {
   command: string[];
@@ -174,7 +174,12 @@ class AcpSession implements AgentSession {
         (event) => this.emit(event),
       );
     }
-    const cwd = this.start.cwd;
+    const cwd = this.opts.host
+      ? await resolveRemotePath(
+          { host: this.opts.host, ...(this.opts.sshPath ? { sshPath: this.opts.sshPath } : {}) },
+          this.start.cwd,
+        )
+      : this.start.cwd;
 
     let configOptions: acp.SessionConfigOption[] | null | undefined;
     const resume = this.start.resume;
