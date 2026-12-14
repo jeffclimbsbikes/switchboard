@@ -341,3 +341,34 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   host agent's command exists (`command -v`) and each host workspace is a
   directory; an unreachable host is reported as such, not as a failure to find
   things.
+
+## Agent workspaces and attachments
+
+- Per-agent `workspace`: validated at config load (known id, same host as the
+  agent). `start` chooses the named workspace, else the agent's own, else the
+  host default. The agent's own is skipped silently when the caller may not use
+  it, so a restricted user still starts somewhere valid. `AgentInfo.workspace`
+  shows it only when the caller can use it.
+- Attachments go to `inbox/` inside the session's workspace: the agent already
+  has read access there and its cwd makes the relative paths in the note
+  correct, on every kind of host. No separate staging area to clean up.
+- Files are named `<UTC timestamp>-<clean name>` (plus `-2`, `-3` for repeats in
+  one call) rather than probing for existing names, which would take an extra
+  round trip over ssh and race anyway. Local writes use exclusive create.
+- Write paths: local uses node fs; `run_as` pipes the bytes to
+  `sudo -n -u <user> -H -- bash -c 'mkdir -p ... && cat > ...'` so the file is
+  owned by that user; ssh uses the same remote shell conventions as the
+  drivers (`~` expansion, `BatchMode`). One function (`saveAttachments`) does
+  collection, limits and naming for all three.
+- Downloads refuse private addresses because switchboard runs with its own
+  user's network reach, and a chat client (or a restricted user) must not be
+  able to use it to read loopback services or the LAN. The check runs in the
+  connection's DNS lookup (so a name cannot be validated and then resolve
+  elsewhere), on literal IPs, and on every redirect hop, which is followed
+  manually. Tests inject a permissive policy; the default is strict.
+- Limits: 8 MiB inline per call (the request body limit is 12 MiB for base64
+  overhead); 50 MiB per download and 100 MiB per call, counted while streaming;
+  60 s and 5 redirects per download; 10 files per call.
+- All attachments are collected before anything is written or any session is
+  created, so a bad one leaves no trace; a write failing midway can leave
+  earlier files of the same call in `inbox/`.

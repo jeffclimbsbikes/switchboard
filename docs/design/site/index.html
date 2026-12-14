@@ -142,8 +142,8 @@
         <thead><tr><th>Tool</th><th>Takes</th><th>Returns</th></tr></thead>
         <tbody>
           <tr><td><code>agents</code></td><td>—</td><td>agents, models, workspaces</td></tr>
-          <tr><td><code>start</code></td><td><code>prompt</code>, agent?, workspace?, model?</td><td>session name (“otter”), state, reply or question, cursor</td></tr>
-          <tr><td><code>send</code></td><td><code>session</code>, <code>message</code></td><td>same; resumes a parked session. Busy session: queued (position returned). <code>now</code> interrupts and delivers all queued plus this one</td></tr>
+          <tr><td><code>start</code></td><td><code>prompt</code>, agent?, workspace?, model?, attachments?</td><td>session name (“otter”), state, reply or question, cursor</td></tr>
+          <tr><td><code>send</code></td><td><code>session</code>, <code>message</code>, now?, attachments?</td><td>same; resumes a parked session. Busy session: queued (position returned). <code>now</code> interrupts and delivers all queued plus this one</td></tr>
           <tr><td><code>wait</code></td><td><code>session</code>, cursor?, seconds ≤ 25</td><td>what it's doing now, question, or final reply</td></tr>
           <tr><td><code>respond</code></td><td><code>session</code>, <code>request</code>, answer</td><td>state (agent continues)</td></tr>
           <tr><td><code>sessions</code></td><td>state?</td><td>one line each: name, agent, state, running subagents, queued messages, last activity</td></tr>

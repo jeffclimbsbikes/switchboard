@@ -86,6 +86,53 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return (await client.callTool({ name, arguments: args })) as unknown as ToolResult;
 }
 
+describe("attachments over mcp", () => {
+  it("passes attachments through start and send, and documents them", async () => {
+    const m = stubManager();
+    const seen: unknown[] = [];
+    const manager: SessionManagerApi = {
+      ...m,
+      start: async (input, caller) => {
+        seen.push(["start", input]);
+        return m.start(input, caller);
+      },
+      send: async (s, msg, caller, opts) => {
+        seen.push(["send", s, msg, opts]);
+        return m.send(s, msg, caller, opts);
+      },
+    };
+    const client = await connect(manager);
+    const files = [
+      { data: "aGk=", name: "a.txt", media_type: "text/plain" },
+      { url: "https://files.example/pic.png" },
+    ];
+    await call(client, "start", { prompt: "look", attachments: files });
+    await call(client, "send", { session: "otter", message: "and this", attachments: files, now: true });
+    await call(client, "send", { session: "otter", message: "plain" });
+    expect(seen).toEqual([
+      ["start", { prompt: "look", attachments: files }],
+      ["send", "otter", "and this", { now: true, attachments: files }],
+      ["send", "otter", "plain", undefined],
+    ]);
+    const tools = (await client.listTools()).tools;
+    for (const name of ["start", "send"]) {
+      const schema = tools.find((t) => t.name === name)?.inputSchema.properties as Record<
+        string,
+        { description?: string }
+      >;
+      expect(schema.attachments?.description).toMatch(/inbox\//);
+      expect(schema.attachments?.description).toMatch(/url or data/);
+    }
+    expect(INSTRUCTIONS).toMatch(/attachments/);
+  });
+
+  it("refuses more than ten attachments", async () => {
+    const client = await connect(stubManager());
+    const eleven = Array.from({ length: 11 }, () => ({ data: "aGk=", name: "a" }));
+    expect((await call(client, "start", { prompt: "x", attachments: eleven })).isError).toBe(true);
+  });
+});
+
 describe("mcp server", () => {
   it("advertises the eight tools and instructions", async () => {
     const client = await connect(stubManager());

@@ -209,3 +209,43 @@ describe("host", () => {
     ).toThrow(/at most one default workspace per host; host "h" has a, b/);
   });
 });
+
+describe("agent workspace", () => {
+  const base = (agents: Record<string, unknown>) => ({
+    agents,
+    workspaces: {
+      here: "/srv/here",
+      there: { path: "/srv/there", host: "build-box" },
+    },
+  });
+
+  it("accepts a workspace on the agent's own host, for every driver", () => {
+    const c = parseConfig(
+      base({
+        a: { driver: "claude", workspace: "here" },
+        b: { driver: "acp", command: ["x"], host: "build-box", workspace: "there" },
+        c: { driver: "fake", workspace: "here" },
+      }),
+    );
+    expect(c.agents.a?.workspace).toBe("here");
+    expect(c.agents.b?.workspace).toBe("there");
+  });
+
+  it("rejects an unknown workspace id", () => {
+    expect(() => parseConfig(base({ a: { driver: "claude", workspace: "nope" } }))).toThrow(
+      /agents\.a\.workspace: unknown workspace "nope"; configured: here, there/,
+    );
+  });
+
+  it("rejects a workspace on another host than the agent", () => {
+    expect(() => parseConfig(base({ a: { driver: "claude", workspace: "there" } }))).toThrow(
+      /agent "a" runs on this machine, but workspace "there" is on build-box/,
+    );
+    expect(() =>
+      parseConfig(base({ a: { driver: "claude", host: "build-box", workspace: "here" } })),
+    ).toThrow(/agent "a" runs on build-box, but workspace "here" is on this machine/);
+    expect(() =>
+      parseConfig(base({ a: { driver: "claude", host: "other-box", workspace: "there" } })),
+    ).toThrow(/on other-box, but workspace "there" is on build-box/);
+  });
+});

@@ -77,6 +77,7 @@ const claudeAgent = z.object({
   append_system_prompt: z.string().optional(),
   run_as: unixUser.optional(),
   host: sshHost.optional(),
+  workspace: z.string().min(1).optional(),
   models,
   description,
   default: z.boolean().default(false),
@@ -89,6 +90,7 @@ const acpAgent = z.object({
   model: z.string().optional(),
   run_as: unixUser.optional(),
   host: sshHost.optional(),
+  workspace: z.string().min(1).optional(),
   models,
   description,
   default: z.boolean().default(false),
@@ -96,6 +98,7 @@ const acpAgent = z.object({
 
 const fakeAgent = z.object({
   driver: z.literal("fake"),
+  workspace: z.string().min(1).optional(),
   models,
   description,
   default: z.boolean().default(false),
@@ -244,6 +247,27 @@ export const configSchema = z
           code: "custom",
           path: ["agents", id, "host"],
           message: `agent "${id}" sets both host and run_as; choose one`,
+        });
+      }
+    }
+    for (const [id, a] of Object.entries(config.agents)) {
+      if (!a.workspace) continue;
+      const w = config.workspaces[a.workspace];
+      if (!w) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["agents", id, "workspace"],
+          message: `unknown workspace "${a.workspace}"; configured: ${Object.keys(config.workspaces).join(", ")}`,
+        });
+        continue;
+      }
+      const agentHost = "host" in a ? a.host : undefined;
+      const workspaceHost = typeof w === "string" ? undefined : w.host;
+      if (agentHost !== workspaceHost) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["agents", id, "workspace"],
+          message: `agent "${id}" runs ${agentHost ? `on ${agentHost}` : "on this machine"}, but workspace "${a.workspace}" is ${workspaceHost ? `on ${workspaceHost}` : "on this machine"}`,
         });
       }
     }

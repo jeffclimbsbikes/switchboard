@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Caller, SessionManagerApi } from "../core/api.js";
+import type { AttachmentInput, Caller, SessionManagerApi } from "../core/api.js";
 import { SwitchboardError } from "../core/api.js";
+import { MAX_ATTACHMENTS, MAX_INLINE_TOTAL_BYTES, MAX_URL_FILE_BYTES } from "../core/attachments.js";
 import type {
   HistoryEntry,
   ModelInfo,
@@ -24,11 +25,35 @@ How to work with it:
 - If the user wants to move on, that's fine: the agent keeps working and the user gets a notification when it finishes or needs them. sessions lists everything later.
 - To choose an agent or workspace, call agents when the user names a tool or model or you are unsure which fits, and pick by description; otherwise use the defaults. Tell the user which agent you used when it isn't the default. A session keeps its agent: start a new session to switch.
 - An agent with a host runs on that other machine, and its workspace must be on the same host (each agent and workspace lists its host, when it has one). To run something on a machine, pick an agent on that host; its default workspace is chosen from that host's workspaces.
+- To give an agent files (screenshots, documents, data), pass attachments to start or send: links as url (switchboard downloads them), small files inline as base64 data with a name. They land in inbox/ in the session's workspace and the agent is told their paths.
 - Start sessions on the agent's default model (its strongest). The agent hands heavy lifting to smaller subagents itself and checks their work. Pick a lighter model only when the user asks.
 - Use history when the user refers to earlier work ("the thing we built last month"): it searches live and archived sessions, and a session name returns its full summary.
 - You can send while a session is busy: the message is queued, any number can be, and they all go out together, in order, as the next turn once the current one ends. If the user wants it handled immediately ("interrupt", "stop and do this instead", "right now"), call send with now: true: it interrupts the current turn and delivers everything queued plus that message at once. Tell the user whether you queued or interrupted. While switchboard restarts, running turns finish and new messages queue; agents cut off by a restart carry on by themselves.
 - When the machine's instructions, skills or MCP servers changed, use refresh: it restarts idle sessions with their conversation intact, without sending a message.
 - Use stop only when the user asks (interrupt stops the current turn and keeps the queue; clear_queue drops queued messages; close ends the session).`;
+
+const attachmentsArg = z
+  .array(
+    z.object({
+      url: z
+        .string()
+        .optional()
+        .describe(
+          "http(s) link switchboard downloads (up to 50 MiB; must be reachable from the public internet, private and local addresses are refused).",
+        ),
+      data: z.string().optional().describe("Base64 file content, for small files you hold yourself."),
+      name: z
+        .string()
+        .optional()
+        .describe("File name. Required with data; with url it defaults to the link's file name."),
+      media_type: z.string().optional().describe("MIME type, if you know it (informational)."),
+    }),
+  )
+  .max(MAX_ATTACHMENTS)
+  .optional()
+  .describe(
+    `Files for the agent (up to ${MAX_ATTACHMENTS}), each with exactly one of url or data. Pass links as url; use data only for small files (${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB total inline, ${MAX_URL_FILE_BYTES / 1024 / 1024} MiB per download). Files are saved in inbox/ in the session's workspace on the agent's machine and the agent is told their paths.`,
+  );
 
 const sessionArg = z.string().describe("Session name, e.g. “otter”.");
 
@@ -208,7 +233,7 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
     {
       title: "What can run",
       description:
-        "List the coding agents and workspaces (repositories) this switchboard can use, with what each is for. An agent's host is the machine it runs on, and its workspace must be on that host. Call it to choose which agent or workspace fits a task.",
+        "List the coding agents and workspaces (repositories) this switchboard can use, with what each is for. An agent's host is the machine it runs on, and its workspace must be on that host; an agent may have its own default workspace. Call it to choose which agent or workspace fits a task.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -252,15 +277,23 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
           .string()
           .optional()
           .describe(
-            "Workspace id from the agents tool, on the agent's host (that host's default if omitted).",
+            "Workspace id from the agents tool, on the agent's host (the agent's own default workspace, else that host's default, if omitted).",
           ),
         model: z.string().optional().describe("Model id from the agents tool for the chosen agent."),
         title: z.string().optional().describe("Short title for the session list."),
+        attachments: attachmentsArg,
       },
     },
     wrap(
       async (
-        args: { prompt: string; agent?: string; workspace?: string; model?: string; title?: string },
+        args: {
+          prompt: string;
+          agent?: string;
+          workspace?: string;
+          model?: string;
+          title?: string;
+          attachments?: AttachmentInput[];
+        },
         caller,
       ) => settle(await manager.start(args, caller), caller),
     ),
@@ -279,12 +312,32 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
           .boolean()
           .optional()
           .describe("Interrupt the current turn and deliver this (with anything queued) right away."),
+        attachments: attachmentsArg,
       },
     },
-    wrap(async ({ session, message, now }: { session: string; message: string; now?: boolean }, caller) => {
-      const sent = await manager.send(session, message, caller, now ? { now: true } : undefined);
-      return sent.delivery === "queued" ? queuedResult(sent) : settle(sent, caller);
-    }),
+    wrap(
+      async (
+        {
+          session,
+          message,
+          now,
+          attachments,
+        }: { session: string; message: string; now?: boolean; attachments?: AttachmentInput[] },
+        caller,
+      ) => {
+        const opts = {
+          ...(now ? { now: true } : {}),
+          ...(attachments?.length ? { attachments } : {}),
+        };
+        const sent = await manager.send(
+          session,
+          message,
+          caller,
+          Object.keys(opts).length ? opts : undefined,
+        );
+        return sent.delivery === "queued" ? queuedResult(sent) : settle(sent, caller);
+      },
+    ),
   );
 
   server.registerTool(

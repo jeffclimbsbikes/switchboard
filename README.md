@@ -54,8 +54,8 @@ A `fake` driver exists for tests. Agents can optionally run as another Unix user
 | Tool | What it does |
 | --- | --- |
 | `agents` | configured agents (with their model catalogs) and workspaces, with descriptions, plus a usage hint |
-| `start` | new session on a task (optional `agent`, `workspace`, `model`, `title`); returns within ~10 s with its state |
-| `send` | follow-up in a session (resumes parked ones); queues while the session is busy; `now: true` interrupts and delivers everything queued plus the message |
+| `start` | new session on a task (optional `agent`, `workspace`, `model`, `title`, `attachments`); returns within ~10 s with its state |
+| `send` | follow-up in a session (resumes parked ones); queues while the session is busy; `now: true` interrupts and delivers everything queued plus the message; optional `attachments` |
 | `wait` | progress since a cursor: activity, a pending question, or the reply |
 | `respond` | answer a question or approval in the user's words ("blue", "2", "allow") |
 | `sessions` | everything, one line each (with how many subagents are running and how many messages are queued), optionally filtered by state |
@@ -101,7 +101,13 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `[archive]` | optional: summarize and remove old sessions; see Archive and history |
 | `[notify]` | `telegram = { token_env, chat }`, `ntfy = { url }`, `command`, `nag_after` |
 
-Agent keys: every agent takes `description` (max 300 characters), `models` and `default`. `claude` agents also take `executable` (defaults to the SDK's bundled or PATH `claude`), `model`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`; default `default`), `append_system_prompt`, `run_as` and `host`. `acp` agents take `command` (required), `env`, `model`, `run_as` and `host`. Without `[auth]` the login is `none`.
+Agent keys: every agent takes `description` (max 300 characters), `models` and `default`. `claude` agents also take `executable` (defaults to the SDK's bundled or PATH `claude`), `model`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`; default `default`), `append_system_prompt`, `run_as` and `host`. `acp` agents take `command` (required), `env`, `model`, `run_as` and `host`. Claude, ACP and fake agents also take `workspace`: the id of the workspace `start` uses when none is named (it must exist and be on the agent's host; a user who may not use it gets the host's default instead). Without `[auth]` the login is `none`.
+
+### Attachments
+
+`start` and `send` take `attachments`, up to 10 files, each with exactly one of `url` (http or https, downloaded by switchboard) or `data` (base64) plus `name` (required with `data`; with `url` it comes from the link or `Content-Disposition`) and an optional `media_type`. Files are saved in `inbox/` in the session's workspace on the machine the agent runs on (locally, as the `run_as` user, or over SSH), named `<UTC timestamp>-<clean name>`, and the turn text gets a short note listing their relative paths. They are saved before the session is created or the message is queued, so a failed attachment sends nothing and creates no session. The prompt or message must still be non-empty.
+
+Limits: inline data up to 8 MiB decoded per call; each download up to 50 MiB and 100 MiB per call, counted while streaming; 60 s per download; at most 5 redirects. Downloads only reach public internet addresses: loopback, private, link-local, CGNAT, multicast and unspecified addresses (including IPv4-mapped IPv6 forms) are refused for the first request and every redirect, so a client cannot use switchboard to reach the host's own network. Hand it links that are reachable from the public internet, or inline the file.
 
 ### Agents, workspaces and descriptions
 
