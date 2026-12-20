@@ -76,3 +76,23 @@ home = "~/src/my-project"
 # ntfy = { url = "https://ntfy.sh/your-topic" }
 # command = ["notify-send", "switchboard"]
 # nag_after = "10m"
+
+# Agents on other machines: run a switchboard there (see README: Peers) and add it here.
+# The front door lists the peer's agents, workspaces and sessions as its own over mutual TLS.
+# [[peers]]
+# id = "lab-box"
+# url = "https://192.0.2.10:8443"
+# ca = "/etc/switchboard/peers-ca.crt"
+# cert = "/etc/switchboard/front-door.crt"
+# key = "/etc/switchboard/front-door.key"
+
+# On the machine that has the agents: serve them to a front door, and optionally turn the MCP,
+# OAuth and dashboard listener off so that nothing but mutual TLS is reachable there.
+# [http]
+# enabled = false
+# [peer_server]
+# listen = "192.0.2.10:8443"
+# cert = "/etc/switchboard/peer.crt"
+# key = "/etc/switchboard/peer.key"
+# client_ca = "/etc/switchboard/peers-ca.crt"
+# allow_import = false                   # true only while `switchboard peers import` runs

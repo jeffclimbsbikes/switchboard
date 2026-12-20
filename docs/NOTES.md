@@ -481,3 +481,30 @@ them over HTTPS. Clients keep talking to one MCP endpoint and one dashboard.
   narrow, logged API; if the peer's agents run with bypassed permissions as a
   user with passwordless sudo, a front-door compromise is still a peer
   compromise. Limit what the peer serves to close that.
+
+### Peers: implementation notes (2026-12-20)
+
+- Code: `src/peer/` (`server.ts` the adapter, `client.ts`, `federation.ts`, `accounts.ts`, `events.ts`,
+  `check.ts`, `import.ts`), `src/serve.ts` opens the listeners. Config: `[peer_server]`, `[[peers]]`,
+  `[http] enabled`. Federation is used by `serve` and `stdio` when `[[peers]]` is set.
+- The peer API added `GET accounts` (the derived list, cheap) and `GET accounts/:id` (status, spawns the CLI)
+  to the spec's list; `POST accounts/:id/code` takes `{login_id, code}`. `GET sessions` returns the
+  dashboard's session rows with owners; the front door filters with `canSee` and strips owners for
+  restricted callers. `POST history` takes `restrict_to` (an email) so restricted callers only see their own.
+- `GET events` ids are `<boot>.<n>`: a reconnect with another boot or an id outside the ring (500) gets
+  `event: resync`, and the client refetches everything. Repeated events for one session in one state are
+  thinned to one per 2 s; attention (done, waiting, failed) is never dropped. Each event makes the front door
+  refetch the session list (debounced 1 s, at once for attention); every stream open and a 30 s timer do a
+  full refresh. The last good view of each peer is kept in `<state_dir>/peers/<id>.json`, so a restart
+  while a peer is down still lists its agents as unreachable.
+- Session names: `start` accepts `name` (`[a-z0-9-]`, max 40; `name_taken` if used). New error codes:
+  `name_taken`, `unreachable`. The front door tries up to six free names.
+- The client does not keep connections alive: a connection that closes right after the TLS handshake and
+  before any HTTP is reported as a refused certificate (TLS 1.3 clients finish the handshake before the
+  server checks theirs).
+- Import is the only database write the CLI does while the service is stopped; usage rows of the per-turn
+  ledger (`usage_turns`) stay behind (totals on the session row move). A moved idle session lands `parked`.
+- No database schema change: the store gained export/insert helpers only.
+- Not done: the front door does not forward `setDefaultModel` for peer agents (refused with a hint to change
+  it on the peer), and peer sessions have no per-peer benchmark/catalog beyond the peer's own model list.
+

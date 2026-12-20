@@ -39,8 +39,18 @@ const ERROR_CODES = new Set([
 ]);
 const ACCOUNT_CODES = new Set(["not_found", "bad_input", "no_url", "expired"]);
 
-export function classify(err: NodeJS.ErrnoException): PeerNetworkError {
+/**
+ * A peer that closes the connection right after the handshake, before any HTTP, is refusing our certificate:
+ * with TLS 1.3 the client finishes its side of the handshake before the server checks the client certificate.
+ */
+export function classify(err: NodeJS.ErrnoException, afterHandshake = false): PeerNetworkError {
   const code = err.code ?? "";
+  if (afterHandshake && (code === "ECONNRESET" || /hang up/.test(err.message))) {
+    return new PeerNetworkError(
+      "tls",
+      `the peer closed the connection after the TLS handshake: ${err.message}`,
+    );
+  }
   const text = err.message;
   if (code === "ECONNREFUSED" || code === "EHOSTUNREACH" || code === "ENETUNREACH" || code === "ENOTFOUND") {
     return new PeerNetworkError("refused", text);
@@ -77,7 +87,7 @@ export class PeerClient {
       cert: readFileSync(endpoint.cert),
       key: readFileSync(endpoint.key),
       minVersion: "TLSv1.3",
-      keepAlive: true,
+      keepAlive: false,
     });
   }
 
@@ -109,6 +119,7 @@ export class PeerClient {
   ): Promise<T> {
     const payload = opts.body === undefined ? undefined : Buffer.from(JSON.stringify(opts.body));
     return new Promise<T>((resolve, reject) => {
+      let secured = false;
       const req = request(
         {
           ...this.options(method, path, opts.query),
@@ -155,9 +166,14 @@ export class PeerClient {
         opts.timeoutMs ?? this.endpoint.timeout,
       );
       timer.unref();
+      req.on("socket", (socket) => {
+        socket.once("secureConnect", () => {
+          secured = true;
+        });
+      });
       req.on("error", (err) => {
         clearTimeout(timer);
-        reject(err instanceof PeerNetworkError ? err : classify(err));
+        reject(err instanceof PeerNetworkError ? err : classify(err, secured));
       });
       req.end(payload);
     });
@@ -173,6 +189,7 @@ export class PeerClient {
       clearTimeout(idle);
       handlers.onClose(error);
     };
+    let secured = false;
     const req = request(
       {
         ...this.options("GET", "events"),
@@ -218,7 +235,12 @@ export class PeerClient {
         res.on("error", (err) => finish(classify(err)));
       },
     );
-    req.on("error", (err) => finish(err instanceof PeerNetworkError ? err : classify(err)));
+    req.on("socket", (socket) => {
+      socket.once("secureConnect", () => {
+        secured = true;
+      });
+    });
+    req.on("error", (err) => finish(err instanceof PeerNetworkError ? err : classify(err, secured)));
     req.end();
     return {
       close: () => {

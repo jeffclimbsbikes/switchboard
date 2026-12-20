@@ -2,6 +2,7 @@ import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_proces
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { type Invocation, passthroughEnv } from "./run-as.js";
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export interface SshOptions {
   host: string;
   sshPath?: string;
@@ -18,11 +19,16 @@ const REMOTE_SCRIPT = [
   'exec "$@"',
 ].join("\n");
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-/** ssh joins its arguments into one string for the remote shell, so the whole command is quoted into a single argument. */
+/**
+ * ssh joins its arguments into one string for the remote shell, so the whole command is quoted into a single argument.
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export function sshInvocation(
   ssh: SshOptions,
   remote: string[],
@@ -50,7 +56,11 @@ export function sshInvocation(
   };
 }
 
-/** Runs `command args` in `cwd` (a path on the host; a leading `~` is the remote home) under the remote login shell. */
+/**
+ * Runs `command args` in `cwd` (a path on the host; a leading `~` is the remote home) under the remote login shell.
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export function sshExecInvocation(
   ssh: SshOptions,
   target: { cwd: string; command: string; args: string[]; env?: Record<string, string> },
@@ -62,12 +72,20 @@ export function sshExecInvocation(
   );
 }
 
-/** Runs a shell script on the host with positional arguments (`$0`, `$1`, ...). */
+/**
+ * Runs a shell script on the host with positional arguments (`$0`, `$1`, ...).
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export function sshScriptInvocation(ssh: SshOptions, script: string, args: string[] = []): Invocation {
   return sshInvocation(ssh, ["bash", "-lc", script, ...args]);
 }
 
-/** The environment run_as forwards, minus the local PATH: the remote login shell supplies its own. */
+/**
+ * The environment run_as forwards, minus the local PATH: the remote login shell supplies its own.
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export function sshEnv(
   env: Record<string, string | undefined>,
   explicit: Record<string, string> = {},
@@ -76,6 +94,7 @@ export function sshEnv(
   return { ...rest, ...explicit };
 }
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export function spawnClaudeOverSsh(
   ssh: SshOptions,
   cwd: string,
@@ -99,7 +118,11 @@ export function spawnClaudeOverSsh(
 
 const homes = new Map<string, Promise<string>>();
 
-/** The host's $HOME, asked once per host and kept; a failed lookup is retried next time. */
+/**
+ * The host's $HOME, asked once per host and kept; a failed lookup is retried next time.
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export function remoteHome(ssh: SshOptions): Promise<string> {
   const key = `${ssh.sshPath ?? "ssh"}\0${ssh.host}`;
   let home = homes.get(key);
@@ -118,13 +141,18 @@ export function remoteHome(ssh: SshOptions): Promise<string> {
   return home;
 }
 
-/** An absolute path on the host: a leading `~` becomes its $HOME (ACP agents require an absolute cwd). */
+/**
+ * An absolute path on the host: a leading `~` becomes its $HOME (ACP agents require an absolute cwd).
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export async function resolveRemotePath(ssh: SshOptions, path: string): Promise<string> {
   if (path !== "~" && !path.startsWith("~/")) return path;
   const home = await remoteHome(ssh);
   return path === "~" ? home : `${home}/${path.slice(2)}`;
 }
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export type HostProbe = "yes" | "no" | "unreachable";
 
 const PROBE_TIMEOUT_MS = 20_000;
@@ -139,7 +167,11 @@ const IS_DIRECTORY = [
   '[ -d "$d" ]',
 ].join("\n");
 
-/** Runs a test script on the host; ssh's own failures (exit 255, no answer in time) are `unreachable`, not `no`. */
+/**
+ * Runs a test script on the host; ssh's own failures (exit 255, no answer in time) are `unreachable`, not `no`.
+ *
+ * @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31.
+ */
 export function probeHost(ssh: SshOptions, script: string, args: string[] = []): HostProbe {
   const inv = sshScriptInvocation({ connectTimeout: 5, ...ssh }, script, args);
   const run = spawnSync(inv.command, inv.args, { stdio: "ignore", timeout: PROBE_TIMEOUT_MS });
@@ -147,10 +179,13 @@ export function probeHost(ssh: SshOptions, script: string, args: string[] = []):
   return run.status === 0 ? "yes" : "no";
 }
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export const hostReachable = (ssh: SshOptions): boolean => probeHost(ssh, "true") === "yes";
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export const hostHasCommand = (ssh: SshOptions, command: string): HostProbe =>
   probeHost(ssh, COMMAND_EXISTS, [command]);
 
+/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
 export const hostHasDirectory = (ssh: SshOptions, path: string): HostProbe =>
   probeHost(ssh, IS_DIRECTORY, [path]);

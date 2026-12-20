@@ -25,14 +25,12 @@ import { TerminalBenchBoard } from "./core/terminal-bench.js";
 import { type Db, openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { hostHasCommand, hostHasDirectory, hostReachable, type SshOptions } from "./drivers/ssh.js";
-import { createHttpApp, listGrants, revokeAll } from "./http/server.js";
+import { listGrants, revokeAll } from "./http/server.js";
 import { createMcpServer, VERSION } from "./mcp/server.js";
-import { splitListen } from "./net.js";
-import { FederatedAccounts } from "./peer/accounts.js";
 import { certWarnings, checkPeers } from "./peer/check.js";
 import { Federation } from "./peer/federation.js";
 import { importSessions } from "./peer/import.js";
-import { createPeerServer } from "./peer/server.js";
+import { openListeners } from "./serve.js";
 
 const USAGE = `switchboard ${VERSION} — MCP control plane for coding-agent sessions
 
@@ -292,27 +290,14 @@ async function main() {
   if (command === "serve") {
     const { db, manager } = boot(config);
     const federation = await frontDoor(config, manager);
-    const core = federation ?? manager;
-    const localAccounts = new AccountsService({ config });
-    const peerServer = config.peer_server
-      ? createPeerServer({ config, manager, accounts: localAccounts })
-      : undefined;
-    if (peerServer) {
-      const address = await peerServer.listen();
-      log(`peer API on https://${config.peer_server?.listen} (port ${address.port}, mutual TLS)`);
-    }
-    const server = config.http.enabled
-      ? createHttpApp({
-          config,
-          db,
-          createMcpServer: () => createMcpServer(core, { maxWaitMs: config.max_wait }),
-          dashboard: core,
-          accounts: federation ? new FederatedAccounts(localAccounts, federation) : localAccounts,
-        }).listen(splitListen(config.listen).port, splitListen(config.listen).host, () =>
-          log(`listening on http://${config.listen} (auth: ${config.auth.login})`),
-        )
-      : undefined;
-    if (!server) log("http disabled: only the peer API is listening");
+    const listeners = await openListeners({
+      config,
+      db,
+      manager,
+      federation,
+      accounts: new AccountsService({ config }),
+      log,
+    });
     let stopping = false;
     const stop = async () => {
       if (stopping) {
@@ -324,8 +309,7 @@ async function main() {
       const interrupted = await manager.drain();
       if (interrupted.length) log(`interrupted ${interrupted.join(", ")}; they continue after the restart`);
       log("shutting down");
-      server?.close();
-      await peerServer?.close();
+      await listeners.close();
       federation?.halt();
       await manager.shutdown();
       process.exit(0);

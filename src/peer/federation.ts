@@ -89,6 +89,7 @@ class PeerState {
   stream?: { close(): void };
   reconnect?: NodeJS.Timeout;
   sessionsTimer?: NodeJS.Timeout;
+  sessionsDue = 0;
   constructor(readonly client: PeerClient) {}
   get id(): string {
     return this.client.id;
@@ -284,12 +285,16 @@ export class Federation implements SessionManagerApi, DashboardApi {
     }
   }
 
-  private scheduleSessions(peer: PeerState): void {
-    if (peer.sessionsTimer || this.stopped) return;
+  private scheduleSessions(peer: PeerState, delay = SESSIONS_DEBOUNCE_MS): void {
+    if (this.stopped) return;
+    const due = Date.now() + delay;
+    if (peer.sessionsTimer && peer.sessionsDue <= due) return;
+    clearTimeout(peer.sessionsTimer);
+    peer.sessionsDue = due;
     peer.sessionsTimer = setTimeout(() => {
       peer.sessionsTimer = undefined;
       void this.refreshSessions(peer);
-    }, SESSIONS_DEBOUNCE_MS);
+    }, delay);
     peer.sessionsTimer.unref();
   }
 
@@ -298,7 +303,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
     peer.stream = peer.client.stream(peer.lastEventId, {
       onOpen: () => {
         peer.backoff = RECONNECT_MIN_MS;
-        if (!peer.reachable) this.markUp(peer);
+        void this.pull(peer);
       },
       onEvent: (e) => this.onStreamEvent(peer, e),
       onClose: (err) => {
@@ -343,7 +348,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
       row.updatedAt = change.updatedAt;
       if (change.owner) row.owner = change.owner;
     }
-    this.scheduleSessions(peer);
+    this.scheduleSessions(peer, change.attention ? 0 : SESSIONS_DEBOUNCE_MS);
     if (change.attention) {
       const owner = change.owner ?? row?.owner;
       const chat =
