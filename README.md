@@ -95,7 +95,10 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `[agents.<id>]` | `driver = "claude"`, `"acp"` or `"fake"`; see below |
 | `[workspaces]` | `id = "path"` or `id = { path, host, description, default }` |
 | `[auth]` | `login = "none"`, `"cloudflare-access"` (`team`, `aud`, `allow`) or `"dev"` (`email`) |
-| `[users."email"]` | per-user `agents`, `workspaces`, `notify_chat` |
+| `[users."email"]` | per-user `agents`, `workspaces`, `notify_chat` (with peers, the lists may also name a peer id) |
+| `[http]` | `enabled = false` turns off the MCP, OAuth and dashboard listener (a peer machine that only serves `[peer_server]`) |
+| `[peer_server]` | serve this machine's agents to a front door over mutual TLS: `listen`, `cert`, `key`, `client_ca`, `allow_import`, optional `id`; see Peers |
+| `[[peers]]` | machines this one is the front door for: `id`, `url`, `ca`, `cert`, `key`, optional `timeout`; see Peers |
 | `[usage.ollama]`, `[usage.claude]` | optional usage pollers |
 | `[rankings.artificial_analysis]` | optional: `api_key_env` for the Artificial Analysis intelligence and speed axes; see the model catalog |
 | `[archive]` | optional: summarize and remove old sessions; see Archive and history |
@@ -125,7 +128,11 @@ site = { path = "~/src/site", description = "My website", default = true }
 scratch = "~/scratch"          # the plain path form still works
 ```
 
-### Agents on another machine (`host`)
+### Agents on another machine (`host`, deprecated)
+
+> **Deprecated.** `host` (ssh) still works, prints a warning when the config loads and in `switchboard check`,
+> and is removed in the first release after 2027-03-31. Use [Peers](#peers-one-switchboard-per-machine)
+> instead; `switchboard peers import` moves existing host sessions.
 
 An agent with `host` runs on another machine over SSH, chosen per agent, so a client can say "run this on
 that box". `host` is an SSH destination (`build-box` or `user@build-box`: letters, digits, `.`, `_`, `-`,
@@ -161,6 +168,66 @@ box-site = { path = "~/src/site", host = "build-box", default = true }
 - Not available for host agents: the `[usage.claude]` probe (it only uses local agents), OpenCode's
   child-session watcher (its database is local; OpenCode subagents are tracked from tool calls instead)
   and reading or deleting the agent's own transcript when archiving.
+
+### Peers: one switchboard per machine
+
+Run a switchboard on every machine that has agents. One of them, the front door, lists its peers' agents,
+workspaces and sessions as its own and forwards calls to them over HTTPS with mutual TLS, so clients keep one
+MCP endpoint and one dashboard. A peer runs its own real drivers, so its transcript archive, usage probe and
+OpenCode child-session watcher work as on any local machine.
+
+On the machine with the agents (the peer), add a listener and, if nothing else should be reachable there,
+turn the HTTP listener off:
+
+```toml
+[http]
+enabled = false                 # no MCP, OAuth or dashboard listener at all
+
+[peer_server]
+listen = "192.0.2.10:8443"      # the private link; only mutual TLS is served here
+cert = "/etc/switchboard/peer.crt"
+key = "/etc/switchboard/peer.key"
+client_ca = "/etc/switchboard/peers-ca.crt"   # only certificates from this CA may connect
+allow_import = false            # true only while running `switchboard peers import`
+# id = "lab-box"                # optional, reported in hello
+```
+
+On the front door:
+
+```toml
+[[peers]]
+id = "lab-box"
+url = "https://192.0.2.10:8443"
+ca = "/etc/switchboard/peers-ca.crt"          # pins the peer's server certificate
+cert = "/etc/switchboard/front-door.crt"      # presented to the peer
+key = "/etc/switchboard/front-door.key"
+# timeout = "10s"
+```
+
+Make the CA, the peer's server certificate (its address in the subject alternative names) and the front
+door's client certificate with any tool (openssl, step, ...). Peer ids are letters, digits, `-` and `_`.
+
+- Agents and workspaces keep the ids the peer gives them, with `host` set to the peer id, so an agent's
+  workspace must be on the same peer (as with `host`). An id already used locally or by an earlier peer is
+  dropped from the federation and reported by `check`.
+- Per-user rules (`agents`, `workspaces`, session ownership) are enforced on the front door before anything is
+  forwarded; the peer records the caller's email as the session's owner. A `users` list may name a peer id to
+  allow all of that peer's agents or workspaces.
+- A session name used both locally and on a peer shows the peer's as `<name>@<peer>`; that form is always
+  accepted.
+- When a peer is not answering, its agents, workspaces and sessions stay listed from the last view marked
+  `unreachable`, and calls that need it fail with `unreachable`. The sessions keep running there.
+- Notifications for a peer's sessions are sent by the front door (the owner's chat, as for local ones). A
+  peer with its own `[notify]` also notifies for itself.
+- `switchboard check` reports each peer as answering, unreachable, TLS refused or version mismatched, lists
+  dropped ids, and warns when a configured certificate expires within 30 days.
+- To move sessions from the old `host` setup: set `allow_import = true` on the peer, stop the front door,
+  run `switchboard peers import <peer-id> --dry-run`, then without `--dry-run`, then remove the `host`
+  agents from the config and start it again. Only parked, idle, failed and closed sessions move (working
+  ones are skipped and listed); they keep their names, owners and conversation ids and resume on the peer.
+
+Anyone holding the front door's client certificate can start any agent the peer serves with that agent's
+permissions, so limit what a peer serves.
 
 ### Models
 

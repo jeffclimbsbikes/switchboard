@@ -103,6 +103,7 @@ dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
 .drv-acp{color:#6cc6d9;border-color:rgba(108,198,217,.45)}
 .drv-fake{color:var(--silk-3)}
 .b-default{color:var(--copper-hi);border-color:var(--copper)}
+.b-down{color:#e07a5f;border-color:#e07a5f}
 .b-ro{color:var(--good);border-color:rgba(126,224,138,.4)}
 .b-destr{color:var(--bad);border-color:rgba(255,107,94,.5)}
 .b-req{color:var(--warn);border-color:rgba(255,194,74,.45)}
@@ -497,7 +498,7 @@ __LOGIN_HTML__
     var d = driverOf(id);
     return h("span", { class: "badge drv-" + d, title: d ? "driver: " + d : "" }, id);
   }
-  function pill(st) { return h("span", { class: "pill s-" + st }, st); }
+  function pill(st, down) { return h("span", { class: "pill s-" + st, title: down ? "its machine is not answering; last known state" : null }, down ? st + " · unreachable" : st); }
 
   function postJson(url, body) {
     return fetch(url, {
@@ -715,7 +716,7 @@ __LOGIN_HTML__
       h("span", { class: "livedot" + (s.live ? " on" : "") }),
       h("span", { class: "name" }, s.name),
       agentBadge(s.agent),
-      pill(s.state),
+      pill(s.state, s.unreachable),
       subsBadge(s),
       queuedBadge(s),
       h("span", { class: "sp" }),
@@ -769,7 +770,7 @@ __LOGIN_HTML__
         h("span", { class: "livedot" + (s.live ? " on" : ""), title: s.live ? "process running" : "no process" }),
         h("span", { class: "name" }, s.name),
         agentBadge(s.agent),
-        pill(s.state),
+        pill(s.state, s.unreachable),
         subsBadge(s),
         queuedBadge(s),
         h("span", { class: "sp" }),
@@ -1022,7 +1023,7 @@ __LOGIN_HTML__
       h("div", { class: "ic-body" },
         h("div", { class: "refdes2" }, "U" + (i + 1) + " · " + a.driver + " · " + a.id),
         h("div", { class: "ic-top" },
-          h("div", { class: "ic-name" }, a.id, a.default ? h("span", { class: "badge b-default" }, "default") : null),
+          h("div", { class: "ic-name" }, a.id, a.default ? h("span", { class: "badge b-default" }, "default") : null, a.unreachable ? h("span", { class: "badge b-down" }, "unreachable") : null),
           h("div", { class: "ic-live" + (a.live > 0 ? " on" : "") }, h("b", null, a.live), h("span", null, a.live === 1 ? "live session" : "live sessions"))),
         h("div", { class: "ic-spec" }, h("i", null, "driver "), a.driver, h("i", null, " · "), a.model || "model: agent default",
           a.runAs ? [h("i", null, " · run_as "), a.runAs] : null,
@@ -1048,7 +1049,7 @@ __LOGIN_HTML__
     kids.push(sublab("Workspaces", state.workspaces.length));
     kids.push(h("div", { class: "wsrow" }, state.workspaces.map(function (w) {
       return h("div", { class: "wchip" }, h("i", { class: "pin" }),
-        h("div", { class: "wn" }, w.id, w.default ? h("span", { class: "badge b-default" }, "default") : null),
+        h("div", { class: "wn" }, w.id, w.default ? h("span", { class: "badge b-default" }, "default") : null, w.unreachable ? h("span", { class: "badge b-down" }, "unreachable") : null),
         h("div", { class: "wp" }, (w.host ? w.host + ":" : "") + w.path),
         w.description ? h("div", { class: "wd" }, w.description) : null);
     })));
@@ -1552,7 +1553,7 @@ __LOGIN_HTML__
     var head = clear($("dhead"));
     head.appendChild(h("span", { class: "livedot" + (s.live ? " on" : ""), title: s.live ? "process running" : "no process" }));
     head.appendChild(h("span", { class: "name" }, s.name));
-    head.appendChild(pill(s.state));
+    head.appendChild(pill(s.state, s.unreachable));
     head.appendChild(h("span", { class: "sp" }));
     head.appendChild(h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeDrawer }, "×"));
     var meta = clear($("dmeta"));

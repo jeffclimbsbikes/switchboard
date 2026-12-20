@@ -189,9 +189,61 @@ function toEvent(session: string, r: Raw): StoredEvent {
   };
 }
 
+/** Everything that makes a session resumable on another machine: its row, event log and queued messages. */
+export interface SessionBundle {
+  row: SessionRow;
+  events: { seq: number; at: string; data: StoredEventData }[];
+  queue: { at: string; text: string }[];
+}
+
 export class SessionStore {
+  /** Called with the session name after a row is created or updated. */
+  onWrite?: (name: string) => void;
+
   constructor(private readonly db: Db) {
     migrate(db);
+  }
+
+  bundle(name: string): SessionBundle | undefined {
+    const row = this.get(name);
+    if (!row) return undefined;
+    return {
+      row,
+      events: this.eventsAfter(name, 0).map((e) => ({ seq: e.seq, at: e.at, data: e.data })),
+      queue: this.queue(name).map((q) => ({ at: q.at, text: q.text })),
+    };
+  }
+
+  /** Inserts a session moved from another store, keeping event seqs, usage totals and timestamps. */
+  insertBundle(bundle: SessionBundle): void {
+    const { row, events, queue } = bundle;
+    this.db.exec("BEGIN");
+    try {
+      this.create(row);
+      this.db
+        .prepare(
+          `UPDATE sessions SET turns = ?, cost_usd = ?, tokens_input = ?, tokens_output = ?,
+           tokens_cache_read = ?, tokens_cache_write = ? WHERE name = ?`,
+        )
+        .run(
+          row.usage?.turns ?? 0,
+          row.usage?.costUsd ?? 0,
+          row.usage?.input ?? 0,
+          row.usage?.output ?? 0,
+          row.usage?.cacheRead ?? 0,
+          row.usage?.cacheWrite ?? 0,
+          row.name,
+        );
+      const insert = this.db.prepare(
+        "INSERT INTO events (session, seq, at, kind, data) VALUES (?, ?, ?, ?, ?)",
+      );
+      for (const e of events) insert.run(row.name, e.seq, e.at, e.data.type, JSON.stringify(e.data));
+      for (const q of queue) this.enqueue(row.name, q.text, q.at);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
   }
 
   create(row: SessionRow): void {
@@ -215,6 +267,7 @@ export class SessionStore {
         row.lastActivity ?? null,
         row.owner ?? null,
       );
+    this.onWrite?.(row.name);
   }
 
   get(name: string): SessionRow | undefined {
@@ -252,6 +305,7 @@ export class SessionStore {
     }
     const row = this.get(name);
     if (!row) throw new Error(`no such session: ${name}`);
+    if (sets.length > 0) this.onWrite?.(name);
     return row;
   }
 

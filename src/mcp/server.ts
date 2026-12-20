@@ -24,7 +24,7 @@ How to work with it:
 - When a turn ends (state "idle"), tell the user the outcome in a sentence or two: what was done, the URL if there is one, and anything the agent flagged. Follow-ups go to the same session with send; it keeps its context.
 - If the user wants to move on, that's fine: the agent keeps working and the user gets a notification when it finishes or needs them. sessions lists everything later.
 - To choose an agent or workspace, call agents when the user names a tool or model or you are unsure which fits, and pick by description; otherwise use the defaults. Tell the user which agent you used when it isn't the default. A session keeps its agent: start a new session to switch.
-- An agent with a host runs on that other machine, and its workspace must be on the same host (each agent and workspace lists its host, when it has one). To run something on a machine, pick an agent on that host; its default workspace is chosen from that host's workspaces.
+- An agent with a host runs on that other machine, and its workspace must be on the same host (each agent and workspace lists its host, when it has one). To run something on a machine, pick an agent on that host; its default workspace is chosen from that host's workspaces. A machine that is marked unreachable is not answering right now: its sessions keep running there and come back when it does, so tell the user instead of retrying in a loop.
 - To give an agent files (screenshots, documents, data), pass attachments to start or send: links as url (switchboard downloads them), small files inline as base64 data with a name. They land in inbox/ in the session's workspace and the agent is told their paths.
 - Start sessions on the agent's default model (its strongest). The agent hands heavy lifting to smaller subagents itself and checks their work. Pick a lighter model only when the user asks.
 - Use history when the user refers to earlier work ("the thing we built last month"): it searches live and archived sessions, and a session name returns its full summary.
@@ -247,14 +247,23 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
           a.id,
           a.default,
           a.description,
-          [a.model ? `model ${a.model}` : "", a.host ? `runs on ${a.host}` : ""]
+          [
+            a.model ? `model ${a.model}` : "",
+            a.host ? `runs on ${a.host}` : "",
+            a.unreachable ? "NOT ANSWERING right now" : "",
+          ]
             .filter(Boolean)
             .join(" · ") || undefined,
         ),
         ...(a.models ?? []).map(describeModel),
       ]);
       const workspaceLines = workspaces.map((w) =>
-        line(w.id, w.default, w.description, w.host ? `${w.path} on ${w.host}` : w.path),
+        line(
+          w.id,
+          w.default,
+          w.description,
+          `${w.host ? `${w.path} on ${w.host}` : w.path}${w.unreachable ? " · NOT ANSWERING right now" : ""}`,
+        ),
       );
       const usage = manager.usageHint?.(caller);
       return result(
@@ -372,7 +381,9 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
           },
           caller,
         );
-        const view = manager.list(undefined, caller).find((s) => s.session === session);
+        const sessions = manager.list(undefined, caller);
+        const view =
+          sessions.find((s) => s.session === w.session) ?? sessions.find((s) => s.session === session);
         if (!view) throw new SwitchboardError(`No session named “${session}”.`, "not_found");
         return report(view, w);
       },
@@ -413,7 +424,7 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
         ? list
             .map(
               (s) =>
-                `${s.session}: ${s.state}${s.pending ? " (needs you)" : ""}${s.subagents?.running ? ` · ${s.subagents.running} subagent${s.subagents.running === 1 ? "" : "s"} running` : ""}${s.queued ? ` · ${s.queued} queued` : ""} · ${s.agent} — ${s.title}`,
+                `${s.session}: ${s.state}${s.pending ? " (needs you)" : ""}${s.subagents?.running ? ` · ${s.subagents.running} subagent${s.subagents.running === 1 ? "" : "s"} running` : ""}${s.queued ? ` · ${s.queued} queued` : ""}${s.unreachable ? " · its machine is not answering (last known state)" : ""} · ${s.agent} — ${s.title}`,
             )
             .join("\n")
         : "No sessions.";
@@ -446,7 +457,13 @@ export function createMcpServer(manager: SessionManagerApi, opts: { maxWaitMs: n
           : found.entries.length
             ? found.entries.map(describeHistory).join("\n\n")
             : "Nothing found.";
-        return result(text, { entries: found.entries });
+        const down = found.unreachable?.length
+          ? `\n\nNot searched (not answering): ${found.unreachable.join(", ")}.`
+          : "";
+        return result(`${text}${down}`, {
+          entries: found.entries,
+          ...(found.unreachable?.length ? { unreachable: found.unreachable } : {}),
+        });
       }),
     );
   }

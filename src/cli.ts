@@ -9,11 +9,13 @@ import {
   arenaRefs,
   type Config,
   defaultConfigPath,
+  deprecations,
   loadConfig,
   priceRefs,
   tbenchRefs,
   workspaces,
 } from "./config.js";
+import { AccountsService } from "./core/accounts.js";
 import { ArchiveService } from "./core/archive.js";
 import { createNotifier } from "./core/notifier.js";
 import { PriceBook } from "./core/pricing.js";
@@ -23,8 +25,12 @@ import { TerminalBenchBoard } from "./core/terminal-bench.js";
 import { type Db, openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { hostHasCommand, hostHasDirectory, hostReachable, type SshOptions } from "./drivers/ssh.js";
-import { createHttpApp, listGrants, revokeAll } from "./http/server.js";
+import { listGrants, revokeAll } from "./http/server.js";
 import { createMcpServer, VERSION } from "./mcp/server.js";
+import { certWarnings, checkPeers } from "./peer/check.js";
+import { Federation } from "./peer/federation.js";
+import { importSessions } from "./peer/import.js";
+import { openListeners } from "./serve.js";
 
 const USAGE = `switchboard ${VERSION} — MCP control plane for coding-agent sessions
 
@@ -35,6 +41,7 @@ usage: switchboard <command> [--config <file>]
   check    validate the config and look for the agent executables
   grants   list connected clients; --revoke signs them all out
   archive  summarize old sessions into the archive and remove them; --dry-run lists them
+  peers import <peer>  move this machine's sessions of agents <peer> now serves to it; --dry-run lists them
 
 config: --config, $SWITCHBOARD_CONFIG, or ~/.config/switchboard/config.toml`;
 
@@ -74,10 +81,20 @@ function boot(config: Config) {
   return { db, manager };
 }
 
-export function splitListen(listen: string): { host: string; port: number } {
-  const m = /^(?:\[(.+)\]|([^:]+)):(\d+)$/.exec(listen);
-  if (!m) throw new Error(`listen must be host:port, got ${listen}`);
-  return { host: (m[1] ?? m[2]) as string, port: Number(m[3]) };
+async function frontDoor(config: Config, manager: SessionManager): Promise<Federation | undefined> {
+  if (config.peers.length === 0) return undefined;
+  const federation = new Federation({
+    config,
+    local: manager,
+    notifier: createNotifier(config.notify),
+    cacheDir: join(config.state_dir, "peers"),
+  });
+  await federation.connectPeers();
+  for (const problem of federation.problems()) log(`warning: ${problem}`);
+  for (const peer of federation.status()) {
+    log(`peer ${peer.id}: ${peer.reachable ? "answering" : `not answering (${peer.reason ?? "unknown"})`}`);
+  }
+  return federation;
 }
 
 function onPath(cmd: string): boolean {
@@ -92,8 +109,9 @@ function onPath(cmd: string): boolean {
   });
 }
 
-function check(config: Config): boolean {
+async function check(config: Config): Promise<boolean> {
   let ok = true;
+  for (const line of deprecations(config)) console.log(`warning: ${line}`);
   const ssh = (host: string): SshOptions => ({ host });
   const reachable = new Map<string, boolean>();
   const isUp = (host: string) => {
@@ -150,6 +168,15 @@ function check(config: Config): boolean {
       `archive: after ${Math.round(config.archive.after / 86_400_000)}d → ${archiveDir(config)} (summarizer ${config.archive.summarizer.agent})`,
     );
   }
+  const peers = await checkPeers(config);
+  ok &&= peers.ok;
+  for (const line of peers.lines) console.log(line);
+  if (config.peer_server) {
+    console.log(
+      `peer_server: ${config.peer_server.listen}${config.peer_server.allow_import ? " (imports allowed)" : ""}${config.http.enabled ? "" : " · http disabled"}`,
+    );
+  }
+  for (const line of certWarnings(config)) console.log(`warning: ${line}`);
   console.log(
     `auth: ${config.auth.login} · listen ${config.listen}${config.public_url ? ` · ${config.public_url}` : ""}`,
   );
@@ -173,7 +200,7 @@ async function main() {
   const config = loadConfig(values.config ?? defaultConfigPath());
 
   if (command === "check") {
-    process.exitCode = check(config) ? 0 : 1;
+    process.exitCode = (await check(config)) ? 0 : 1;
     return;
   }
 
@@ -222,11 +249,35 @@ async function main() {
     return;
   }
 
+  if (command === "peers") {
+    if (positionals[1] !== "import" || !positionals[2]) {
+      console.error(USAGE);
+      process.exitCode = 2;
+      return;
+    }
+    const dryRun = values["dry-run"] === true;
+    const report = await importSessions({
+      config,
+      db: openDb(join(config.state_dir, "switchboard.db")),
+      peerId: positionals[2],
+      dryRun,
+    });
+    console.log(
+      `${dryRun ? "would move" : "moved"} ${report.moved.length} session(s)${report.moved.length ? `: ${report.moved.join(", ")}` : ""}`,
+    );
+    for (const s of report.skipped) console.log(`  skipped ${s.name} (${s.state}): ${s.reason}`);
+    for (const f of report.failed) console.error(`  failed ${f.name}: ${f.error}`);
+    process.exitCode = report.failed.length ? 1 : 0;
+    return;
+  }
+
   if (command === "stdio") {
     const { manager } = boot(config);
-    const server = createMcpServer(manager, { maxWaitMs: config.max_wait });
+    const federation = await frontDoor(config, manager);
+    const server = createMcpServer(federation ?? manager, { maxWaitMs: config.max_wait });
     await server.connect(new StdioServerTransport());
     const stop = async () => {
+      federation?.halt();
       await manager.shutdown();
       process.exit(0);
     };
@@ -238,16 +289,15 @@ async function main() {
 
   if (command === "serve") {
     const { db, manager } = boot(config);
-    const app = createHttpApp({
+    const federation = await frontDoor(config, manager);
+    const listeners = await openListeners({
       config,
       db,
-      createMcpServer: () => createMcpServer(manager, { maxWaitMs: config.max_wait }),
-      dashboard: manager,
+      manager,
+      federation,
+      accounts: new AccountsService({ config }),
+      log,
     });
-    const { host, port } = splitListen(config.listen);
-    const server = app.listen(port, host, () =>
-      log(`listening on http://${config.listen} (auth: ${config.auth.login})`),
-    );
     let stopping = false;
     const stop = async () => {
       if (stopping) {
@@ -259,7 +309,8 @@ async function main() {
       const interrupted = await manager.drain();
       if (interrupted.length) log(`interrupted ${interrupted.join(", ")}; they continue after the restart`);
       log("shutting down");
-      server.close();
+      await listeners.close();
+      federation?.halt();
       await manager.shutdown();
       process.exit(0);
     };

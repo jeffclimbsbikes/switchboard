@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
 import type { Config } from "../../config.js";
-import { type AccountError, type AccountsService, AccountError as Err } from "../../core/accounts.js";
+import { type AccountError, type AccountsApi, AccountError as Err } from "../../core/accounts.js";
 import type { Caller } from "../../core/api.js";
 import { resolveAccess } from "../../core/policy.js";
 
@@ -21,13 +21,15 @@ function sameOrigin(config: Config, req: Request): boolean {
 }
 
 /** Claude login routes under /dashboard/api/accounts. Mount after the dashboard's identity middleware. */
-export function loginRouter(config: Config, accounts: AccountsService): Router {
+export function loginRouter(config: Config, accounts: AccountsApi): Router {
   const router = express.Router();
   const callerOf = (res: Response) => res.locals.caller as Caller;
 
   const visible = (res: Response) => {
     const access = resolveAccess(config, callerOf(res));
-    return accounts.accounts().filter((a) => a.agents.some((id) => access.agents.includes(id)));
+    return accounts
+      .accounts()
+      .filter((a) => (a.peer ? !access.restricted : a.agents.some((id) => access.agents.includes(id))));
   };
 
   const withAccount = (req: Request, res: Response, next: NextFunction) => {

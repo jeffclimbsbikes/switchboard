@@ -99,7 +99,7 @@
 </header>
 
 <nav class="toc" aria-label="Sections"><div class="wrap">
-  <a href="#system">The whole system</a><a href="#conversation">A conversation</a><a href="#inside">Inside</a>
+  <a href="#system">The whole system</a><a href="#conversation">A conversation</a><a href="#inside">Inside</a><a href="#peers">Peers</a>
   <a href="#tools">Tools &amp; config</a><a href="#more">Dashboard, models, people</a><a href="#lifecycle">Lifecycle</a><a href="#auth">Auth &amp; Cloudflare</a>
   <a href="#testing">Testing</a><a href="#prior-art">Prior art</a><a href="#plan">Unknowns &amp; plan</a>
 </div></nav>
@@ -131,6 +131,27 @@
     <a class="zoom" href="diagrams/3-inside.svg" target="_blank" rel="noopener"><img src="diagrams/3-inside.svg" alt="Layers: edge, tools, core, driver interface, drivers; a turn path and a question path"></a>
     <figcaption><span>Blue path: a turn · amber path: a question</span><a href="diagrams/3-inside.drawio" download>3-inside.drawio</a></figcaption>
   </figure>
+</section>
+
+<section id="peers">
+  <h2>Peers on other machines</h2>
+  <p class="sub">Decided 2026-12-20. Every machine runs its own switchboard with local agents only; one of them, the front door, lists its peers' agents, workspaces and sessions as its own. Replaces <code>host</code> (ssh).</p>
+  <figure id="fig-peers">
+    <a class="zoom" href="diagrams/8-peers.svg" target="_blank" rel="noopener"><img src="diagrams/8-peers.svg" alt="Chat client, front door with policy and federation, a mutual-TLS peer link, and a peer switchboard with its own manager, drivers and local agents; the old ssh path greyed out"></a>
+    <figcaption><span>Solid: proposed · dashed grey: deprecated ssh path</span><a href="diagrams/8-peers.drawio" download>8-peers.drawio</a></figcaption>
+  </figure>
+  <ul>
+    <li><b>Boundary:</b> a <code>Federation</code> implements the manager interface and routes each call to the local manager or a <code>PeerClient</code>. The peer is a thin HTTP adapter over its own unchanged manager and drivers.</li>
+    <li><b>API:</b> <code>/peer/v1</code>, JSON over HTTPS, one route per manager method plus <code>GET events</code> (SSE). No route runs a command or reads a file; a caller can only pick a configured agent and workspace.</li>
+    <li><b>Auth:</b> mutual TLS on a private link, each side trusting only a CA made for peers. No shared secret; <code>check</code> warns 30 days before a certificate expires.</li>
+    <li><b>Identity:</b> the front door enforces every per-user rule, then forwards <code>on_behalf_of</code>; the peer records it as session owner and does not parse OAuth tokens.</li>
+    <li><b>Cursors and streams:</b> a session lives on one machine, so cursors are that machine's event seqs and <code>wait</code> is forwarded as a long-poll. SSE keeps the front door's cached view, notifications and liveness fresh.</li>
+    <li><b>Peer down:</b> its agents and sessions stay listed, marked <code>unreachable</code>; calls fail fast with a speakable error, and its sessions keep running there.</li>
+    <li><b>Local again:</b> transcript archive, usage probe and the OpenCode child-session watcher work, because the files are on the peer.</li>
+    <li><b>Migration:</b> <code>switchboard peers import</code> moves idle <code>host</code> sessions to the peer, keeping names, owners and conversation ids.</li>
+    <li><b>ssh deprecated:</b> <code>host</code> keeps working with a warning and is removed after 2027-03-31.</li>
+    <li><b>Caveat:</b> a stolen front-door certificate can start any agent the peer serves, with that agent's permissions. If it runs bypassed as a user with sudo, that is a peer compromise: limit what the peer serves.</li>
+  </ul>
 </section>
 
 <section id="tools">

@@ -50,7 +50,13 @@ import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
 import type { PriceBook } from "./pricing.js";
 import type { BenchSource } from "./rankings.js";
-import { type QueuedRow, type SessionRow, SessionStore, type StoredEvent } from "./store.js";
+import {
+  type QueuedRow,
+  type SessionBundle,
+  type SessionRow,
+  SessionStore,
+  type StoredEvent,
+} from "./store.js";
 import { UsageService } from "./usage.js";
 
 export interface SessionManagerOptions {
@@ -99,6 +105,18 @@ interface LaunchInfo {
 }
 
 type Waiter = () => void;
+
+/** A session changed: what a peer's event stream carries. `attention` marks done, waiting and failed. */
+export interface SessionChange {
+  name: string;
+  state: SessionState;
+  updatedAt: string;
+  owner?: string;
+  attention?: { kind: "done" | "waiting" | "failed"; text: string };
+}
+
+const NAME_SHAPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const IMPORTABLE: SessionState[] = ["parked", "idle", "failed", "closed"];
 
 const NOTE_CHARS = 300;
 const LAUNCH_RETRY_WINDOW_MS = 10_000;
@@ -156,6 +174,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private readonly live = new Map<string, Proc>();
   private readonly waiters = new Map<string, Set<Waiter>>();
   private draining = false;
+  private readonly changeListeners = new Set<(change: SessionChange) => void>();
   private readonly recovered: Promise<void>;
 
   constructor(options: SessionManagerOptions) {
@@ -165,6 +184,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.now = options.now ?? (() => new Date());
     this.attachmentOptions = { now: this.now, ...options.attachments };
     this.store = new SessionStore(options.db);
+    this.store.onWrite = (name) => this.changed(name);
     this.prices = options.prices;
     this.bench = options.bench;
     this.usage = options.usage ?? new UsageService({ config: options.config, db: options.db, now: this.now });
@@ -190,6 +210,92 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
 
   get isDraining(): boolean {
     return this.draining;
+  }
+
+  /** Calls `listener` whenever a session's row changes, and with `attention` when it needs someone. Returns the unsubscribe. */
+  onChange(listener: (change: SessionChange) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  private changed(name: string, attention?: SessionChange["attention"]): void {
+    if (this.changeListeners.size === 0) return;
+    const row = this.store.get(name);
+    if (!row) return;
+    const change: SessionChange = {
+      name,
+      state: row.state,
+      updatedAt: row.updatedAt,
+      ...(row.owner && { owner: row.owner }),
+      ...(attention && { attention }),
+    };
+    for (const listener of [...this.changeListeners]) listener(change);
+  }
+
+  /** Every session as the dashboard lists it, owners included; for a peer's front door, which applies its own access rules. */
+  dashboardSessions(): DashboardSession[] {
+    const access = resolveAccess(this.config, {});
+    const counts = this.store.subagentCounts();
+    const queues = this.store.queueCounts();
+    const rows = this.store.list();
+    const shown = rows.filter((r) => r.state !== "closed");
+    const closed = rows.filter((r) => r.state === "closed").slice(-DASHBOARD_CLOSED_SHOWN);
+    return [...shown, ...closed].map((row) =>
+      this.dashboardSession(row, access, row.state !== "closed", counts, queues),
+    );
+  }
+
+  /** Search past work with the visibility of `restrictTo` (an owner's email), or of everyone when omitted. */
+  async historyFor(input: HistoryQuery, restrictTo?: string): Promise<HistoryResult> {
+    const access = restrictTo
+      ? { ...resolveAccess(this.config, {}), restricted: true, email: restrictTo }
+      : resolveAccess(this.config, {});
+    return this.historyService.find(input, access);
+  }
+
+  exportSession(name: string): SessionBundle | undefined {
+    return this.store.bundle(name);
+  }
+
+  /**
+   * Adopts a session moved from another switchboard: parked, idle, failed or closed ones only. The agent and
+   * workspace must be configured here; the session resumes on its next send with the same conversation.
+   */
+  importSession(bundle: SessionBundle): SessionView {
+    const { row } = bundle;
+    const text = (v: unknown) => typeof v === "string" && v.length > 0;
+    if (
+      !row ||
+      !["name", "agent", "workspace", "title", "createdAt", "updatedAt"].every((k) =>
+        text((row as never)[k]),
+      ) ||
+      !Array.isArray(bundle.events) ||
+      !Array.isArray(bundle.queue)
+    ) {
+      throw new SwitchboardError("That is not a session bundle.", "bad_input");
+    }
+    if (!IMPORTABLE.includes(row.state)) {
+      throw new SwitchboardError(
+        `${row.name} is ${row.state}; only idle, parked, failed or closed sessions move.`,
+      );
+    }
+    if (!NAME_SHAPE.test(row.name)) throw new SwitchboardError(`${row.name} is not a valid session name.`);
+    if (this.store.get(row.name)) {
+      throw new SwitchboardError(`A session called ${row.name} already exists here.`, "name_taken");
+    }
+    if (!this.config.agents[row.agent]) {
+      throw new SwitchboardError(`This machine has no agent called ${row.agent}.`, "not_found");
+    }
+    const workspace = configWorkspaces(this.config).find((w) => w.id === row.workspace && !w.host);
+    if (!workspace) {
+      throw new SwitchboardError(`This machine has no workspace called ${row.workspace}.`, "not_found");
+    }
+    const { carryOn: _carryOn, ...rest } = row;
+    this.store.insertBundle({
+      ...bundle,
+      row: { ...rest, cwd: workspace.path, state: row.state === "idle" ? "parked" : row.state },
+    });
+    return this.view(row.name);
   }
 
   agents(caller?: Caller): AgentInfo[] {
@@ -442,10 +548,19 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       );
     }
 
+    if (input.name !== undefined) {
+      if (!NAME_SHAPE.test(input.name)) {
+        throw new SwitchboardError(`${input.name} is not a valid session name.`, "bad_input");
+      }
+      if (this.store.get(input.name)) {
+        throw new SwitchboardError(`A session called ${input.name} already exists.`, "name_taken");
+      }
+    }
+
     await this.ensureCapacity();
 
     const note = attachmentNote(await this.saveAttachments(agent, workspace.path, input.attachments));
-    const name = pickName(this.store.names());
+    const name = input.name ?? pickName(this.store.names());
     const model = input.model ?? agentDefaultModel(agent, this.store.agentDefaults().get(agentId));
     const at = this.stamp();
     this.store.create({
@@ -1145,6 +1260,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   }
 
   private notify(session: string, kind: "done" | "waiting" | "failed", text: string): void {
+    this.changed(session, { kind, text });
     const owner = this.store.get(session)?.owner;
     const chat =
       owner && Object.hasOwn(this.config.users, owner) ? this.config.users[owner]?.notify_chat : undefined;

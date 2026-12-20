@@ -372,3 +372,139 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
 - All attachments are collected before anything is written or any session is
   created, so a bad one leaves no trace; a write failing midway can leave
   earlier files of the same call in `inbox/`.
+
+## Peers: one front door, a switchboard per machine (decided 2026-12-20)
+
+- Decided by the owner 2026-12-20: mutual TLS, `host` deprecated with a removal
+  date, the JSON `/peer/v1` API with one SSE stream, and importing existing
+  host sessions into the peer.
+
+Replaces `host` (ssh) for agents on another machine. Every machine runs its own
+switchboard with only local agents; one of them, the front door, also lists the
+agents, workspaces and sessions of its peers as its own and forwards calls to
+them over HTTPS. Clients keep talking to one MCP endpoint and one dashboard.
+
+- Why: `host` needs an ssh key on the front door that logs into the other
+  machine as the agent user, which is a general shell. It also leaves features
+  off for host agents (native transcript archive, usage probe, OpenCode
+  child-session watcher) because they read local files. On a peer every agent
+  is local, so all of that works again, on the machine that has the files.
+- Boundary: `SessionManagerApi` (plus the dashboard's `detail`, `snapshot` and
+  accounts). The front door's core is unchanged; a `Federation` in front of it
+  implements the same interface, routing each call to the local manager or to a
+  `PeerClient`. The peer side is a thin HTTP adapter over its own unchanged
+  `SessionManager`. No driver changes: the peer runs the real claude and acp
+  drivers.
+- Peer API (`/peer/v1`, JSON over HTTPS, one route per method, no other routes):
+  `GET hello` (version, peer id, capabilities), `GET agents`, `GET workspaces`,
+  `GET sessions`, `POST start`, `POST sessions/:name/{send,respond,stop,refresh}`,
+  `GET sessions/:name/wait?cursor&max_wait_ms` (long-poll), `GET
+  sessions/:name/detail?since&limit`, `POST refresh-all`, `POST history`, `GET
+  usage`, `GET accounts`, `POST accounts/:id/login`, `POST accounts/:id/code`,
+  `GET events` (server-sent events, below). Bodies are the existing types from
+  `src/types.ts` and `src/core/api.ts`; errors are `{error, code}` with the
+  `SwitchboardError` codes, re-thrown unchanged on the front door. There is no
+  route that runs a command, reads a file or names a path outside the peer's
+  own config: the caller can only pick a configured agent and workspace.
+- Identity across the hop: the front door enforces every per-user rule (agents,
+  workspaces, session ownership) with its own config and `resolveAccess`
+  before forwarding. Calls carry `on_behalf_of` (the caller's email, or none
+  for the household admin); the peer records it as the session owner and
+  otherwise treats the front door as unrestricted. The peer has no `users` of
+  its own for peer calls and does not parse OAuth tokens.
+- Auth: mutual TLS. The peer listens on one address (the private link) with
+  `requestCert` and `rejectUnauthorized`, trusting only a CA made for
+  switchboard peers, so a client without the front door's certificate fails
+  the TLS handshake before any HTTP is parsed. The front door pins the peer's
+  CA too. Config names the files (`[peer_server] listen, cert, key, client_ca`
+  on the peer; `[[peers]] id, url, ca, cert, key` on the front door). Chosen over a
+  bearer token: no shared secret in env files, encryption of prompts and
+  attachments on the wire, both ends authenticated, and the same pattern the
+  owner already runs elsewhere. `switchboard check` warns 30 days before
+  either certificate expires.
+- Ids: peer agent and workspace ids appear unchanged on the front door with
+  `host` = the peer id (so existing per-user config, docs and callers keep
+  working). An id that collides with a local one (or another peer's) is dropped
+  from the federation and reported by `check`. Workspace defaults per host keep
+  the `host` rules (`default` is per host; `start` refuses a workspace on
+  another host).
+- Session names: the front door chooses names for sessions it starts on a peer
+  (`start` takes an optional `name`; the peer refuses one already in use and
+  the front door picks again), avoiding names known locally and on any peer.
+  Calls are routed by a name → peer map rebuilt from each peer's session list.
+  A pre-existing clash (both sides created a name on their own) shows the peer
+  one as `<name>@<peer>`; that form is always accepted.
+- Cursors and streams: a session lives entirely on one machine, so cursors are
+  that machine's event seqs and pass through untouched; `wait` is forwarded as a
+  long-poll with the same cursor and `max_wait_ms` (the front door adds a few
+  seconds to its HTTP timeout). Peer restarts keep seqs (they are in its store);
+  front-door restarts lose nothing (it holds no peer session state).
+- `GET events`: one SSE stream per peer of session changes (`{name, state,
+  updatedAt, attention?}` with an `id` per event; reconnect with
+  `Last-Event-ID`). The front door uses it to keep its cached view fresh (so the
+  synchronous `agents`, `workspaces`, `list` and `snapshot` stay synchronous),
+  to send its own notifications for peer sessions (owner's chat and all), and
+  as the liveness signal. Peers do not notify on their own unless configured to.
+- Peer down: its agents and workspaces are still listed, marked `unreachable`
+  (new optional field on `AgentInfo`, `WorkspaceInfo` and `SessionSummary`);
+  its sessions show from the last cache. Calls that need it fail fast with a
+  speakable `SwitchboardError` (new code `unreachable`: "lab-box is not
+  answering; its sessions keep running there and come back when it does").
+  `check` reports a peer as unreachable, TLS-refused or version-mismatched,
+  separately from agent problems.
+- Attachments: forwarded as given; the peer downloads URLs under its own strict
+  private-address policy and writes into its workspace. The peer's body limit
+  matches the front door's.
+- History: queries go to every reachable peer in parallel (2 s budget) and the
+  results are merged with the local ones by time; a session name is routed to
+  its owner. Unreachable peers are named in the result.
+- Accounts: the dashboard lists each peer's accounts as `<peer>:<id>` and drives
+  login and code entry through the peer routes; only unrestricted callers.
+- Usage: the peer runs its own probe; the front door merges peer usage into
+  `snapshot` and `usageHint`.
+- Restart drain: a peer restarting behaves as it does locally (running turns
+  finish, new sends queue on the peer). While the front door cannot reach it,
+  sends fail with `unreachable` rather than queue on the front door.
+- Migration: `switchboard peers import <peer>` moves the front door's existing
+  `host` sessions of agents the peer now serves (rows and events) into the peer
+  with `POST import`, keeping names, owners and conversation ids, so they
+  resume there (their transcripts are already on that machine). Only parked,
+  idle, failed or closed sessions move; working ones are skipped and listed.
+  `import` is the one route that writes rows and is off unless
+  `[peer_server] allow_import = true`.
+- `host` (ssh) is deprecated, not removed: it keeps working, the config parser
+  and `check` print a deprecation warning pointing here, and it is removed in
+  the first release after 2027-03-31.
+- What this does not change: anyone holding the front door's client
+  certificate can start any agent the peer serves, with that agent's
+  permission mode, as the peer's agent user. The gain is no general shell and a
+  narrow, logged API; if the peer's agents run with bypassed permissions as a
+  user with passwordless sudo, a front-door compromise is still a peer
+  compromise. Limit what the peer serves to close that.
+
+### Peers: implementation notes (2026-12-20)
+
+- Code: `src/peer/` (`server.ts` the adapter, `client.ts`, `federation.ts`, `accounts.ts`, `events.ts`,
+  `check.ts`, `import.ts`), `src/serve.ts` opens the listeners. Config: `[peer_server]`, `[[peers]]`,
+  `[http] enabled`. Federation is used by `serve` and `stdio` when `[[peers]]` is set.
+- The peer API added `GET accounts` (the derived list, cheap) and `GET accounts/:id` (status, spawns the CLI)
+  to the spec's list; `POST accounts/:id/code` takes `{login_id, code}`. `GET sessions` returns the
+  dashboard's session rows with owners; the front door filters with `canSee` and strips owners for
+  restricted callers. `POST history` takes `restrict_to` (an email) so restricted callers only see their own.
+- `GET events` ids are `<boot>.<n>`: a reconnect with another boot or an id outside the ring (500) gets
+  `event: resync`, and the client refetches everything. Repeated events for one session in one state are
+  thinned to one per 2 s; attention (done, waiting, failed) is never dropped. Each event makes the front door
+  refetch the session list (debounced 1 s, at once for attention); every stream open and a 30 s timer do a
+  full refresh. The last good view of each peer is kept in `<state_dir>/peers/<id>.json`, so a restart
+  while a peer is down still lists its agents as unreachable.
+- Session names: `start` accepts `name` (`[a-z0-9-]`, max 40; `name_taken` if used). New error codes:
+  `name_taken`, `unreachable`. The front door tries up to six free names.
+- The client does not keep connections alive: a connection that closes right after the TLS handshake and
+  before any HTTP is reported as a refused certificate (TLS 1.3 clients finish the handshake before the
+  server checks theirs).
+- Import is the only database write the CLI does while the service is stopped; usage rows of the per-turn
+  ledger (`usage_turns`) stay behind (totals on the session row move). A moved idle session lands `parked`.
+- No database schema change: the store gained export/insert helpers only.
+- Not done: the front door does not forward `setDefaultModel` for peer agents (refused with a hint to change
+  it on the peer), and peer sessions have no per-peer benchmark/catalog beyond the peer's own model list.
+
