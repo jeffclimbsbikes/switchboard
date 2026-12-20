@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import express, { type Request, type Response, type Router } from "express";
 import type { Config } from "../../config.js";
-import type { AccountsService } from "../../core/accounts.js";
+import type { AccountsApi } from "../../core/accounts.js";
 import { type Caller, type DashboardApi, SwitchboardError } from "../../core/api.js";
 import type { Db } from "../../db.js";
 import { VERSION } from "../../mcp/server.js";
@@ -19,7 +19,7 @@ export interface DashboardDeps {
   createMcpServer: () => McpServer;
   identify: Identify;
   now: () => Date;
-  accounts?: AccountsService;
+  accounts?: AccountsApi;
 }
 
 const SECURITY_HEADERS = {
@@ -125,7 +125,7 @@ export function dashboardRouter(deps: DashboardDeps): Router {
     });
   });
 
-  router.get("/dashboard/api/sessions/:name", (req, res) => {
+  router.get("/dashboard/api/sessions/:name", async (req, res) => {
     const since = parseSince(req.query.since);
     const rawLimit = req.query.limit;
     if (since === "bad" || (rawLimit !== undefined && !/^\d+$/.test(String(rawLimit)))) {
@@ -133,7 +133,7 @@ export function dashboardRouter(deps: DashboardDeps): Router {
     }
     try {
       res.json(
-        dashboard.detail(
+        await dashboard.detail(
           req.params.name as string,
           {
             ...(since !== undefined && { since }),
@@ -145,6 +145,9 @@ export function dashboardRouter(deps: DashboardDeps): Router {
     } catch (err) {
       if (err instanceof SwitchboardError && err.code === "not_found") {
         return void res.status(404).json({ error: "not_found", message: err.message });
+      }
+      if (err instanceof SwitchboardError && err.code === "unreachable") {
+        return void res.status(503).json({ error: "unreachable", message: err.message });
       }
       throw err;
     }
@@ -167,7 +170,13 @@ export function dashboardRouter(deps: DashboardDeps): Router {
     } catch (err) {
       if (!(err instanceof SwitchboardError)) throw err;
       const status =
-        err.code === "not_found" ? 404 : err.code === "bad_answer" || err.code === "bad_input" ? 400 : 409;
+        err.code === "not_found"
+          ? 404
+          : err.code === "bad_answer" || err.code === "bad_input"
+            ? 400
+            : err.code === "unreachable"
+              ? 503
+              : 409;
       res.status(status).json({ error: err.code, message: err.message });
     }
   });

@@ -196,6 +196,32 @@ const machineClient = z.object({
     .transform((e) => e.toLowerCase()),
 });
 
+/** A switchboard on another machine whose agents this one lists and drives, over mutual TLS. */
+const peer = z.object({
+  id: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, "letters, digits, - and _ only")
+    .max(40),
+  url: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith("https://"), "must be an https:// URL"),
+  ca: path,
+  cert: path,
+  key: path,
+  timeout: duration.default(10_000),
+});
+
+/** Serve the peer API over mutual TLS so a front door can drive this machine's agents. */
+const peerServer = z.object({
+  id: z.string().min(1).optional(),
+  listen: z.string().min(1),
+  cert: path,
+  key: path,
+  client_ca: path,
+  allow_import: z.boolean().default(false),
+});
+
 export const configSchema = z
   .object({
     listen: z.string().default("127.0.0.1:8787"),
@@ -212,6 +238,9 @@ export const configSchema = z
       .record(z.string(), workspace)
       .refine((w) => Object.keys(w).length > 0, "configure at least one workspace")
       .transform((w) => Object.fromEntries(Object.entries(w).map(([id, v]) => [id, resolveWorkspace(v)]))),
+    http: z.object({ enabled: z.boolean().default(true) }).default({ enabled: true }),
+    peer_server: peerServer.optional(),
+    peers: z.array(peer).default([]),
     auth: auth.default({ login: "none" }),
     notify,
     usage,
@@ -221,6 +250,20 @@ export const configSchema = z
     machine_clients: z.record(z.string(), machineClient).default({}),
   })
   .superRefine((config, ctx) => {
+    if (!config.http.enabled && !config.peer_server) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["http", "enabled"],
+        message: "http.enabled = false needs a [peer_server] (nothing else would be listening)",
+      });
+    }
+    const peerIds = new Set<string>();
+    for (const [i, p] of config.peers.entries()) {
+      if (peerIds.has(p.id)) {
+        ctx.addIssue({ code: "custom", path: ["peers", i, "id"], message: `duplicate peer "${p.id}"` });
+      }
+      peerIds.add(p.id);
+    }
     const summarizer = config.archive?.summarizer;
     if (summarizer) {
       const agent = config.agents[summarizer.agent];
@@ -299,7 +342,7 @@ export const configSchema = z
     const workspaceIds = Object.keys(config.workspaces);
     for (const [email, u] of Object.entries(config.users)) {
       for (const id of u.agents ?? []) {
-        if (!(id in config.agents)) {
+        if (!(id in config.agents) && config.peers.length === 0) {
           ctx.addIssue({
             code: "custom",
             path: ["users", email, "agents"],
@@ -308,7 +351,7 @@ export const configSchema = z
         }
       }
       for (const id of u.workspaces ?? []) {
-        if (!workspaceIds.includes(id)) {
+        if (!workspaceIds.includes(id) && config.peers.length === 0) {
           ctx.addIssue({
             code: "custom",
             path: ["users", email, "workspaces"],
@@ -343,8 +386,24 @@ export function parseConfig(raw: unknown): Config {
   return result.data;
 }
 
+export const HOST_REMOVAL = "2027-03-31";
+
+/** One line per deprecated setting in use. */
+export function deprecations(config: Config): string[] {
+  const usesHost =
+    Object.values(config.agents).some((a) => "host" in a && a.host) ||
+    Object.values(config.workspaces).some((w) => typeof w !== "string" && w.host);
+  return usesHost
+    ? [
+        `the ssh \`host\` setting on agents and workspaces is deprecated and will be removed in the first release after ${HOST_REMOVAL}; run a switchboard on that machine and add it as a [[peers]] entry instead (docs/NOTES.md, "Peers")`,
+      ]
+    : [];
+}
+
 export function loadConfig(file: string): Config {
-  return parseConfig(parseToml(readFileSync(resolve(file), "utf8")));
+  const config = parseConfig(parseToml(readFileSync(resolve(file), "utf8")));
+  for (const line of deprecations(config)) console.error(`switchboard: warning: ${line}`);
+  return config;
 }
 
 export function archiveDir(config: Config): string {

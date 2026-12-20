@@ -14,6 +14,8 @@ export interface Account {
   agents: string[];
   /** SSH destination whose Claude Code this account is; the login runs there. */
   host?: string;
+  /** The peer switchboard this account is on; its id here is `<peer>:<id there>`. */
+  peer?: string;
 }
 
 export interface AccountInfo {
@@ -31,7 +33,15 @@ export interface LoginStart {
 
 export type LoginOutcome = { ok: true; info: AccountInfo } | { ok: false; error: string };
 
-export type AccountErrorCode = "not_found" | "bad_input" | "no_url" | "expired";
+export type AccountErrorCode = "not_found" | "bad_input" | "no_url" | "expired" | "unreachable";
+
+/** What the dashboard's login routes need; a federation of machines implements it too. */
+export interface AccountsApi {
+  accounts(): Account[];
+  status(account: Account): Promise<AccountInfo>;
+  startLogin(account: Account): Promise<LoginStart>;
+  submitCode(account: Account, loginId: string, code: string): Promise<LoginOutcome>;
+}
 
 export class AccountError extends Error {
   constructor(

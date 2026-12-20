@@ -26,6 +26,8 @@ export interface StartInput {
   workspace?: string;
   model?: string;
   title?: string;
+  /** Fixed session name, for a front door starting a session on a peer. Refused with `name_taken` when in use. */
+  name?: string;
 }
 
 /** Who is calling. No email (stdio, auth none) means the unrestricted household admin. */
@@ -96,7 +98,11 @@ export interface DashboardApi {
    */
   setDefaultModel?(agent: string, model: string | null, caller?: Caller): AgentInfo;
   /** Without `since`: the newest `limit` events. With it: events after that seq, oldest first. */
-  detail(session: string, opts?: { since?: number; limit?: number }, caller?: Caller): DashboardSessionDetail;
+  detail(
+    session: string,
+    opts?: { since?: number; limit?: number },
+    caller?: Caller,
+  ): DashboardSessionDetail | Promise<DashboardSessionDetail>;
 }
 
 export class SwitchboardError extends Error {
@@ -110,7 +116,9 @@ export class SwitchboardError extends Error {
       | "bad_input"
       | "capacity"
       | "forbidden"
-      | "closed" = "bad_input",
+      | "closed"
+      | "name_taken"
+      | "unreachable" = "bad_input",
   ) {
     super(message);
     this.name = "SwitchboardError";

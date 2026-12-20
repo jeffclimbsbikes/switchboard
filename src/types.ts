@@ -48,6 +48,8 @@ export interface SessionView {
   updatedAt: string;
   /** Messages waiting to be delivered with the session's next turn; present only when non-zero. */
   queued?: number;
+  /** Set when the machine the session runs on is not answering; the rest is the last state seen. */
+  unreachable?: true;
 }
 
 /** What `send` did with the message: started a turn with it, or queued it behind the current work. */
@@ -183,6 +185,8 @@ export interface AgentInfo {
   host?: string;
   /** The workspace id this agent starts in when none is named (its configured `workspace`). */
   workspace?: string;
+  /** Set when the peer machine serving this agent is not answering. */
+  unreachable?: true;
   default: boolean;
 }
 
@@ -192,6 +196,8 @@ export interface WorkspaceInfo {
   /** SSH destination `path` is on; absent for a path on this machine. */
   host?: string;
   description?: string;
+  /** Set when the peer machine this workspace is on is not answering. */
+  unreachable?: true;
   default: boolean;
 }
 
@@ -346,6 +352,8 @@ export interface HistoryEntry {
 
 export interface HistoryResult {
   entries: HistoryEntry[];
+  /** Peers that could not be searched (not answering), by id. */
+  unreachable?: string[];
   /** With `session`: the full archived summary, or a line about the live session. */
   summary?: string;
 }
