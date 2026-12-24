@@ -428,6 +428,12 @@ them over HTTPS. Clients keep talking to one MCP endpoint and one dashboard.
   from the federation and reported by `check`. Workspace defaults per host keep
   the `host` rules (`default` is per host; `start` refuses a workspace on
   another host).
+- Per-user grants of a whole peer: `peer:<id>` in a user's `agents` or `workspaces` list (`:` cannot occur
+  in an id, so it never collides). A bare entry that equals a real agent or workspace id on any machine
+  (local or any peer, listed or dropped) grants only that item; the bare peer id works as a whole-peer grant
+  only when no item has that id (backward compatible), and `check` warns about every bare peer id. Found when
+  a peer named `x` had a workspace `x`: a user meant that workspace and got every workspace on the peer.
+  The one rule lives in `Federation.rules()`, which listing and `start` both use.
 - Session names: the front door chooses names for sessions it starts on a peer
   (`start` takes an optional `name`; the peer refuses one already in use and
   the front door picks again), avoiding names known locally and on any peer.

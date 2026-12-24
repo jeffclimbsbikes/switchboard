@@ -128,6 +128,7 @@ export interface PeerOptions {
   allowImport?: boolean;
   http?: boolean;
   agents?: Record<string, unknown>;
+  extraWorkspaces?: string[];
   ringSize?: number;
 }
 
@@ -137,7 +138,11 @@ export async function startPeer(pki: Pki, opts: PeerOptions = {}): Promise<Peer>
   mkdirSync(join(workspace, "sub"));
   const config = parseConfig({
     agents: opts.agents ?? { remote: { driver: "fake", description: "runs on the peer", default: true } },
-    workspaces: { work: workspace, other: { path: join(workspace, "sub") } },
+    workspaces: {
+      work: workspace,
+      other: { path: join(workspace, "sub") },
+      ...Object.fromEntries((opts.extraWorkspaces ?? []).map((id) => [id, join(workspace, "sub")])),
+    },
     max_wait: 500,
     http: { enabled: opts.http ?? true },
     peer_server: {

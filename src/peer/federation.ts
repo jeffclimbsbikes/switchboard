@@ -40,6 +40,7 @@ import { parseEventId } from "./events.js";
 import { PEER_PROTOCOL, type PeerHello } from "./protocol.js";
 
 const enc = encodeURIComponent;
+const PEER_GRANT = "peer:";
 const REFRESH_MS = 30_000;
 const SESSIONS_DEBOUNCE_MS = 1_000;
 const PROBE_EVERY_MS = 3_000;
@@ -188,7 +189,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
         out.push(`workspace "${w}" of ${peer.id} is dropped: that id is already used elsewhere`);
       }
     }
-    return out;
+    return [...out, ...this.scopeProblems()];
   }
 
   // ---- cache ---------------------------------------------------------------------------------------------
@@ -391,13 +392,53 @@ export class Federation implements SessionManagerApi, DashboardApi {
     const access = resolveAccess(this.config, caller);
     const email = normalizeEmail(caller?.email);
     const user = email && Object.hasOwn(this.config.users, email) ? this.config.users[email] : undefined;
-    const allows = (list: string[] | undefined, peer: PeerState, id: string) =>
-      !user || list === undefined || list.includes(id) || list.includes(peer.id);
+    const taken = {
+      agents: this.itemIds("agents"),
+      workspaces: this.itemIds("workspaces"),
+    };
+    const allows = (list: string[] | undefined, kind: keyof typeof taken, peer: PeerState, id: string) =>
+      !user ||
+      list === undefined ||
+      list.includes(id) ||
+      list.includes(`${PEER_GRANT}${peer.id}`) ||
+      (list.includes(peer.id) && !taken[kind].has(peer.id));
     return {
       access,
-      agent: (peer: PeerState, id: string) => allows(user?.agents, peer, id),
-      workspace: (peer: PeerState, id: string) => allows(user?.workspaces, peer, id),
+      agent: (peer: PeerState, id: string) => allows(user?.agents, "agents", peer, id),
+      workspace: (peer: PeerState, id: string) => allows(user?.workspaces, "workspaces", peer, id),
     };
+  }
+
+  /** Every agent or workspace id served by this machine or any peer, whether or not it is listed. */
+  private itemIds(kind: "agents" | "workspaces"): Set<string> {
+    const ids = new Set(Object.keys(this.config[kind]));
+    for (const peer of this.peers) for (const item of peer[kind]) ids.add(item.id);
+    return ids;
+  }
+
+  /** Per-user list entries that name a peer ambiguously or wrongly. */
+  private scopeProblems(): string[] {
+    const out: string[] = [];
+    const peerIds = new Set(this.peers.map((p) => p.id));
+    for (const [email, user] of Object.entries(this.config.users)) {
+      for (const kind of ["agents", "workspaces"] as const) {
+        const taken = this.itemIds(kind);
+        const noun = kind === "agents" ? "agent" : "workspace";
+        for (const entry of user[kind] ?? []) {
+          if (entry.startsWith(PEER_GRANT)) {
+            if (!peerIds.has(entry.slice(PEER_GRANT.length)))
+              out.push(`users."${email}".${kind}: "${entry}" names no configured peer`);
+          } else if (peerIds.has(entry)) {
+            out.push(
+              taken.has(entry)
+                ? `users."${email}".${kind}: "${entry}" is both a peer id and a ${noun} id; it grants only the ${noun}. Use "${PEER_GRANT}${entry}" to grant everything on the peer`
+                : `users."${email}".${kind}: bare peer id "${entry}" is deprecated; use "${PEER_GRANT}${entry}"`,
+            );
+          }
+        }
+      }
+    }
+    return out;
   }
 
   private localNames(): Set<string> {

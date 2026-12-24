@@ -341,7 +341,19 @@ export const configSchema = z
     }
     const workspaceIds = Object.keys(config.workspaces);
     for (const [email, u] of Object.entries(config.users)) {
+      for (const key of ["agents", "workspaces"] as const) {
+        for (const id of u[key] ?? []) {
+          if (id.startsWith("peer:") && !peerIds.has(id.slice(5))) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["users", email, key],
+              message: `"${id}" names no configured peer; configured: ${[...peerIds].join(", ") || "none"}`,
+            });
+          }
+        }
+      }
       for (const id of u.agents ?? []) {
+        if (id.startsWith("peer:")) continue;
         if (!(id in config.agents) && config.peers.length === 0) {
           ctx.addIssue({
             code: "custom",
@@ -351,6 +363,7 @@ export const configSchema = z
         }
       }
       for (const id of u.workspaces ?? []) {
+        if (id.startsWith("peer:")) continue;
         if (!workspaceIds.includes(id) && config.peers.length === 0) {
           ctx.addIssue({
             code: "custom",
