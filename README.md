@@ -95,7 +95,7 @@ Node 22.13+ is required. `switchboard check` confirms the agent executables and 
 | `[agents.<id>]` | `driver = "claude"`, `"acp"` or `"fake"`; see below |
 | `[workspaces]` | `id = "path"` or `id = { path, host, description, default }` |
 | `[auth]` | `login = "none"`, `"cloudflare-access"` (`team`, `aud`, `allow`) or `"dev"` (`email`) |
-| `[users."email"]` | per-user `agents`, `workspaces`, `notify_chat` (with peers, the lists may also name a peer id) |
+| `[users."email"]` | per-user `agents`, `workspaces`, `notify_chat` (with peers, a list entry `peer:<id>` grants everything on that peer; see Peers) |
 | `[http]` | `enabled = false` turns off the MCP, OAuth and dashboard listener (a peer machine that only serves `[peer_server]`) |
 | `[peer_server]` | serve this machine's agents to a front door over mutual TLS: `listen`, `cert`, `key`, `client_ca`, `allow_import`, optional `id`; see Peers |
 | `[[peers]]` | machines this one is the front door for: `id`, `url`, `ca`, `cert`, `key`, optional `timeout`; see Peers |
@@ -211,8 +211,11 @@ door's client certificate with any tool (openssl, step, ...). Peer ids are lette
   workspace must be on the same peer (as with `host`). An id already used locally or by an earlier peer is
   dropped from the federation and reported by `check`.
 - Per-user rules (`agents`, `workspaces`, session ownership) are enforced on the front door before anything is
-  forwarded; the peer records the caller's email as the session's owner. A `users` list may name a peer id to
-  allow all of that peer's agents or workspaces.
+  forwarded; the peer records the caller's email as the session's owner. A `users` list entry
+  `peer:<id>` (for example `workspaces = ["peer:lab8"]`) allows all of that peer's agents or workspaces. A
+  plain entry that is the id of an agent (in `agents`) or workspace (in `workspaces`) on any machine grants
+  only that item, even when a peer has the same id. A bare peer id still works when no agent or workspace
+  has that id, but `check` warns about it; use `peer:<id>`.
 - A session name used both locally and on a peer shows the peer's as `<name>@<peer>`; that form is always
   accepted.
 - When a peer is not answering, its agents, workspaces and sessions stay listed from the last view marked

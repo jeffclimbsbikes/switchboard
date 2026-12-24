@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { parseConfig } from "../../src/config.js";
 import { AccountsService } from "../../src/core/accounts.js";
 import { SwitchboardError } from "../../src/core/api.js";
 import { openDb } from "../../src/db.js";
@@ -158,6 +159,53 @@ describe.skipIf(!HAS_OPENSSL)("federation over mutual TLS", () => {
     expect(snap.counts.total).toBe(0);
     expect(fed.snapshot().sessions[0]?.owner).toBe(GUEST);
     expect(fed.snapshot({ email: GUEST }).sessions[0]?.owner).toBeUndefined();
+  });
+
+  it("treats an entry that is both a peer id and a workspace id as only that workspace", async () => {
+    const users = {
+      [GUEST]: { agents: ["remote"], workspaces: ["lab-box"] },
+      "explicit@example.com": { agents: ["peer:lab-box"], workspaces: ["peer:lab-box"] },
+      "legacy@example.com": { agents: ["lab-box"], workspaces: ["main"] },
+    };
+    const { fed, peer } = await setup({ users }, { extraWorkspaces: ["lab-box"] });
+    expect(fed.workspaces({ email: GUEST }).map((w) => w.id)).toEqual(["lab-box"]);
+    expect(
+      await codeOf(fed.start({ prompt: "count", agent: "remote", workspace: "work" }, { email: GUEST })),
+    ).toBe("not_found");
+    const view = await fed.start(
+      { prompt: "count", agent: "remote", workspace: "lab-box" },
+      { email: GUEST },
+    );
+    expect(view.workspace).toBe("lab-box");
+    expect(peer.manager.list()).toHaveLength(1);
+
+    expect(fed.workspaces({ email: "explicit@example.com" }).map((w) => w.id)).toEqual([
+      "work",
+      "other",
+      "lab-box",
+    ]);
+    expect(fed.agents({ email: "explicit@example.com" }).map((a) => a.id)).toEqual(["remote"]);
+    expect(fed.workspaces({ email: "legacy@example.com" }).map((w) => w.id)).toEqual(["main"]);
+    expect(fed.agents({ email: "legacy@example.com" }).map((a) => a.id)).toEqual(["remote"]);
+
+    const warnings = fed.problems();
+    expect(warnings).toContain(
+      'users."guest@example.com".workspaces: "lab-box" is both a peer id and a workspace id; it grants only the workspace. Use "peer:lab-box" to grant everything on the peer',
+    );
+    expect(warnings).toContain(
+      'users."legacy@example.com".agents: bare peer id "lab-box" is deprecated; use "peer:lab-box"',
+    );
+    expect(warnings.filter((w) => w.includes("explicit@example.com"))).toEqual([]);
+  });
+
+  it("rejects a peer: grant that names no configured peer", () => {
+    expect(() =>
+      parseConfig({
+        agents: { a: { driver: "fake" } },
+        workspaces: { w: "/tmp" },
+        users: { "x@example.com": { agents: ["peer:ghost"] } },
+      }),
+    ).toThrow(/peer:ghost/);
   });
 
   it("reads a peer session's detail through the dashboard contract", async () => {
