@@ -10,6 +10,11 @@ const resumeMode = process.env.FAKE_ACP_RESUME_MODE ?? "resume";
 const modelLog = process.env.FAKE_ACP_MODEL_LOG;
 if (stateDir) mkdirSync(stateDir, { recursive: true });
 
+if (process.env.FAKE_ENV_LOG) {
+  const seen = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("SWITCHBOARD_")));
+  appendFileSync(process.env.FAKE_ENV_LOG, `${JSON.stringify(seen)}\n`);
+}
+
 const openCodeDb = process.env.FAKE_OPENCODE_DB;
 const agentName = process.env.FAKE_ACP_AGENT_NAME ?? "fake-acp-agent";
 

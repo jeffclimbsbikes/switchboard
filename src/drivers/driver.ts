@@ -51,6 +51,8 @@ export interface DriverStartOptions {
   priorCostUsd?: number;
   /** Extra system prompt appended to the agent's own. */
   appendSystemPrompt?: string;
+  /** Extra environment for the agent process, merged over the driver's own `env`. */
+  env?: Record<string, string>;
   onEvent: (event: DriverEvent) => void;
 }
 

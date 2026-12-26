@@ -1064,6 +1064,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         ...(opts.model && { model: opts.model }),
         ...(opts.resume && { resume: opts.resume, priorCostUsd: opts.priorCostUsd ?? 0 }),
         ...(opts.appendSystemPrompt && { appendSystemPrompt: opts.appendSystemPrompt }),
+        env: { SWITCHBOARD_SESSION: name },
         onEvent: (event) => this.onEvent(name, proc, event),
       });
     } catch (err) {

@@ -98,21 +98,22 @@ class AcpSession implements AgentSession {
     private readonly start: DriverStartOptions,
   ) {
     const [cmd, ...args] = opts.command as [string, ...string[]];
+    const env = { ...opts.env, ...start.env };
     const inv = opts.host
       ? sshExecInvocation(
           { host: opts.host, ...(opts.sshPath ? { sshPath: opts.sshPath } : {}) },
-          { cwd: start.cwd, command: cmd, args, env: opts.env ?? {} },
+          { cwd: start.cwd, command: cmd, args, env },
         )
       : opts.runAs
         ? runAsInvocation(
             { user: opts.runAs, ...(opts.sudoPath ? { sudoPath: opts.sudoPath } : {}) },
-            { cwd: start.cwd, command: cmd, args, env: opts.env ?? {} },
+            { cwd: start.cwd, command: cmd, args, env },
           )
         : { command: cmd, args };
     this.cost = start.resume ? undefined : 0;
     this.child = spawn(inv.command, inv.args, {
       cwd: opts.runAs || opts.host ? "/" : start.cwd,
-      env: { ...process.env, ...opts.env },
+      env: { ...process.env, ...env },
       stdio: ["pipe", "pipe", "ignore"],
     });
     this.child.stdin?.on("error", () => {});
