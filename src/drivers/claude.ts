@@ -155,6 +155,7 @@ class ClaudeSession implements AgentSession {
     const mode = driver.permissionMode ?? "default";
     const append = [driver.appendSystemPrompt, opts.appendSystemPrompt].filter(Boolean).join("\n\n");
     const model = opts.model ?? driver.model;
+    const env = { ...driver.env, ...opts.env };
     this.q = query({
       prompt: this.input,
       options: {
@@ -164,7 +165,7 @@ class ClaudeSession implements AgentSession {
               spawnClaudeCodeProcess: spawnClaudeOverSsh(
                 { host: driver.host, ...(driver.sshPath ? { sshPath: driver.sshPath } : {}) },
                 opts.cwd,
-                driver.env ?? {},
+                env,
               ),
             }
           : {}),
@@ -173,7 +174,7 @@ class ClaudeSession implements AgentSession {
               spawnClaudeCodeProcess: spawnClaudeAs(
                 { user: driver.runAs, ...(driver.sudoPath ? { sudoPath: driver.sudoPath } : {}) },
                 opts.cwd,
-                driver.env ?? {},
+                env,
               ),
             }
           : {}),
@@ -187,7 +188,7 @@ class ClaudeSession implements AgentSession {
             ? { pathToClaudeCodeExecutable: driver.executable }
             : {}),
         ...(append ? { systemPrompt: { type: "preset", preset: "claude_code", append } } : {}),
-        env: { ...process.env, ...driver.env } as Record<string, string>,
+        env: { ...process.env, ...env } as Record<string, string>,
         abortController: this.abort,
         canUseTool: this.canUseTool,
       },

@@ -15,6 +15,11 @@ const flag = (name) => {
 const stateDir = process.env.FAKE_CLAUDE_STATE ?? join(process.env.TMPDIR ?? "/tmp", "fake-claude-state");
 mkdirSync(stateDir, { recursive: true });
 
+if (process.env.FAKE_ENV_LOG) {
+  const seen = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("SWITCHBOARD_")));
+  appendFileSync(process.env.FAKE_ENV_LOG, `${JSON.stringify(seen)}\n`);
+}
+
 const sessionId = flag("resume") ?? flag("session-id") ?? randomUUID();
 const permissionMode = flag("permission-mode") ?? "default";
 const model = flag("model") ?? "fake";
