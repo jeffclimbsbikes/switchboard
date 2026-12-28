@@ -12,7 +12,10 @@ while [ $# -gt 0 ]; do
 done
 cmd="$*"
 if [ -n "$FAKE_SSH_LOG" ]; then
-  printf 'HOST %s\nOPTS%s\nCMD %s\n--END--\n' "$host" "$opts" "$cmd" >> "$FAKE_SSH_LOG"
+  # One write per record: concurrent calls interleave lines where sh's printf is line-buffered (macOS).
+  printf 'HOST %s\nOPTS%s\nCMD %s\n--END--\n' "$host" "$opts" "$cmd" > "$FAKE_SSH_LOG.$$"
+  cat "$FAKE_SSH_LOG.$$" >> "$FAKE_SSH_LOG"
+  rm -f "$FAKE_SSH_LOG.$$"
 fi
 [ "$host" = "down-host" ] && exit 255
 exec env -i HOME="$FAKE_SSH_HOME" PATH="$PATH" CLAUDE_CONFIG_DIR="$FAKE_SSH_HOME/.claude" bash -c "$cmd"

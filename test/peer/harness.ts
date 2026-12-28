@@ -33,10 +33,13 @@ function authority(dir: string, name: string) {
   openssl(
     "req",
     "-x509",
+    "-sha256",
     "-newkey",
     "ec",
     "-pkeyopt",
     "ec_paramgen_curve:prime256v1",
+    "-pkeyopt",
+    "ec_param_enc:named_curve",
     "-nodes",
     "-keyout",
     join(dir, `${name}.key`),
@@ -70,6 +73,8 @@ function issue(
     "ec",
     "-pkeyopt",
     "ec_paramgen_curve:prime256v1",
+    "-pkeyopt",
+    "ec_param_enc:named_curve",
     "-nodes",
     "-keyout",
     key,
@@ -81,6 +86,8 @@ function issue(
   openssl(
     "x509",
     "-req",
+    // LibreSSL (macOS) signs with SHA-1 by default, which Node rejects.
+    "-sha256",
     "-in",
     csr,
     "-CA",
