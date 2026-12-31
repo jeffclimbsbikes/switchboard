@@ -285,9 +285,11 @@ export class Agent {
     return found.pid;
   }
 
+  /** The claude processes themselves: each is the child of a `switchboard-claude` of this server. */
   agentProcesses(): Ps[] {
-    const server = this.serverPid();
-    return processes().filter((p) => p.ppid === server && /claude/.test(p.args.split(" ")[0] as string));
+    const all = this.descendants();
+    const drivers = all.filter((p) => p.args.endsWith("/switchboard-claude")).map((p) => p.pid);
+    return all.filter((p) => drivers.includes(p.ppid));
   }
 
   shells(gate: Gate): Ps[] {

@@ -7,15 +7,56 @@ permissions:
 concurrency:
   group: release
 jobs:
+  # What would otherwise only fail after the builds, or halfway through publishing.
+  preflight:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag is the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+      - name: The secrets are set
+        # Only whether each one is there, so no secret reaches this job.
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 != '' }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID != '' }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID != '' }}
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY != '' }}
+        run: |
+          missing=0
+          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID TAP_DEPLOY_KEY; do
+            [ "${!name}" = true ] || { echo "::error::secret $name is not set"; missing=1; }
+          done
+          exit $missing
+      - name: The tap takes the deploy key
+        env:
+          TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          . packaging/homebrew/tap-ssh.sh
+          git clone --quiet --depth 1 "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          # A read-only key is refused here too.
+          git -C "$RUNNER_TEMP/tap" push --quiet --dry-run origin HEAD
+
   linux:
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - name: The tag is the version in package.json
-        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-linux-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo test --locked
+      - run: cargo build --release --locked
       - run: npm ci
       - run: npm run check
       - run: packaging/linux/make-tarball.sh arm64 out && packaging/linux/make-tarball.sh x86_64 out
@@ -27,27 +68,38 @@ jobs:
         with:
           name: linux
           path: out/*.tar.gz
+          overwrite: true
           if-no-files-found: error
 
   mac-build:
+    needs: preflight
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-mac-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo build --release --locked
       - run: npm ci
       - run: swift test --package-path macos
       - run: packaging/engine.sh darwin-arm64 out
-      - run: macos/build.sh --engine out/engine --node out/node --licences out/licences --no-sign
+      - run: macos/build.sh --engine out/engine --node out/node --claude out/switchboard-claude --licences out/licences --no-sign
       - run: tar -czf app.tar.gz -C macos/dist Switchboard.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned
           path: app.tar.gz
+          overwrite: true
           if-no-files-found: error
 
-  # The only job that sees the certificate. It runs nothing from npm.
+  # The only job that reads the certificate. It runs nothing from npm or cargo.
   mac-sign:
     needs: mac-build
     runs-on: macos-26
@@ -90,6 +142,7 @@ jobs:
         with:
           name: mac
           path: Switchboard-*.dmg
+          overwrite: true
           if-no-files-found: error
 
   mac-test:
@@ -128,23 +181,35 @@ jobs:
           pattern: "{linux,mac}"
           merge-multiple: true
           path: files
+      # Cloned before anything is published, so a bad key stops the job while there is nothing to clean up.
+      - name: Clone the Homebrew tap
+        env:
+          TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          . packaging/homebrew/tap-ssh.sh
+          git clone --quiet "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-tap.git" tap
+      # This step and the next can both be run again after a failure.
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           (cd files && sha256sum ./* > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --generate-notes
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" files/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          else
+            gh release create "$GITHUB_REF_NAME" files/* --verify-tag --generate-notes
+          fi
       - name: Homebrew tap
         env:
           TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
           set -euo pipefail
+          . packaging/homebrew/tap-ssh.sh
           version=${GITHUB_REF_NAME#v}
           sum() { sha256sum "files/$1" | cut -d' ' -f1; }
-          umask 077
-          printf '%s\n' "$TAP_KEY" > "$RUNNER_TEMP/tap"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap -o IdentitiesOnly=yes"
-          git clone --quiet "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-tap.git" tap
           mkdir -p tap/Casks tap/Formula
           packaging/homebrew/render.sh cask "$version" "$(sum "Switchboard-$version.dmg")" > tap/Casks/switchboard.rb
           packaging/homebrew/render.sh formula "$version" \
@@ -152,6 +217,10 @@ jobs:
             "$(sum "switchboard-$version-linux-x86_64.tar.gz")" > tap/Formula/switchboard.rb
           cd tap
           git add Casks Formula
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit --quiet -m "switchboard $version"
-          git push --quiet
+          if git diff --cached --quiet; then
+            echo "the tap already has switchboard $version"
+          else
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet -m "switchboard $version"
+            git push --quiet origin HEAD
+          fi

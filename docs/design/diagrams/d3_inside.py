@@ -61,7 +61,7 @@ di = d.box(40, 950, 1560, 60,
 # drivers
 d.zone(20, 1060, 1600, 250, "drivers", "agent", "one class each · adding another ACP agent is a config line")
 dr1 = d.box(40, 1110, 500, 130, "ClaudeDriver", R,
-            "@anthropic-ai/claude-agent-sdk · streaming query() · canUseTool (approvals + AskUserQuestion) · resume · interrupt",
+            "switchboard-claude (Rust) · stream-json · can_use_tool (approvals + AskUserQuestion) · resume · interrupt",
             fill=GREEN, icon="🤖")
 dr2 = d.box(560, 1110, 500, 130, "AcpDriver", R,
             "@agentclientprotocol/sdk · session/new · prompt · request_permission + elicitation · resume/load · cancel",
@@ -70,7 +70,7 @@ dr3 = d.box(1080, 1110, 250, 130, "FakeDriver", B, "scripted: reply · ask · ap
 pr = d.box(1350, 1110, 250, 130, "processes", "muted",
            "<span style='font-family:JetBrains Mono,Menlo,monospace;font-size:11px'>claude (path from config)<br>opencode acp<br>claude-agent-acp<br>codex-acp · gemini</span>",
            fill="#f8fafc", shadow=False, icon="⚙️")
-d.text(40, 1260, 1000, 50, "Claude is driven through its own SDK (the most direct way to answer questions and approvals); "
+d.text(40, 1260, 1000, 50, "Claude Code is driven through its own protocol (the most direct way to answer questions and approvals); "
        "every other agent through ACP. Both turn into the same events.", size=12, color="#4c1d95")
 
 # client edge
@@ -86,7 +86,7 @@ d.edge(k3, T["wait"], "", color=TURN, w=2, dashed=True, exit=(0.55, 0), entry=(0
 d.edge(k4, k5, "", color=NOTE, w=2, dashed=True, exit=(1, 0.5), entry=(0, 0.5))
 
 # --- a question
-d.edge(dr1, k2, "canUseTool → pending", color=ASK, w=2.5, exit=(0.7, 0), entry=(0.5, 1), pts=[(390, 1050), (500, 1050)])
+d.edge(dr1, k2, "can_use_tool → pending", color=ASK, w=2.5, exit=(0.7, 0), entry=(0.5, 1), pts=[(390, 1050), (500, 1050)])
 d.edge(k2, k3, "", color=ASK, w=2.5, exit=(1, 0.75), entry=(0, 0.75))
 d.edge(T["respond"], k2, "", color=ASK, w=2.5, exit=(0.5, 1), entry=(0.8, 0), pts=[(1045, 495), (584, 495)])
 

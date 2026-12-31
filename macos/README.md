@@ -6,13 +6,13 @@ item. It talks to the engine over the [control socket](../docs/control-socket.md
 macOS 14 or later, Apple silicon. No third-party packages.
 
 ```sh
-npm ci && npm run build        # in the repository root
+npm ci && npm run build        # in the repository root; build.sh also needs Rust (rustup)
 macos/build.sh                 # macos/dist/Switchboard.app, signed ad hoc, for this machine only
 swift test --package-path macos
 SWITCHBOARD_BIN="$PWD/dist/cli.js" swift test --package-path macos   # also against the real engine
 ```
 
-A packaged build passes `--engine`, `--node` and `--no-sign`; see the top of `build.sh`.
+A packaged build passes `--engine`, `--node`, `--claude` and `--no-sign`; see the top of `build.sh`.
 
 A debug build draws every screen in every state to PNG, without touching the engine or macOS settings:
 
@@ -28,3 +28,5 @@ macos/.build/debug/Switchboard --snapshot /tmp/shots
 | `Sources/SwitchboardKit` | contract types, socket client, event stream, setup and menu models |
 | `Sources/Switchboard` | the SwiftUI app; the menu bar mark is in `Glyph.swift` |
 | `Sources/switchboard-engine` | the launcher: runs the bundled Node with the engine, and writes `~/Library/Logs/Switchboard/engine.log` under launchd |
+
+The app's `Contents/Helpers` holds that Node and `switchboard-claude` (`crates/claude-driver`), which the engine finds beside it.

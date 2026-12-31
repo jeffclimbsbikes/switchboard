@@ -253,6 +253,8 @@ describe.concurrent("checks", () => {
     const signedOut = claude(box, "claude-out", false);
     const stale = script(box, "bin/claude-stale", `echo '{"loggedIn": false, "storedClaudeAiLogin": true}'`);
     const locked = box.dir("locked");
+    const onPath = script(box, "path/claude", `echo '{"loggedIn": true}'`);
+    box.path = `${dirname(onPath)}:${box.path}`;
     mkdirSync(join(locked, "inside"));
     const server = await box.server({
       agents: {
@@ -282,7 +284,7 @@ describe.concurrent("checks", () => {
       expect(agents.out).toMatchObject({ executable: signedOut, signedIn: false });
       expect(agents.stale).toMatchObject({ executable: stale, signedIn: null });
       expect(agents.gone).toMatchObject({ executable: null, signedIn: null });
-      expect(existsSync(agents.bundled?.executable ?? "")).toBe(true);
+      expect(agents.bundled).toMatchObject({ executable: onPath, signedIn: true });
       expect(agents.acp).toMatchObject({ executable: expect.stringMatching(/^\/.*sh$/), signedIn: null });
       expect(agents.missing).toMatchObject({ executable: null, signedIn: null });
       expect(agents.guest).toMatchObject({ executable: null, signedIn: null });

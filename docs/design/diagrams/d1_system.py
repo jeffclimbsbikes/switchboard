@@ -49,11 +49,11 @@ sm = d.box(1190, 246, 183, 70, "Session manager", "sb", "states · turns · boun
 log = d.box(1383, 246, 183, 70, "Event log", "sb", "node:sqlite · cursors · resume")
 pol = d.box(1576, 246, 184, 70, "Per-user access", "sb", "users · agents · workspaces")
 use = d.box(1190, 330, 183, 70, "Models & usage", "sb", "catalogs · cost · plan windows")
-drv = d.box(1383, 330, 183, 70, "Drivers", "sb", "Claude Agent SDK · ACP")
+drv = d.box(1383, 330, 183, 70, "Drivers", "sb", "switchboard-claude · ACP")
 ntf = d.box(1576, 330, 184, 70, "Notifier", "sb", "turn done / needs you")
 
 agz = d.zone(1170, 470, 610, 200, "coding agents", "agent", "child processes · optionally run_as another Unix user")
-cc = d.box(1190, 520, 180, 130, "Claude Code", "agent", "Agent SDK · one per session", icon="🤖")
+cc = d.box(1190, 520, 180, 130, "Claude Code", "agent", "stream-json · one per session", icon="🤖")
 oc = d.box(1390, 520, 180, 130, "OpenCode", "agent", "opencode acp", icon="🧩")
 anyac = d.box(1590, 520, 170, 130, "any ACP agent", "agent", "codex-acp · gemini · goose", icon="➕", dashed=True)
 

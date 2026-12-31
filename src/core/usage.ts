@@ -140,7 +140,7 @@ export interface UsageServiceOptions {
   now?: () => Date;
   fetch?: typeof fetch;
   env?: NodeJS.ProcessEnv;
-  /** EXPERIMENTAL plan probe; defaults to the SDK's usage request when `[usage.claude] probe = true`. */
+  /** EXPERIMENTAL plan probe; defaults to Claude Code's usage request when `[usage.claude] probe = true`. */
   probe?: () => Promise<ClaudeProbeResult>;
   log?: (message: string) => void;
 }

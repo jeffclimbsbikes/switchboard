@@ -126,7 +126,7 @@
 
 <section id="inside">
   <h2>Inside switchboard</h2>
-  <p class="sub">Green is reused, indigo is ours. Two drivers behind one small interface: Claude through its own Agent SDK (the cleanest way to answer its questions and approvals), everything else through ACP.</p>
+  <p class="sub">Green is reused, indigo is ours. Two drivers behind one small interface: Claude Code through its own stream-json protocol (a small Rust program, which can answer its questions and approvals), everything else through ACP.</p>
   <figure id="fig-inside">
     <a class="zoom" href="diagrams/3-inside.svg" target="_blank" rel="noopener"><img src="diagrams/3-inside.svg" alt="Layers: edge, tools, core, driver interface, drivers; a turn path and a question path"></a>
     <figcaption><span>Blue path: a turn · amber path: a question</span><a href="diagrams/3-inside.drawio" download>3-inside.drawio</a></figcaption>
@@ -272,7 +272,7 @@
   <div style="height:22px"></div>
   <ol class="track">
     <li><b>Core over stdio</b><span>tools, session manager, FakeDriver; usable from Claude Code on the Mac</span></li>
-    <li><b>ClaudeDriver</b><span>Agent SDK, questions and approvals, resume; fake-claude + live smoke</span></li>
+    <li><b>ClaudeDriver</b><span>stream-json protocol, questions and approvals, resume; fake-claude + live smoke</span></li>
     <li><b>HTTP + OAuth</b><span>own AS, CIMD/DCR, Access JWT login, token tests</span></li>
     <li><b>On your server</b><span>systemd, Terraform, notifications; connect from claude.ai, try voice</span></li>
     <li><b>AcpDriver</b><span>OpenCode first, then Codex and Gemini by config</span></li>

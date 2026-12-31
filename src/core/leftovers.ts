@@ -58,6 +58,18 @@ function signal(pid: number, name: NodeJS.Signals): boolean {
   }
 }
 
+/** An agent need not be its server's child: `switchboard-claude` stands between a server and its claude. */
+function descends(from: Running, ancestor: number, all: Running[]): boolean {
+  const seen = new Set<number>();
+  for (let p: Running | undefined = from; p && !seen.has(p.pid); ) {
+    if (p.ppid === ancestor) return true;
+    seen.add(p.pid);
+    const { ppid }: Running = p;
+    p = ppid > 1 ? all.find((q) => q.pid === ppid) : undefined;
+  }
+  return false;
+}
+
 const same = (a: Running, b: Running) =>
   a.pid === b.pid && Math.abs(a.startedMs - b.startedMs) <= START_TOLERANCE_MS;
 
@@ -69,7 +81,10 @@ export function attended(launched: AgentProcess[]): AgentProcess[] {
   const others = launched.filter((agent) => agent.server !== process.pid);
   if (others.length === 0) return [];
   const all = parse(execFileSync("ps", PS, PS_OPTIONS));
-  return others.filter((agent) => find(agent, all)?.ppid === agent.server);
+  return others.filter((agent) => {
+    const found = find(agent, all);
+    return found !== undefined && descends(found, agent.server, all);
+  });
 }
 
 async function survivors(of: Running[], ms: number): Promise<Running[]> {
@@ -84,16 +99,17 @@ async function survivors(of: Running[], ms: number): Promise<Running[]> {
 
 /**
  * Ends agents that outlived the server that launched them, with everything they started. A process counts only
- * if its pid and start time match and its parent is no longer that server. This server is spared when it was
+ * if its pid and start time match and it no longer descends from that server. This server is spared when it was
  * itself started from such an agent. Returns the ones that could not be ended (another user's process, for
  * example).
  */
 export async function endLeftovers(launched: AgentProcess[]): Promise<AgentProcess[]> {
   if (launched.length === 0) return [];
-  const all = (await running()).filter((p) => p.pid !== process.pid);
+  const listed = await running();
+  const all = listed.filter((p) => p.pid !== process.pid);
   const orphans = launched.flatMap((agent) => {
     const root = find(agent, all);
-    return root && root.ppid !== agent.server ? [{ agent, root, tree: tree(root, all) }] : [];
+    return root && !descends(root, agent.server, listed) ? [{ agent, root, tree: tree(root, all) }] : [];
   });
   if (orphans.length === 0) return [];
   for (const { root } of orphans) signal(root.pid, "SIGTERM");

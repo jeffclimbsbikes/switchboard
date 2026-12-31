@@ -55,8 +55,8 @@ usage: switchboard <command> [--config <file>]
 config: --config, $SWITCHBOARD_CONFIG, or ~/.config/switchboard/config.toml`;
 
 process.removeAllListeners("warning");
-process.on("warning", (w: Error & { code?: string }) => {
-  if (w.code !== "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED" && w.name !== "ExperimentalWarning") console.error(w);
+process.on("warning", (w: Error) => {
+  if (w.name !== "ExperimentalWarning") console.error(w);
 });
 
 function log(...args: unknown[]) {

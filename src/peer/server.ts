@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import type { Config } from "../config.js";
 import { AccountError, type AccountsService } from "../core/accounts.js";
 import { SwitchboardError } from "../core/api.js";
@@ -328,6 +328,13 @@ export function createPeerServer(options: PeerServerOptions): PeerServer {
     throw new HttpError(404, "not found", "not_found");
   }
 
+  // Not closeAllConnections(): it misses one still in its TLS handshake, which would then hold the server open.
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket: Socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+
   return {
     server,
     events,
@@ -339,8 +346,8 @@ export function createPeerServer(options: PeerServerOptions): PeerServer {
       }),
     close: () =>
       new Promise((resolve) => {
-        server.closeAllConnections();
         server.close(() => resolve());
+        for (const socket of sockets) socket.destroy();
       }),
   };
 }

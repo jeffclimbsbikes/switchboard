@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { type AgentConfig, type Config, deprecations, workspaces } from "../config.js";
 import { AccountsService, SELF } from "../core/accounts.js";
-import { findOnPath, libraryClaude } from "../drivers/claude-executable.js";
+import { findOnPath } from "../drivers/claude-executable.js";
 import { certWarnings } from "../peer/check.js";
 
 export type WorkspaceState = "ok" | "missing" | "unreadable";
@@ -28,7 +28,6 @@ export function agentCommand(agent: AgentConfig): string | null {
 export function localExecutable(agent: AgentConfig): string | null {
   const cmd = agentCommand(agent);
   if (cmd === null) return null;
-  if (agent.driver === "claude" && !agent.executable) return libraryClaude() ?? findOnPath(cmd) ?? null;
   if (cmd.includes("/")) return existsSync(cmd) ? resolve(cmd) : null;
   return findOnPath(cmd) ?? null;
 }

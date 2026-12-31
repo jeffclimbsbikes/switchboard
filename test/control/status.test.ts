@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,7 +8,6 @@ import { type Status, statusReader } from "../../src/control/status.js";
 import { SessionManager } from "../../src/core/sessions.js";
 import { SessionStore } from "../../src/core/store.js";
 import { openDb } from "../../src/db.js";
-import { sdkExecutable } from "../../src/drivers/claude-executable.js";
 import { FakeDriver } from "../../src/drivers/fake.js";
 import example from "../fixtures/control/status.json" with { type: "json" };
 
@@ -109,28 +108,6 @@ describe("store", () => {
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("an agent without `executable`", () => {
-  it("runs the SDK's own Claude Code where there is one, else `claude` from PATH", () => {
-    const path = process.env.PATH;
-    const installed = () => "/sdk/claude";
-    const none = () => undefined;
-    expect(sdkExecutable(undefined, false, installed)).toBeUndefined();
-    expect(sdkExecutable("/opt/claude", false, none)).toBe("/opt/claude");
-    expect(sdkExecutable(undefined, true, none)).toBe("claude");
-    try {
-      const dir = mkdtempSync(join(tmpdir(), "sb-path-"));
-      writeFileSync(join(dir, "claude"), "", { mode: 0o755 });
-      process.env.PATH = dir;
-      expect(sdkExecutable(undefined, false, none)).toBe(join(dir, "claude"));
-      process.env.PATH = "";
-      expect(sdkExecutable(undefined, false, none)).toBeUndefined();
-      rmSync(dir, { recursive: true, force: true });
-    } finally {
-      process.env.PATH = path;
     }
   });
 });

@@ -1,5 +1,4 @@
-import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
-import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import { execFile, spawnSync } from "node:child_process";
 import { type Invocation, passthroughEnv } from "./run-as.js";
 
 /** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
@@ -92,28 +91,6 @@ export function sshEnv(
 ): Record<string, string> {
   const { PATH: _local, ...rest } = passthroughEnv(env);
   return { ...rest, ...explicit };
-}
-
-/** @deprecated The ssh `host` setting is replaced by peers (see docs/NOTES.md, "Peers"); removed in the first release after 2027-03-31. */
-export function spawnClaudeOverSsh(
-  ssh: SshOptions,
-  cwd: string,
-  explicitEnv: Record<string, string>,
-): (options: SpawnOptions) => SpawnedProcess {
-  return (options) => {
-    const inv = sshExecInvocation(ssh, {
-      cwd,
-      command: options.command,
-      args: options.args,
-      env: sshEnv(options.env, explicitEnv),
-    });
-    const child: ChildProcess = spawn(inv.command, inv.args, {
-      cwd: "/",
-      signal: options.signal,
-      stdio: ["pipe", "pipe", "inherit"],
-    });
-    return child as unknown as SpawnedProcess;
-  };
 }
 
 const homes = new Map<string, Promise<string>>();

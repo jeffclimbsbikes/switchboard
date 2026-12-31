@@ -327,14 +327,8 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   agent's `env`, as with `run_as`, but not the local PATH. Local spawn cwd is `/`
   (the workspace does not exist here). Aborting kills the ssh client; the agent
   sees EOF on stdin and exits.
-- Claude Agent SDK (0.3.x): `spawnClaudeCodeProcess` receives `command` and
-  `args`. With `pathToClaudeCodeExecutable` set, `command` is that value as given
-  (or `node` plus the path in `args` when it ends in `.js/.mjs/.ts/.tsx/.jsx`);
-  the SDK never checks that the path exists, it only does so when it has to find
-  its own bundled binary. For host agents the driver therefore always passes
-  `pathToClaudeCodeExecutable = executable ?? "claude"` and forwards the SDK's
-  `command` and `args` unchanged to the remote. `executable` and workspace paths
-  of host agents are not `~`-expanded by the config parser.
+- For host agents `switchboard-claude` passes `executable ?? "claude"` to the remote unchanged; `executable` and workspace paths
+  may start with `~`, which the remote shell expands.
 - Workspaces: a workspace belongs to the host it names (or to this machine).
   `default` is per host: the flagged workspace of that host, else its first; at
   most one flagged per host is a config error (for hosts only: local
@@ -557,4 +551,12 @@ them over HTTPS. Clients keep talking to one MCP endpoint and one dashboard.
 - `paths` and `status` answer for a config that is not valid TOML: a typo must not hide a running engine.
 - Release: only `mac-sign` sees the certificate. It runs nothing from npm and unpacks what the build job made away
   from its checkout, so a bad dependency can't swap the signing script.
-- Open: whether a release may contain the Claude Agent SDK, whose licence reserves all rights.
+- A release holds no Anthropic code: the Claude Agent SDK, whose licence reserves all rights, is replaced by
+  `switchboard-claude` (`docs/claude-driver.md`), and `engine.sh` fails on anything under `@anthropic-ai/`. Licences of
+  the crates, Rust's standard library and musl ship beside Node's and npm's.
+- Homebrew reads version "64" out of `…-linux-arm64.tar.gz`, so the formula states it. Its x86_64 url is outside the
+  `on_*` blocks: a formula with no url on a Mac fails to load there. `brew audit --strict` on a Mac then calls the
+  version redundant; on Linux it passes.
+- The Mac linker's UUID covers object file paths; `-oso_prefix` makes `switchboard-claude` the same from any checkout.
+- Node's official build needs glibc, so there is no Alpine package.
+- The tap `jeffclimbsbikes/homebrew-tap` uses `master`.

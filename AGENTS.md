@@ -7,7 +7,7 @@ symlink to this file.
 
 switchboard is an MCP server that lets a chat client (claude.ai, Claude Desktop,
 voice) start, steer, answer and resume real coding-agent sessions (Claude Code
-through the Agent SDK, OpenCode or any ACP agent) on a machine you control.
+through `switchboard-claude`, OpenCode or any ACP agent) on a machine you control.
 What and why: `README.md`. Design, diagrams and decisions:
 `docs/design/site/index.html` and `docs/NOTES.md`.
 
@@ -21,8 +21,10 @@ deployer's own repo, not here.
 - `src/core/`: session manager, store (node:sqlite), answers/requests broker,
   policy (per-user access), usage, archive and history, notifier.
 - `src/drivers/`: the `Driver` contract (`driver.ts`) and its implementations:
-  Claude Agent SDK (`claude.ts`), ACP (`acp.ts`), `fake.ts` for tests,
+  Claude Code (`claude.ts`, which runs the Rust program in `crates/claude-driver`; contract and
+  wire protocol in `docs/claude-driver.md`), ACP (`acp.ts`), `fake.ts` for tests,
   `run-as.ts` for running an agent as another Unix user.
+- `crates/claude-driver/`: `switchboard-claude`, the first piece of the Rust engine.
 - `src/mcp/server.ts`: the MCP tool surface and the instructions sent to clients.
 - `src/http/`: Streamable HTTP transport, OAuth 2.1 authorization server
   (`auth/`), dashboard (`dashboard/`).

@@ -40,7 +40,8 @@ def normal(info):
     info.uid = info.gid = 0
     info.uname = info.gname = ""
     info.mtime = int(epoch)
-    info.mode = 0o755 if info.isdir() or info.name.endswith(("/bin/switchboard", "/lib/switchboard/node")) else 0o644
+    programs = ("/bin/switchboard", "/lib/switchboard/node", "/lib/switchboard/switchboard-claude")
+    info.mode = 0o755 if info.isdir() or info.name.endswith(programs) else 0o644
     return info
 
 with open(dest, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed:

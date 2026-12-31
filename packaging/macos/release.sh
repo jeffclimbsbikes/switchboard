@@ -30,6 +30,7 @@ notarize() {
 }
 
 sign --entitlements "$here/node.entitlements" -i "$id.node" "$app/Contents/Helpers/node"
+sign -i "$id.claude" "$app/Contents/Helpers/switchboard-claude"
 sign -i "$id.engine" "$app/Contents/MacOS/switchboard-engine"
 sign "$app"
 codesign --verify --deep --strict "$app"

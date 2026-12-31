@@ -7,6 +7,8 @@ x-node: &node
     - .:/app
     - node_modules:/app/node_modules
     - npm-cache:/home/node/.npm
+    - cargo-registry:/usr/local/cargo/registry
+    - cargo-target:/app/target
     - /app/dist
 
 services:
@@ -35,3 +37,7 @@ volumes:
   node_modules:
   npm-cache:
     name: switchboard-npm-cache
+  cargo-registry:
+    name: switchboard-cargo-registry
+  cargo-target:
+    name: switchboard-cargo-target
