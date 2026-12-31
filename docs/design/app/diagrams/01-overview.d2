@@ -10,7 +10,7 @@ clients: Clients {
     phone, desktop, voice
   | {class: quiet}
   front: |md
-    **Front-door switchboard**\
+    **Main switchboard**\
     optional, another machine
   | {class: quiet}
 }
@@ -22,7 +22,7 @@ app: "Switchboard.app (signed, one name in Privacy & Security)" {
   | {class: strong}
   engine: |md
     **Engine**\
-    sessions, MCP, dashboard, peers
+    sessions, MCP, dashboard, machines
   | {class: strong}
 }
 mac: macOS {
@@ -65,7 +65,7 @@ files: Your files {
 }
 
 clients.claude -> app.engine: MCP {class: edge}
-clients.front -> app.engine: mutual TLS {class: edge}
+clients.front <-> app.engine: "stays connected" {class: proposed}
 app.menu -> app.engine: control socket {class: edge}
 app.menu -> mac.launchd: registers {class: edge}
 mac.launchd -> app.engine: "starts, restarts" {class: edge}
