@@ -29,7 +29,7 @@ const ITEM_CHARS: usize = 6_000;
 const RESULT_CHARS: usize = 300;
 const OUTLINE_PROMPT_CHARS: usize = 200;
 const OUTLINE_MAX: usize = 100;
-const INDEX: &str = "index.jsonl";
+pub const INDEX: &str = "index.jsonl";
 
 const INSTRUCTIONS: &str = "You are archiving a finished coding-agent session. Read the transcript below and write a detailed, factual summary in markdown. Use only what the transcript shows: do not invent anything, and say so when something is unknown. Do not use any tools.
 

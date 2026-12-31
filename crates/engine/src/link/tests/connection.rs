@@ -89,15 +89,72 @@ async fn an_old_yes_is_worth_nothing_after_leaving() {
 }
 
 #[tokio::test]
-async fn a_machine_that_left_says_so_once_it_listens_again() {
+async fn a_machine_that_left_is_not_taken_for_the_old_one_when_it_listens_again() {
     let (main, mut mini) = two().await;
+    mini.settle_on_port(&main).await;
+    let mut attic = Node::new("attic");
     mini.linked.leave().await.unwrap();
     mini.invite().await;
-    eventually("the reason is known", || {
+    let reason = |text: &'static str| {
         let reason = main.machine("mini").reason;
-        reason.is_some_and(|r| r.contains("no longer lets"))
-    })
-    .await;
+        reason.is_some_and(|r| r.contains(text))
+    };
+    eventually("it has a new key", || reason("key has changed")).await;
+
+    // With a machine below it keeps its key, and says no itself.
+    main.linked.remove("mini").await.unwrap();
+    pair(&main, &mut mini, None).await;
+    pair(&mini, &mut attic, None).await;
+    mini.linked.leave().await.unwrap();
+    mini.invite().await;
+    eventually("it says no", || reason("no longer lets")).await;
+}
+
+#[tokio::test]
+async fn leaving_makes_a_new_key_unless_machines_know_the_old_one() {
+    let (main, mut mini) = two().await;
+    let key = |node: &Node| node.key().hash();
+    let old = key(&mini);
+    mini.linked.leave().await.unwrap();
+    assert!(!mini.dir.path().join("link/key.pem").exists());
+    // At once, so that it has to stop showing the old one.
+    let (address, _) = mini.invite().await;
+    assert_ne!(key(&mini), old);
+    let seen = client(&Identity::generate().unwrap(), address, None);
+    assert_eq!(seen.key().await.unwrap(), key(&mini));
+    pair(&Node::new("office"), &mut mini, None).await;
+
+    let mut attic = Node::new("attic");
+    pair(&mini, &mut attic, None).await;
+    let old = key(&mini);
+    mini.linked.leave().await.unwrap();
+    assert_eq!(key(&mini), old, "attic would not know it any more");
+    mini.connected("attic").await;
+    drop(main);
+}
+
+#[tokio::test]
+async fn one_failed_call_does_not_end_the_connection() {
+    let mut times = quick();
+    times.remote.settle = Duration::from_millis(500);
+    let main = Node::with("home", times);
+    let mut mini = Node::new("mini");
+    let proxy = Proxy::new().await;
+    pair(&main, &mut mini, Some(&proxy)).await;
+    let connected = || mini.linked.upstream().upstream.unwrap().connected;
+    eventually("it is connected", connected).await;
+    // Whatever pairing still wanted to read is read.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    proxy.set(Wire::Closed);
+    let me = Caller::owner();
+    let started = main.fleet().start(start("mini/claude", "count"), &me).await;
+    assert_eq!(started.unwrap_err().code, ErrorCode::Unreachable);
+    proxy.set(Wire::Open);
+    for _ in 0..100 {
+        assert!(connected() && main.machine("mini").reachable);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
@@ -314,7 +371,7 @@ async fn a_crowd_of_strangers_does_not_lock_the_main_one_out() {
     let (main, _mini) = two().await;
     let address = main.machine("mini").address;
     let mut crowd = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..120 {
         crowd.push(TcpStream::connect(&address).await.unwrap());
     }
     let me = Caller::owner();
@@ -326,7 +383,7 @@ async fn a_crowd_of_strangers_does_not_lock_the_main_one_out() {
         let read = tokio::time::timeout(Duration::from_millis(20), socket.read(&mut byte)).await;
         closed += usize::from(matches!(read, Ok(Ok(0) | Err(_))));
     }
-    assert!(closed >= 24, "only a few may stay: {closed} were closed");
+    assert!(closed >= 56, "only some may stay: {closed} were closed");
 }
 
 #[tokio::test]

@@ -265,6 +265,12 @@ async fn assemble(config: Arc<Config>, listeners: Option<Listeners>) -> anyhow::
                 );
             })
         },
+        archive: config.archive.as_ref().map(|a| a.dir.clone()),
+        programs: config
+            .machine_clients
+            .iter()
+            .map(|(name, client)| (name.clone(), client.agents.clone()))
+            .collect(),
         times: Times::default(),
     })?;
     let archive = archive(&config, db.clone(), notifier, Some(&sessions));

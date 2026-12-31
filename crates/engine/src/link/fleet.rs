@@ -1,7 +1,8 @@
 //! This machine and the ones below it as one [`Core`]. A call goes to the machine its agent or session is on;
 //! without machines everything goes straight to the local one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::{Call, CallError};
 use super::keys::KeyHash;
+use super::names::{Names, OwnNames};
 use super::remote::{Outlet, PlainNames, Remote, unreachable};
 use super::wire::{
     CodeBody, ModelBody, RespondBody, SendBody, StopBody, good_id, segment, shorten,
@@ -34,7 +36,12 @@ use crate::types::{
 const START_ATTEMPTS: usize = 6;
 const HISTORY_TIME: Duration = Duration::from_secs(2);
 const WAIT_SLACK: Duration = Duration::from_secs(5);
-const LOGIN_HOSTS: [&str; 3] = ["claude.com", "claude.ai", "anthropic.com"];
+/// Where Claude Code sends a person to sign in, and the id it does that with.
+const SIGN_IN_PAGES: [&str; 2] = [
+    "https://claude.com/cai/oauth/authorize",
+    "https://platform.claude.com/oauth/authorize",
+];
+const CLAUDE_CODE: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 
 pub struct FleetOptions {
     pub local: Arc<dyn Core>,
@@ -43,6 +50,9 @@ pub struct FleetOptions {
     pub max_wait: Duration,
     pub pick_name: PickName,
     pub notify: Notify,
+    /// This machine's archive, if it has one.
+    pub archive: Option<PathBuf>,
+    pub programs: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Default)]
@@ -76,14 +86,16 @@ struct Target {
     remote: Arc<Remote>,
     /// The session's name there.
     name: String,
+    /// Its agent there, when the session is listed.
+    agent: Option<String>,
 }
 
-fn local_names(local: &dyn Core) -> HashSet<String> {
-    local
-        .list(None, &Caller::owner())
-        .into_iter()
-        .map(|s| s.view.session)
-        .collect()
+impl Target {
+    /// What `caller` may see of an answer about this session. Which agent it has is known already, so that an
+    /// answer cannot change who may see it.
+    fn agent(&self, said: String) -> String {
+        self.remote.inside(self.agent.as_ref().unwrap_or(&said))
+    }
 }
 
 /// What the machine is told about who is asking.
@@ -94,9 +106,15 @@ fn asking(caller: &Caller) -> Option<String> {
     }
 }
 
+/// A program sees something from a machine only when it was allowed that very agent, whatever the machine says.
+fn may_use(caller: &Caller, remote: &Remote, agent: &str) -> bool {
+    let program = caller.program.as_ref();
+    program.is_none_or(|p| p.agents.contains(&remote.inside(agent)))
+}
+
 fn sees(caller: &Caller, remote: &Remote, row: &DashboardSession) -> bool {
-    let owner = row.owner.as_deref().map(|o| remote.owner(o));
-    caller.can_see(owner.as_deref())
+    let owner = row.owner.as_deref().map(|o| remote.owner(o, &row.agent));
+    may_use(caller, remote, &row.agent) && caller.can_see(owner.as_deref())
 }
 
 fn list_ids<'a>(ids: impl Iterator<Item = &'a str>) -> String {
@@ -105,6 +123,10 @@ fn list_ids<'a>(ids: impl Iterator<Item = &'a str>) -> String {
 
 fn not_found(message: String) -> Error {
     Error::new(ErrorCode::NotFound, message)
+}
+
+fn no_past(session: &str) -> Error {
+    not_found(format!("There is no past session called {session}."))
 }
 
 /// A machine's view of one session, renamed. What it says about any other session does not count.
@@ -121,13 +143,13 @@ fn renamed(remote: &Remote, view: SessionView, session: String) -> SessionView {
 impl Fleet {
     pub(super) fn new(o: FleetOptions) -> Arc<Self> {
         let (changes, _) = broadcast::channel(1_024);
-        let local = o.local.clone();
         Arc::new(Self {
             outlet: Arc::new(Outlet {
                 plain: PlainNames::default(),
                 changes,
                 notify: o.notify,
-                local: Box::new(move || local_names(local.as_ref())),
+                own: OwnNames::new(o.local.clone(), o.archive),
+                programs: o.programs,
             }),
             local: o.local,
             accounts: o.accounts,
@@ -226,11 +248,7 @@ impl Fleet {
         let mut agents = Vec::new();
         for a in &view.agents {
             let id = remote.inside(&a.id);
-            if caller
-                .program
-                .as_ref()
-                .is_some_and(|p| !p.agents.contains(&id))
-            {
+            if !may_use(caller, remote, &a.id) {
                 continue;
             }
             let workspace = a.workspace.as_ref().map(|w| remote.inside(w));
@@ -277,7 +295,7 @@ impl Fleet {
         &self,
         remote: &Remote,
         caller: &Caller,
-        local: &HashSet<String>,
+        own: &Names,
     ) -> Vec<(String, DashboardSession)> {
         let view = remote.view();
         view.sessions
@@ -286,11 +304,11 @@ impl Fleet {
             .filter(|row| sees(caller, remote, row))
             .map(|row| {
                 let shown = DashboardSession {
-                    name: remote.shown(&row.name, local),
+                    name: remote.shown(&row.name, own),
                     agent: remote.inside(&row.agent),
                     workspace: remote.inside(&row.workspace),
                     owner: (!caller.restricted())
-                        .then(|| row.owner.as_deref().map(|o| remote.owner(o)))
+                        .then(|| row.owner.as_deref().map(|o| remote.owner(o, &row.agent)))
                         .flatten(),
                     unreachable: (!view.up).then_some(true),
                     ..row.clone()
@@ -341,23 +359,25 @@ impl Fleet {
             Some((machine, name)) => Target {
                 remote: self.remote(machine)?,
                 name: name.to_owned(),
+                agent: None,
             },
             None => {
                 let holder = self.outlet.plain.holder(session)?;
-                if local_names(self.local.as_ref()).contains(session) {
+                if self.outlet.own.read().contains(session) {
                     return None;
                 }
                 Target {
                     remote: remotes.iter().find(|r| r.key == holder)?.clone(),
                     name: session.to_owned(),
+                    agent: None,
                 }
             }
         };
-        let visible = match target.remote.view().row(&target.name) {
-            Some(row) => sees(caller, &target.remote, row),
-            None => !caller.restricted() && good_id(&target.name),
+        let (visible, agent) = match target.remote.view().row(&target.name) {
+            Some(row) => (sees(caller, &target.remote, row), Some(row.agent.clone())),
+            None => (!caller.restricted() && good_id(&target.name), None),
         };
-        visible.then_some(target)
+        visible.then_some(Target { agent, ..target })
     }
 
     /// Calls that may take the agent there a while to accept.
@@ -380,17 +400,24 @@ impl Fleet {
             .within(self.patient(&target.remote, false));
         let view: SessionView = target.remote.call(call).await?;
         target.remote.learned(&target.name, &view);
-        Ok(renamed(&target.remote, view, self.shown(target)))
+        Ok(self.renamed(target, view))
     }
 
     fn shown(&self, target: &Target) -> String {
-        let local = local_names(self.local.as_ref());
-        target.remote.shown(&target.name, &local)
+        target.remote.shown(&target.name, &self.outlet.own.read())
     }
 
-    /// Every name that is in use on any machine.
-    fn used_names(&self) -> HashSet<String> {
-        let mut names = local_names(self.local.as_ref());
+    /// A machine's view of the session it was asked about.
+    fn renamed(&self, target: &Target, view: SessionView) -> SessionView {
+        SessionView {
+            agent: target.agent(view.agent.clone()),
+            ..renamed(&target.remote, view, self.shown(target))
+        }
+    }
+
+    /// The names of all sessions on the machines below.
+    fn names_there(&self) -> HashSet<String> {
+        let mut names = HashSet::new();
         for remote in self.remotes().iter() {
             names.extend(remote.view().sessions.iter().map(|r| r.it.name.clone()));
         }
@@ -399,7 +426,8 @@ impl Fleet {
 
     async fn start_here(&self, input: StartInput, caller: &Caller) -> Result<SessionView> {
         if input.name.is_none() && !self.remotes().is_empty() {
-            let mut used = self.used_names();
+            let mut used = self.names_there();
+            used.extend(self.outlet.own.live());
             for _ in 0..START_ATTEMPTS {
                 let name = (self.pick_name)(&used);
                 let named = StartInput {
@@ -467,7 +495,8 @@ impl Fleet {
         let there = |id: &str| id.split_once('/').map(|(_, id)| id.to_owned());
         let who = asking(caller);
         let time = self.patient(remote, !input.attachments.is_empty());
-        let mut used = self.used_names();
+        let mut used = self.names_there();
+        used.extend(self.outlet.own.read().all().cloned());
         let mut body = StartInput {
             agent: there(id),
             workspace: there(&workspace.id),
@@ -486,12 +515,14 @@ impl Fleet {
             match remote.call::<SessionView>(call).await {
                 Ok(mut view) => {
                     view.session = name;
+                    view.agent = there(id).unwrap_or_default();
+                    view.workspace = there(&workspace.id).unwrap_or_default();
                     let owner = match &caller.program {
                         Some(p) => Some(format!("program:main/{}", p.name)),
                         None => caller.email.clone(),
                     };
                     remote.started(&view, workspace.path.clone(), owner);
-                    let shown = remote.shown(&view.session, &local_names(self.local.as_ref()));
+                    let shown = remote.shown(&view.session, &self.outlet.own.read());
                     return Ok(renamed(remote, view, shown));
                 }
                 Err(e) if e.code == ErrorCode::NameTaken && input.name.is_none() => {
@@ -507,14 +538,9 @@ impl Fleet {
         ))
     }
 
-    async fn refresh_there(
-        &self,
-        remote: &Remote,
-        caller: &Caller,
-        local: &HashSet<String>,
-    ) -> RefreshReport {
+    async fn refresh_there(&self, remote: &Remote, caller: &Caller, own: &Names) -> RefreshReport {
         let mut report = RefreshReport::default();
-        let visible = self.sessions_of(remote, caller, local);
+        let visible = self.sessions_of(remote, caller, own);
         if visible.is_empty() {
             return report;
         }
@@ -540,14 +566,23 @@ impl Fleet {
         };
         match asked.await {
             Ok(theirs) => {
-                let good = |name: &str| good_id(name);
-                for view in theirs.refreshed.into_iter().filter(|v| good(&v.session)) {
-                    let shown = remote.shown(&view.session, local);
-                    report.refreshed.push(renamed(remote, view, shown));
+                // Its word counts only for sessions this caller sees.
+                let known: HashMap<&str, &DashboardSession> =
+                    visible.iter().map(|(name, s)| (name.as_str(), s)).collect();
+                for view in theirs.refreshed {
+                    if let Some(s) = known.get(view.session.as_str()) {
+                        report.refreshed.push(SessionView {
+                            agent: s.agent.clone(),
+                            ..renamed(remote, view, s.name.clone())
+                        });
+                    }
                 }
-                for skipped in theirs.skipped.into_iter().filter(|s| good(&s.session)) {
+                for skipped in theirs.skipped {
+                    let Some(s) = known.get(skipped.session.as_str()) else {
+                        continue;
+                    };
                     report.skipped.push(Skipped {
-                        session: remote.shown(&skipped.session, local),
+                        session: s.name.clone(),
                         reason: shorten(&skipped.reason, 500).into_owned(),
                         ..skipped
                     });
@@ -567,8 +602,11 @@ impl Fleet {
         remote: &Remote,
         query: &HistoryQuery,
         caller: &Caller,
-        local: &HashSet<String>,
+        own: &Names,
     ) -> Result<HistoryResult> {
+        if caller.restricted() && self.agents_of(remote, caller).is_empty() {
+            return Ok(HistoryResult::default());
+        }
         if !remote.view().up {
             return Err(remote.away());
         }
@@ -581,11 +619,15 @@ impl Fleet {
         let now = crate::time::now();
         found.unreachable = None;
         found.entries.retain(|e| {
-            good_id(&e.session) && good_id(&e.agent) && e.updated.parse::<Timestamp>().is_ok()
+            let good = [&e.id, &e.session, &e.agent].iter().all(|id| good_id(id));
+            good && e.updated.parse::<Timestamp>().is_ok() && may_use(caller, remote, &e.agent)
         });
+        if found.entries.is_empty() {
+            found.summary = None;
+        }
         found.entries.truncate(query.limit.unwrap_or(50) as usize);
         for e in &mut found.entries {
-            self.rename_entry(remote, e, local);
+            self.rename_entry(remote, e, own);
             // Dated in the future it would push everyone else's out of the list.
             if e.updated > now {
                 e.updated = now.clone();
@@ -594,12 +636,14 @@ impl Fleet {
         Ok(found)
     }
 
-    fn rename_entry(&self, remote: &Remote, e: &mut HistoryEntry, local: &HashSet<String>) {
+    fn rename_entry(&self, remote: &Remote, e: &mut HistoryEntry, own: &Names) {
         e.path = None;
         e.agent = remote.inside(&e.agent);
-        if e.state == HistoryState::Live {
-            e.session = remote.shown(&e.session, local);
-        }
+        e.session = match e.state {
+            HistoryState::Live => remote.shown(&e.session, own),
+            HistoryState::Archived if own.contains(&e.session) => remote.inside(&e.session),
+            HistoryState::Archived => std::mem::take(&mut e.session),
+        };
     }
 
     // ---- accounts ------------------------------------------------------------------------------------------
@@ -801,7 +845,7 @@ impl Core for Fleet {
         let sent: SendResult = target.remote.call(call).await?;
         target.remote.learned(&target.name, &sent.view);
         Ok(SendResult {
-            view: renamed(&target.remote, sent.view, self.shown(&target)),
+            view: self.renamed(&target, sent.view),
             ..sent
         })
     }
@@ -864,9 +908,9 @@ impl Core for Fleet {
         if remotes.is_empty() {
             return list;
         }
-        let local = local_names(self.local.as_ref());
+        let own = self.outlet.own.read();
         for remote in remotes.iter() {
-            for (_, s) in self.sessions_of(remote, caller, &local) {
+            for (_, s) in self.sessions_of(remote, caller, &own) {
                 if state.is_some_and(|wanted| wanted != s.state) {
                     continue;
                 }
@@ -913,11 +957,11 @@ impl Core for Fleet {
         if remotes.is_empty() {
             return self.local.refresh_all(caller).await;
         }
-        let local = local_names(self.local.as_ref());
+        let own = self.outlet.own.read();
         let there = join_all(
             remotes
                 .iter()
-                .map(|remote| self.refresh_there(remote, caller, &local)),
+                .map(|remote| self.refresh_there(remote, caller, &own)),
         );
         let (own, there) = tokio::join!(self.local.refresh_all(caller), there);
         let mut report = own?;
@@ -942,27 +986,31 @@ impl Core for Fleet {
             limit: Some(limit),
             ..query
         };
-        let local = local_names(self.local.as_ref());
+        let own = self.outlet.own.read();
         if let Some(session) = &query.session {
             if let Some(target) = self.find(session, caller) {
                 let there = HistoryQuery {
                     session: Some(target.name),
                     ..query
                 };
-                return self
-                    .history_there(&target.remote, &there, caller, &local)
-                    .await;
+                let found = self
+                    .history_there(&target.remote, &there, caller, &own)
+                    .await?;
+                return match found.entries.is_empty() {
+                    true => Err(no_past(session)),
+                    false => Ok(found),
+                };
             }
-            if local.contains(session) {
+            if own.contains(session) {
                 return self.local.history(query, caller).await;
             }
         }
         let asked = join_all(
             remotes
                 .iter()
-                .map(|remote| self.history_there(remote, &query, caller, &local)),
+                .map(|remote| self.history_there(remote, &query, caller, &own)),
         );
-        let (own, answers) = tokio::join!(self.local.history(query.clone(), caller), asked);
+        let (here, answers) = tokio::join!(self.local.history(query.clone(), caller), asked);
         let mut down: Vec<String> = Vec::new();
         let mut found = Vec::new();
         for (remote, answer) in remotes.iter().zip(answers) {
@@ -973,18 +1021,18 @@ impl Core for Fleet {
             }
         }
         if let Some(session) = &query.session {
-            return match own {
+            return match here {
                 Err(e) if e.code == ErrorCode::NotFound => found
                     .into_iter()
-                    .find(|r| r.summary.is_some() || !r.entries.is_empty())
+                    .find(|r| !r.entries.is_empty())
                     .ok_or_else(|| match down.first() {
                         Some(name) => unreachable(name),
-                        None => not_found(format!("There is no past session called {session}.")),
+                        None => no_past(session),
                     }),
-                own => own,
+                here => here,
             };
         }
-        let mut entries = own?.entries;
+        let mut entries = here?.entries;
         entries.extend(found.into_iter().flat_map(|r| r.entries));
         entries.sort_by(|a, b| b.updated.cmp(&a.updated));
         entries.truncate(limit as usize);
@@ -1016,9 +1064,9 @@ impl Core for Fleet {
         if remotes.is_empty() {
             return snap;
         }
-        let local = local_names(self.local.as_ref());
+        let own = self.outlet.own.read();
         for remote in remotes.iter() {
-            let sessions = self.sessions_of(remote, caller, &local);
+            let sessions = self.sessions_of(remote, caller, &own);
             let agents = self.agents_of(remote, caller);
             let ids = agents.iter().map(|a| a.id.clone()).collect();
             let names = sessions
@@ -1081,14 +1129,14 @@ impl Core for Fleet {
         let mut detail: SessionDetail = remote.call(call).await?;
         let s = &mut detail.session;
         s.name = self.shown(&target);
-        s.agent = remote.inside(&s.agent);
-        s.workspace = remote.inside(&s.workspace);
-        s.unreachable = None;
         s.owner = s
             .owner
             .take()
             .filter(|_| !caller.restricted())
-            .map(|o| remote.owner(&o));
+            .map(|o| remote.owner(&o, &s.agent));
+        s.agent = target.agent(std::mem::take(&mut s.agent));
+        s.workspace = remote.inside(&s.workspace);
+        s.unreachable = None;
         Ok(detail)
     }
 
@@ -1137,9 +1185,9 @@ impl Core for Fleet {
         if remotes.is_empty() {
             return rows;
         }
-        let local = local_names(self.local.as_ref());
+        let own = self.outlet.own.read();
         for remote in remotes.iter().filter(|r| r.view().up) {
-            for (_, s) in self.sessions_of(remote, &Caller::owner(), &local) {
+            for (_, s) in self.sessions_of(remote, &Caller::owner(), &own) {
                 if s.state != SessionState::Closed {
                     rows.push(StatusRow {
                         name: s.name,
@@ -1160,9 +1208,9 @@ impl Core for Fleet {
         let mut sessions = self.local.dashboard_sessions();
         let remotes = self.remotes();
         if !remotes.is_empty() {
-            let local = local_names(self.local.as_ref());
+            let own = self.outlet.own.read();
             for remote in remotes.iter() {
-                let theirs = self.sessions_of(remote, &Caller::owner(), &local);
+                let theirs = self.sessions_of(remote, &Caller::owner(), &own);
                 sessions.extend(theirs.into_iter().map(|(_, s)| s));
             }
         }
@@ -1174,10 +1222,10 @@ impl Core for Fleet {
         let remotes = self.remotes();
         if !remotes.is_empty() {
             let owner = Caller::owner();
-            let local = local_names(self.local.as_ref());
+            let own = self.outlet.own.read();
             for remote in remotes.iter() {
                 let agents = self.agents_of(remote, &owner).into_iter().map(|a| a.id);
-                let sessions = self.sessions_of(remote, &owner, &local);
+                let sessions = self.sessions_of(remote, &owner, &own);
                 let names = sessions.into_iter().map(|(there, s)| (there, s.name));
                 self.add_usage(&mut usage, remote, &agents.collect(), &names.collect());
             }
@@ -1223,7 +1271,7 @@ impl Accounts for Fleet {
         let call = Call::post(&path, &serde_json::json!({})).map_err(account_error)?;
         let time = self.patient(&remote, false);
         let login: LoginStart = remote.ask(call.within(time)).await.map_err(account_error)?;
-        if !is_login_page(&login.url) {
+        if !is_sign_in_link(&login.url) {
             return Err(AccountError {
                 code: AccountErrorCode::NoUrl,
                 message: format!(
@@ -1263,38 +1311,50 @@ impl Accounts for Fleet {
     }
 }
 
-/// A person signs in where this leads, so a machine must not be able to send them anywhere else.
-fn is_login_page(text: &str) -> bool {
-    url::Url::parse(text).is_ok_and(|url| {
-        url.scheme() == "https"
-            && url.username().is_empty()
-            && url.host_str().is_some_and(|host| {
-                LOGIN_HOSTS.iter().any(|good| {
-                    host == *good
-                        || host
-                            .strip_suffix(good)
-                            .is_some_and(|rest| rest.ends_with('.'))
-                })
-            })
-    })
+/// A person signs in where this leads, so a machine must not be able to send them anywhere else: not to another
+/// page of the same site, and not to give another program access to their account.
+fn is_sign_in_link(text: &str) -> bool {
+    let Ok(url) = url::Url::parse(text) else {
+        return false;
+    };
+    let mut page = url.clone();
+    page.set_query(None);
+    page.set_fragment(None);
+    let clients: Vec<_> = url
+        .query_pairs()
+        .filter(|(name, _)| name == "client_id")
+        .map(|(_, id)| id)
+        .collect();
+    SIGN_IN_PAGES.contains(&page.as_str()) && clients == [CLAUDE_CODE]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_login_page;
+    use super::{CLAUDE_CODE, SIGN_IN_PAGES, is_sign_in_link};
 
     #[test]
-    fn only_claude_pages_are_sign_in_pages() {
-        assert!(is_login_page("https://claude.ai/oauth/authorize?code=true"));
-        assert!(is_login_page("https://platform.claude.com/x"));
+    fn only_claude_codes_own_sign_in_is_a_sign_in_link() {
+        for page in SIGN_IN_PAGES {
+            let good = format!("{page}?code=true&client_id={CLAUDE_CODE}&state=x");
+            assert!(is_sign_in_link(&good), "{good}");
+        }
+        let id = format!("client_id={CLAUDE_CODE}");
         for bad in [
-            "http://claude.ai/",
-            "https://claude.ai.example.com/",
-            "https://notclaude.ai/",
-            "https://claude.ai@example.com/",
-            "javascript:alert(1)",
+            format!("https://claude.ai/public/artifacts/1?{id}"),
+            format!("https://claude.com/cai/oauth/authorize/../../public/x?{id}"),
+            format!("https://claude.com/cai/oauth/authorize/x?{id}"),
+            "https://claude.com/cai/oauth/authorize?client_id=another".into(),
+            format!("https://claude.com/cai/oauth/authorize?client_id=another&{id}"),
+            format!("https://claude.com/cai/oauth/authorize?{id}&client%5Fid=another"),
+            "https://claude.com/cai/oauth/authorize".into(),
+            format!("http://claude.com/cai/oauth/authorize?{id}"),
+            format!("https://claude.com:444/cai/oauth/authorize?{id}"),
+            format!("https://claude.com@example.com/cai/oauth/authorize?{id}"),
+            format!("https://alex@claude.com/cai/oauth/authorize?{id}"),
+            format!("https://claude.com.example.com/cai/oauth/authorize?{id}"),
+            "javascript:alert(1)".into(),
         ] {
-            assert!(!is_login_page(bad), "{bad}");
+            assert!(!is_sign_in_link(&bad), "{bad}");
         }
     }
 }

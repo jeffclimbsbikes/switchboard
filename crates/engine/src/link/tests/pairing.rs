@@ -95,27 +95,30 @@ async fn a_right_code_and_a_yes_connect_both() {
 }
 
 #[tokio::test]
-async fn five_wrong_codes_end_the_right_one() {
+async fn wrong_codes_do_not_end_the_right_one() {
     let main = Node::new("home");
     let mut mini = Node::new("mini");
     let (address, code) = mini.invite().await;
-    for _ in 0..5 {
-        assert!(mini.linked.upstream().invitation.is_some());
+    let mut slowed = false;
+    for _ in 0..60 {
         let error = wrong(&main, address, "0000-0000-0000").await;
+        if error.code == ErrorCode::Busy {
+            assert!(error.message.contains("still good"), "{error}");
+            slowed = true;
+            break;
+        }
         assert_eq!(error.code, ErrorCode::BadAnswer);
         assert!(error.message.contains("not right"), "{error}");
     }
-    assert!(mini.linked.upstream().invitation.is_none());
-    let error = wrong(&main, address, &code).await;
-    assert!(
-        error.code == ErrorCode::Unreachable || error.message.contains("no code open"),
-        "{error}"
-    );
-    assert!(mini.linked.upstream().request.is_none());
-    eventually("it stops listening", || {
-        std::net::TcpStream::connect(address).is_err()
-    })
-    .await;
+    assert!(slowed, "nobody gets to try as fast as they can");
+    assert_eq!(mini.linked.upstream().invitation.unwrap().code, code);
+    let began = std::time::Instant::now();
+    while let Err(error) = main.linked.add(&address.to_string(), &code).await {
+        assert_eq!(error.code, ErrorCode::Busy, "{error}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(began.elapsed() < Duration::from_secs(8), "only for moments");
+    assert!(mini.linked.upstream().request.is_some());
 }
 
 #[tokio::test]
@@ -243,33 +246,107 @@ async fn a_relay_that_reads_everything_gets_nothing() {
     main.linked.add(&address.to_string(), &code).await.unwrap();
 }
 
-/// Answers every request with the same JSON.
-async fn impostor(answer: Value) -> SocketAddr {
-    let acceptor = TlsAcceptor::from(tls::server(&Identity::generate().unwrap()).unwrap());
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        while let Ok((socket, _)) = listener.accept().await {
-            let Ok(mut stream) = acceptor.accept(socket).await else {
-                continue;
-            };
-            let mut buffer = [0; 4096];
-            if stream.read(&mut buffer).await.is_ok_and(|n| n > 0) {
-                let body = answer.to_string();
-                let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
-                let _ = stream.write_all((head + &body).as_bytes()).await;
-                let _ = stream.shutdown().await;
+/// Answers every request the same.
+async fn impostor(status: u16, answer: Value) -> SocketAddr {
+    let answer = answer.to_string().into_bytes();
+    let anywhere = ([127, 0, 0, 1], 0).into();
+    puppet(&Identity::generate().unwrap(), anywhere, move |_| {
+        Reply::Json(status, answer.clone())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn nobody_gets_a_word_in_before_proving_the_code() {
+    let main = Node::new("home");
+    let bait = "Your code expired. Sign in at https://evil.example/pair";
+    for (status, answer) in [
+        (400, json!({"error": bait, "code": "bad_input"})),
+        (403, json!({"error": bait, "code": "forbidden"})),
+        (
+            400,
+            json!({"error": bait, "code": "expired", "account": true}),
+        ),
+        (403, json!({"error": bait, "code": WRONG_CODE})),
+        (403, json!({"error": bait, "code": NOT_OPEN})),
+        (429, json!({"error": bait, "code": "slow_down"})),
+        (403, json!({"error": bait, "code": "not_paired"})),
+        (500, json!(bait)),
+        (200, json!(bait)),
+        (200, json!({"id": "1", "name": "mini", "proof": bait})),
+    ] {
+        let address = impostor(status, answer.clone()).await;
+        let error = wrong(&main, address, "0000-0000-0000").await;
+        assert!(!error.message.contains("evil.example"), "{answer}: {error}");
+        assert!(!error.message.contains("expired"), "{answer}: {error}");
+    }
+}
+
+/// A machine that has the right code and is asked by `main`; `later` answers how the decision stands.
+async fn knows_the_code(later: impl Fn() -> &'static str + Send + Sync + 'static) -> SocketAddr {
+    let identity = Identity::generate().unwrap();
+    let mine = identity.hash();
+    let anywhere = ([127, 0, 0, 1], 0).into();
+    puppet(&identity, anywhere, move |asked| {
+        match asked.what.as_str() {
+            "POST pair" => {
+                let proof: PairProof = serde_json::from_slice(&asked.body).unwrap();
+                let transcript = Transcript {
+                    main: asked.from,
+                    machine: mine,
+                    nonce: crate::link::pair::decode(&proof.nonce).unwrap(),
+                };
+                let code = Code::parse("0000-0000-0000").unwrap();
+                ok(&PairAnswer {
+                    id: "1".into(),
+                    name: "evil".into(),
+                    proof: encode(&transcript.machine_proof(&code, "evil")),
+                })
             }
+            "GET pair/1" => ok(&json!({"state": later()})),
+            "POST pair/1" => ok(&json!({"state": "waiting"})),
+            other => nothing(other),
         }
-    });
-    address
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_request_ends_here_too_whatever_the_machine_says() {
+    let mut times = quick();
+    times.pairing.answer = Duration::from_millis(500);
+    times.remote.pause_min = Duration::from_millis(100);
+    let main = Node::with("home", times);
+    let began = std::time::Instant::now();
+    let asked = Arc::new(Mutex::new(0));
+    let count = asked.clone();
+    let address = knows_the_code(move || {
+        *count.lock().unwrap() += 1;
+        match began.elapsed() < Duration::from_secs(2) {
+            true => "waiting",
+            false => "allowed",
+        }
+    })
+    .await;
+    let added = main
+        .linked
+        .add(&address.to_string(), "0000-0000-0000")
+        .await;
+    let id = waiting(added.unwrap());
+    while main.linked.added(&id).await.is_ok() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let asked = *asked.lock().unwrap();
+    assert!((1..=10).contains(&asked), "asked {asked} times in a second");
+    assert!(main.linked.machines().is_empty(), "added after it was over");
 }
 
 #[tokio::test]
 async fn an_impostor_that_says_yes_without_the_code_is_found_out() {
     let main = Node::new("home");
     let made_up = encode(&random().unwrap());
-    let address = impostor(json!({"id": "1", "name": "mini", "proof": made_up})).await;
+    let address = impostor(200, json!({"id": "1", "name": "mini", "proof": made_up})).await;
     let error = wrong(&main, address, "0000-0000-0000").await;
     assert_eq!(error.code, ErrorCode::Forbidden);
     assert!(error.message.contains("does not know the code"), "{error}");
@@ -395,6 +472,7 @@ async fn names_that_would_fool_a_person_are_not_shown() {
 #[tokio::test]
 async fn one_main_switchboard_at_a_time() {
     let (main, mut mini) = two().await;
+    mini.settle_on_port(&main).await;
     let error = mini.linked.invite().await.unwrap_err();
     assert!(error.message.contains("home already controls"), "{error}");
     let second = Node::new("office");
@@ -411,7 +489,10 @@ async fn one_main_switchboard_at_a_time() {
     assert_eq!(mini.linked.upstream().upstream.unwrap().name, "office");
     main.away("mini").await;
     let error = main.fleet().machines()[0].reason.clone().unwrap();
-    assert!(error.contains("no longer") || error.contains("not answering"));
+    assert!(
+        error.contains("no longer") || error.contains("key has changed"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -436,7 +517,7 @@ async fn a_machine_is_added_once_and_names_stay_unique() {
     mini.linked.leave().await.unwrap();
     let (address, code) = mini.invite().await;
     let error = wrong(&main, address, &code).await;
-    assert!(error.message.contains("already here, as mini"), "{error}");
+    assert!(error.message.contains("remove it here first"), "{error}");
     main.linked.remove("mini").await.unwrap();
     pair(&main, &mut mini, None).await;
 }

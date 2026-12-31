@@ -1,9 +1,9 @@
 //! The machine's side: it waits for its main switchboard, and listens only while there is one or a code is open.
 //! Anyone on the network can connect then, so all they get before a key is known is a short, small, single request.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::convert::Infallible;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -29,12 +29,13 @@ use tokio_util::sync::CancellationToken;
 use super::events::{Event, Events, KEPT};
 use super::keys::{KeyHash, Keys};
 use super::pair::{Denied, PairTimes, Pairing};
+use super::slots::{Room, Slots};
 use super::store::{self, Peer, Role};
 use super::wire::{
     Address, BODY_LIMIT, CodeBody, DEFAULT_PORT, Decision, ErrorBody, FOR_HEADER, Hello, ModelBody,
     NOT_OPEN, NOT_PAIRED, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof, PairState, RespondBody,
-    SendBody, StopBody, UsageAnswer, WRONG_CODE, Who, code_name, machine_name, plain_text,
-    unsegment,
+    SLOW_DOWN, SendBody, StopBody, UsageAnswer, WRONG_CODE, Who, code_name, machine_name,
+    plain_text, unsegment,
 };
 use super::{ControlRequest, Invitation, Upstream, UpstreamState, tls};
 use crate::api::{
@@ -43,6 +44,7 @@ use crate::api::{
 };
 use crate::config::LinkConfig;
 use crate::db::Db;
+use crate::net;
 use crate::types::HistoryQuery;
 
 #[derive(Debug, Clone)]
@@ -57,11 +59,8 @@ pub struct Limits {
     /// How long `pair/<id>` waits for a decision.
     pub poll: Duration,
     pub ping: Duration,
-    /// Connections of strangers at once, over all and per address; the oldest makes room for a new one. The main
-    /// one counts as a stranger until its handshake is done, and opens several at a time.
-    pub strangers: usize,
-    pub per_address: usize,
-    pub connections: usize,
+    /// Connections at once; the oldest unknown one makes room for a new one.
+    pub room: Room,
     /// Before trying again to listen on a port that was taken.
     pub listen_again: Duration,
 }
@@ -76,9 +75,11 @@ impl Default for Limits {
             request: Duration::from_secs(15 * 60),
             poll: Duration::from_secs(20),
             ping: Duration::from_secs(15),
-            strangers: 64,
-            per_address: 16,
-            connections: 64,
+            room: Room {
+                strangers: 64,
+                per_address: 16,
+                main: 64,
+            },
             listen_again: Duration::from_secs(10),
         }
     }
@@ -97,19 +98,10 @@ pub struct ServerOptions {
     pub times: PairTimes,
 }
 
-struct Slot {
-    group: IpAddr,
-    key: Option<KeyHash>,
-    known: bool,
-    stream: bool,
-    cancel: CancellationToken,
-}
-
 struct State {
     upstream: Option<Peer>,
     pairing: Pairing,
-    slots: HashMap<u64, Slot>,
-    next: u64,
+    slots: Slots,
     listening: Option<SocketAddr>,
 }
 
@@ -117,30 +109,11 @@ impl State {
     fn controls(&self, key: KeyHash) -> bool {
         self.upstream.as_ref().is_some_and(|u| u.key == key)
     }
-
-    fn strangers(&self, group: Option<IpAddr>) -> (usize, Option<u64>) {
-        let mut count = 0;
-        let mut oldest = None;
-        for (id, slot) in &self.slots {
-            if !slot.known && group.is_none_or(|g| g == slot.group) {
-                count += 1;
-                oldest = Some(oldest.map_or(*id, |o: u64| o.min(*id)));
-            }
-        }
-        (count, oldest)
-    }
-
-    fn evict(&mut self, limit: usize, group: Option<IpAddr>) {
-        if let (count, Some(oldest)) = self.strangers(group)
-            && count >= limit
-            && let Some(slot) = self.slots.remove(&oldest)
-        {
-            slot.cancel.cancel();
-        }
-    }
 }
 
 struct Listener {
+    /// What it shows, which changes when this switchboard makes a new one.
+    key: KeyHash,
     cancel: CancellationToken,
     task: JoinHandle<()>,
 }
@@ -158,12 +131,12 @@ pub struct Server {
 impl Server {
     pub fn new(o: ServerOptions) -> anyhow::Result<Arc<Self>> {
         let upstream = store::list(&o.db, Role::Upstream)?.into_iter().next();
+        let home = upstream.as_ref().and_then(|u| u.address.parse().ok());
         Ok(Arc::new(Self {
             state: Mutex::new(State {
                 upstream,
                 pairing: Pairing::new(o.times),
-                slots: HashMap::new(),
-                next: 0,
+                slots: Slots::new(o.limits.room, home),
                 listening: None,
             }),
             changed: watch::Sender::new(0),
@@ -183,9 +156,7 @@ impl Server {
     pub async fn shutdown(&self) {
         self.cancel.cancel();
         self.stop_listening(&mut *self.listener.lock().await).await;
-        for slot in self.lock().slots.values() {
-            slot.cancel.cancel();
-        }
+        self.lock().slots.end_all();
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -250,25 +221,33 @@ impl Server {
             let state = self.lock();
             !self.cancel.is_cancelled() && (state.upstream.is_some() || state.pairing.active())
         };
-        match (wanted, listener.is_some()) {
-            (true, false) => {
-                let acceptor = TlsAcceptor::from(tls::server(&*self.o.keys.get()?)?);
-                let socket = TcpListener::bind(self.o.config.listen)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("{}: {e}", self.o.config.listen))?;
-                self.lock().listening = Some(socket.local_addr()?);
-                let cancel = self.cancel.child_token();
-                let task = tokio::spawn(self.clone().accept(socket, acceptor, cancel.clone()));
-                *listener = Some(Listener { cancel, task });
-            }
-            (false, true) => self.stop_listening(&mut listener).await,
-            _ => {}
+        if !wanted {
+            self.stop_listening(&mut listener).await;
+            return Ok(());
+        }
+        let identity = self.o.keys.get()?;
+        if listener.as_ref().is_some_and(|l| l.key != identity.hash()) {
+            self.stop_listening(&mut listener).await;
+        }
+        if listener.is_none() {
+            let acceptor = TlsAcceptor::from(tls::server(&identity)?);
+            let socket = TcpListener::bind(self.o.config.listen)
+                .await
+                .map_err(|e| anyhow::anyhow!("{}: {e}", self.o.config.listen))?;
+            self.lock().listening = Some(socket.local_addr()?);
+            let cancel = self.cancel.child_token();
+            let task = tokio::spawn(self.clone().accept(socket, acceptor, cancel.clone()));
+            *listener = Some(Listener {
+                key: identity.hash(),
+                cancel,
+                task,
+            });
         }
         Ok(())
     }
 
     async fn stop_listening(&self, listener: &mut Option<Listener>) {
-        if let Some(Listener { cancel, task }) = listener.take() {
+        if let Some(Listener { cancel, task, .. }) = listener.take() {
             cancel.cancel();
             let _ = task.await;
             self.lock().listening = None;
@@ -299,26 +278,9 @@ impl Server {
 
     fn admit(self: &Arc<Self>, from: IpAddr) -> Connection {
         let from = from.to_canonical();
-        let group = match from {
-            IpAddr::V4(_) => from,
-            IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
-        };
-        let mut state = self.lock();
-        state.evict(self.o.limits.per_address, Some(group));
-        state.evict(self.o.limits.strangers, None);
-        let id = state.next;
-        state.next += 1;
-        let cancel = CancellationToken::new();
-        state.slots.insert(
-            id,
-            Slot {
-                group,
-                key: None,
-                known: false,
-                stream: false,
-                cancel: cancel.clone(),
-            },
-        );
+        // Asking for the own addresses is only worth it where the answer matters.
+        let near = from.is_ipv6() && net::own_addresses().is_ok_and(|own| net::is_near(from, &own));
+        let (id, cancel) = self.lock().slots.admit(from, near);
         Connection {
             server: self.clone(),
             id,
@@ -338,10 +300,7 @@ impl Server {
                 owner: u.owner.clone(),
                 account: u.account.clone().unwrap_or_default(),
                 since: u.added_at.clone(),
-                connected: state
-                    .slots
-                    .values()
-                    .any(|s| s.stream && s.key == Some(u.key)),
+                connected: state.slots.has_stream(u.key),
             }),
             invitation: state.pairing.invitation().map(|(code, until)| Invitation {
                 address,
@@ -456,23 +415,14 @@ impl Server {
             };
             state.pairing.forget();
             self.events.removed();
-            let mut streams = Vec::new();
-            for (id, slot) in &state.slots {
-                if slot.key != Some(upstream.key) || Some(*id) == except {
-                    continue;
-                }
-                if slot.stream {
-                    streams.push(slot.cancel.clone());
-                } else {
-                    slot.cancel.cancel();
-                }
-            }
+            let streams = state.slots.end(upstream.key, except);
             tokio::spawn(async move {
                 sleep(FAREWELL).await;
                 streams.iter().for_each(CancellationToken::cancel);
             });
             store::remove(&self.o.db, Role::Upstream, upstream.key)
         };
+        self.renew_key();
         self.bump();
         stored.map_err(|e| {
             Error::new(
@@ -480,6 +430,17 @@ impl Server {
                 format!("It is out for now, but that could not be saved and it would be back after a restart: {e}"),
             )
         })
+    }
+}
+
+impl Server {
+    /// Whoever controlled this machine could read its key. Machines below know this one by it, so with any of
+    /// those it has to stay.
+    fn renew_key(&self) {
+        let alone = || store::list(&self.o.db, Role::Machine).is_ok_and(|below| below.is_empty());
+        if let Err(e) = self.o.keys.renew_if(alone) {
+            tracing::warn!("this switchboard keeps its old link key: {e:#}");
+        }
     }
 }
 
@@ -511,7 +472,7 @@ struct Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.server.lock().slots.remove(&self.id);
+        self.server.lock().slots.close(self.id);
     }
 }
 
@@ -563,18 +524,11 @@ impl Connection {
         }
     }
 
-    /// `None` when the main one has too many connections already.
+    /// Whether it is the main one, or one that proved the code; `None` when the connection has to end.
     fn identify(&self, key: KeyHash) -> Option<bool> {
         let mut state = self.server.lock();
         let known = state.controls(key) || state.pairing.asks(key);
-        let open = state.slots.values().filter(|s| s.known).count();
-        if known && open >= self.server.o.limits.connections {
-            return None;
-        }
-        let slot = state.slots.get_mut(&self.id)?;
-        slot.key = Some(key);
-        slot.known = known;
-        Some(known)
+        state.slots.identify(self.id, key, known).then_some(known)
     }
 
     async fn handle(
@@ -741,9 +695,8 @@ impl Connection {
                 let mine = server.o.keys.get().map_err(internal)?.hash();
                 let answer = {
                     let mut state = server.lock();
-                    let from = self.from.to_string();
                     let name = &server.o.config.name;
-                    state.pairing.prove(mine, name, key, &from, &proof)
+                    state.pairing.prove(mine, name, key, self.from, &proof)
                 };
                 server.bump();
                 json(&answer.map_err(Failure::Denied)?)
@@ -797,9 +750,7 @@ impl Connection {
             if !state.controls(key) {
                 return Err(Failure::NotPaired);
             }
-            if let Some(slot) = state.slots.get_mut(&self.id) {
-                slot.stream = true;
-            }
+            state.slots.stream(self.id);
         }
         progress.stream();
         let feed = Feed {
@@ -1042,6 +993,11 @@ impl Failure {
             Self::Denied(Denied::WrongCode) => {
                 plain(StatusCode::FORBIDDEN, WRONG_CODE, "That code is not right.")
             }
+            Self::Denied(Denied::TooFast) => plain(
+                StatusCode::TOO_MANY_REQUESTS,
+                SLOW_DOWN,
+                "Too many codes are being tried on this machine. Try again in a moment.",
+            ),
             Self::Api(e) => {
                 let status = match e.code {
                     ErrorCode::NotFound => StatusCode::NOT_FOUND,
