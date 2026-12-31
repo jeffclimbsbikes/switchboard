@@ -1,160 +1,247 @@
-//! The `claude` child (or the sudo or ssh in front of it) and the threads that own its pipes.
+//! The `claude` child and the tasks that own its pipes.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::io;
+use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::Value;
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until, timeout};
 
-use crate::event::{log, write_line};
-use crate::invocation::invocation;
+use crate::event::log;
+use crate::invocation::claude_args;
 use crate::protocol::Start;
 
 const TERM_AFTER: Duration = Duration::from_secs(5);
 const KILL_AFTER: Duration = Duration::from_secs(3);
 const STDERR_TAIL: usize = 2_000;
 const STDERR_WAIT: Duration = Duration::from_millis(500);
+/// Longer than any message an agent has a reason to write; it bounds what a broken one can make us hold.
+pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
-/// A line of claude's stdout, or `None` when it ends.
-pub type Line = Option<Vec<u8>>;
+#[derive(Debug, PartialEq)]
+pub enum Line {
+    Data(Vec<u8>),
+    /// Longer than [`MAX_LINE`]; nothing can be read after it.
+    TooLong,
+}
+
+/// The next line, `None` at the end.
+pub async fn read_line(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    max: usize,
+) -> io::Result<Option<Line>> {
+    let mut line = Vec::new();
+    loop {
+        let chunk = reader.fill_buf().await?;
+        if chunk.is_empty() {
+            return Ok((!line.is_empty()).then_some(Line::Data(line)));
+        }
+        let end = chunk.iter().position(|&b| b == b'\n');
+        let take = end.map_or(chunk.len(), |at| at + 1);
+        if line.len() + take > max {
+            return Ok(Some(Line::TooLong));
+        }
+        line.extend_from_slice(&chunk[..take]);
+        reader.consume(take);
+        if end.is_some() {
+            return Ok(Some(Line::Data(line)));
+        }
+    }
+}
+
+/// Writes each message as a line; stdin closes once the sender is dropped and everything is written.
+pub async fn write_lines(mut pipe: ChildStdin, mut messages: mpsc::UnboundedReceiver<Value>) {
+    while let Some(message) = messages.recv().await {
+        let mut line = message.to_string().into_bytes();
+        line.push(b'\n');
+        if pipe.write_all(&line).await.is_err() || pipe.flush().await.is_err() {
+            break;
+        }
+    }
+}
+
+pub enum Step {
+    Line(Line),
+    StdoutClosed,
+    Exited(Option<ExitStatus>),
+}
 
 pub struct Claude {
     child: Child,
-    stdin: Option<Sender<Value>>,
+    pid: u32,
+    stdin: Option<mpsc::UnboundedSender<Value>>,
+    lines: mpsc::Receiver<Line>,
+    stdout_ended: bool,
     tail: Arc<Mutex<Vec<u8>>>,
-    stderr_done: Receiver<()>,
+    stderr: Option<JoinHandle<()>>,
+    tasks: Vec<JoinHandle<()>>,
     closed_at: Option<Instant>,
     terminated: bool,
+    killed: bool,
 }
 
 impl Claude {
-    pub fn spawn<M: Send + 'static>(
-        start: &Start,
-        sink: Sender<M>,
-        wrap: fn(Line) -> M,
-    ) -> Result<Self, String> {
-        let inv = invocation(start);
-        let wrapped = start.ssh.is_some() || start.run_as.is_some();
-        let mut child = Command::new(&inv.program)
-            .args(&inv.args)
-            .current_dir(&inv.cwd)
+    pub fn spawn(start: &Start) -> Result<Self, String> {
+        let mut child = Command::new(&start.executable)
+            .args(claude_args(start))
+            .current_dir(&start.cwd)
             .env_clear()
             .envs(&start.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            .kill_on_drop(true)
             .spawn()
-            .map_err(|err| format!("cannot start {} in {}: {err}", inv.program, inv.cwd))?;
+            .map_err(|err| {
+                format!(
+                    "cannot start {} in {}: {err}",
+                    start.executable,
+                    start.cwd.display()
+                )
+            })?;
+        let mut tasks = Vec::new();
 
-        let (stdin, lines) = mpsc::channel::<Value>();
-        if let Some(mut pipe) = child.stdin.take() {
-            thread::spawn(move || {
-                for message in lines {
-                    if write_line(&mut pipe, &message).is_err() {
+        let (stdin, messages) = mpsc::unbounded_channel();
+        if let Some(pipe) = child.stdin.take() {
+            tasks.push(tokio::spawn(write_lines(pipe, messages)));
+        }
+
+        // Small, so a claude that writes faster than it is read waits in its pipe, not in our memory.
+        let (sink, lines) = mpsc::channel(4);
+        if let Some(pipe) = child.stdout.take() {
+            tasks.push(tokio::spawn(async move {
+                let mut reader = BufReader::new(pipe);
+                while let Ok(Some(line)) = read_line(&mut reader, MAX_LINE).await {
+                    let last = line == Line::TooLong;
+                    if sink.send(line).await.is_err() || last {
                         break;
                     }
                 }
-            });
-        }
-
-        if let Some(pipe) = child.stdout.take() {
-            thread::spawn(move || {
-                let mut reader = BufReader::new(pipe);
-                loop {
-                    let mut line = Vec::new();
-                    match reader.read_until(b'\n', &mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            if sink.send(wrap(Some(line))).is_err() {
-                                return;
-                            }
-                        }
-                    }
-                }
-                let _ = sink.send(wrap(None));
-            });
+            }));
         }
 
         let tail = Arc::new(Mutex::new(Vec::new()));
-        let (done, stderr_done) = mpsc::channel();
-        if let Some(mut pipe) = child.stderr.take() {
+        let stderr = child.stderr.take().map(|mut pipe| {
             let tail = Arc::clone(&tail);
-            thread::spawn(move || {
+            tokio::spawn(async move {
                 let mut chunk = [0; 4096];
-                while let Ok(n @ 1..) = pipe.read(&mut chunk) {
-                    if wrapped {
-                        let _ = std::io::stderr().write_all(&chunk[..n]);
-                    }
+                while let Ok(n @ 1..) = pipe.read(&mut chunk).await {
                     if let Ok(mut tail) = tail.lock() {
                         tail.extend_from_slice(&chunk[..n]);
                         let excess = tail.len().saturating_sub(STDERR_TAIL);
                         tail.drain(..excess);
                     }
                 }
-                let _ = done.send(());
-            });
-        }
+            })
+        });
 
         Ok(Self {
+            pid: child.id().unwrap_or(0),
             child,
             stdin: Some(stdin),
+            lines,
+            stdout_ended: false,
             tail,
-            stderr_done,
+            stderr,
+            tasks,
             closed_at: None,
             terminated: false,
+            killed: false,
         })
     }
 
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.pid
     }
 
-    /// Never blocks: a writer thread owns the pipe.
+    /// Never blocks: a writer task owns the pipe.
     pub fn send(&self, message: Value) {
         if let Some(stdin) = &self.stdin {
             let _ = stdin.send(message);
         }
     }
 
-    pub fn closing(&self) -> bool {
-        self.closed_at.is_some()
-    }
-
-    /// Closes stdin once everything queued is written; `enforce` then holds claude to the deadlines.
+    /// Closes stdin once everything queued is written; `next` then holds claude to the deadlines.
     pub fn close(&mut self) {
         self.stdin = None;
         self.closed_at.get_or_insert_with(Instant::now);
     }
 
-    pub fn enforce(&mut self) {
-        let Some(since) = self.closed_at.map(|at| at.elapsed()) else {
-            return;
-        };
-        if since >= TERM_AFTER + KILL_AFTER {
-            if let Err(err) = self.child.kill() {
-                log(&format!("could not kill claude: {err}"));
-            }
-        } else if since >= TERM_AFTER && !self.terminated {
+    fn due(&self) -> Option<Instant> {
+        let since = self.closed_at?;
+        if !self.terminated {
+            Some(since + TERM_AFTER)
+        } else {
+            (!self.killed).then_some(since + TERM_AFTER + KILL_AFTER)
+        }
+    }
+
+    fn enforce(&mut self) {
+        if !self.terminated {
             self.terminated = true;
-            let pid = i32::try_from(self.pid()).ok().and_then(Pid::from_raw);
+            let pid = i32::try_from(self.pid).ok().and_then(Pid::from_raw);
             if let Some(Err(err)) = pid.map(|pid| kill_process(pid, Signal::TERM)) {
                 log(&format!("could not stop claude: {err}"));
+            }
+        } else {
+            self.killed = true;
+            if let Err(err) = self.child.start_kill() {
+                log(&format!("could not kill claude: {err}"));
             }
         }
     }
 
-    pub fn exited(&mut self) -> Option<ExitStatus> {
-        self.child.try_wait().ok().flatten()
+    /// The next thing claude does. Safe to cancel.
+    pub async fn next(&mut self) -> Step {
+        loop {
+            let due = self.due();
+            tokio::select! {
+                line = self.lines.recv(), if !self.stdout_ended => match line {
+                    Some(line) => return Step::Line(line),
+                    None => {
+                        self.stdout_ended = true;
+                        return Step::StdoutClosed;
+                    }
+                },
+                status = self.child.wait() => return Step::Exited(status.ok()),
+                () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => self.enforce(),
+            }
+        }
+    }
+
+    /// After the exit: what claude wrote just before it. A process it left behind may hold the pipe open.
+    pub async fn drain(&mut self, deadline: Instant) -> Option<Line> {
+        if self.stdout_ended {
+            return None;
+        }
+        tokio::time::timeout_at(deadline, self.lines.recv())
+            .await
+            .ok()
+            .flatten()
     }
 
     /// The end of what claude wrote to stderr.
-    pub fn stderr_tail(&self) -> String {
-        let _ = self.stderr_done.recv_timeout(STDERR_WAIT);
+    pub async fn stderr_tail(&mut self) -> String {
+        if let Some(mut task) = self.stderr.take()
+            && timeout(STDERR_WAIT, &mut task).await.is_err()
+        {
+            task.abort();
+        }
         let tail = self.tail.lock().map(|t| t.clone()).unwrap_or_default();
         String::from_utf8_lossy(&tail).trim().to_owned()
+    }
+}
+
+impl Drop for Claude {
+    fn drop(&mut self) {
+        for task in self.tasks.iter().chain(&self.stderr) {
+            task.abort();
+        }
     }
 }

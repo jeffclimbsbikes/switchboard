@@ -3,7 +3,7 @@ use std::io::Write;
 use serde::Serialize;
 use serde_json::Value;
 
-/// The `DriverEvent` union of `src/drivers/driver.ts`, plus the ones only this driver's pipe carries.
+/// The driver events of switchboard, plus `Accepted` and `Refused`, the two ways a `respond` ends.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
     tag = "type",
@@ -177,14 +177,7 @@ pub struct QuestionOption {
     pub description: Option<String>,
 }
 
-pub fn write_line(out: &mut impl Write, value: &impl Serialize) -> std::io::Result<()> {
-    let mut line = serde_json::to_vec(value)?;
-    line.push(b'\n');
-    out.write_all(&line)?;
-    out.flush()
-}
-
-/// `eprintln!` panics when stderr is gone, which is exactly when the engine has died.
+/// `eprintln!` panics when stderr is gone.
 pub fn log(message: &str) {
-    let _ = writeln!(std::io::stderr(), "switchboard-claude: {message}");
+    let _ = writeln!(std::io::stderr(), "switchboard: claude: {message}");
 }

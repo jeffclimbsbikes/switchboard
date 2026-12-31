@@ -1,0 +1,35 @@
+{
+  "session": {
+    "name": "mini/finch",
+    "agent": "mini/opencode",
+    "workspace": "mini/docs",
+    "title": "Update docs",
+    "state": "working",
+    "createdAt": "2026-01-05T09:00:00.000Z",
+    "updatedAt": "2026-01-05T09:11:00.000Z",
+    "queued": 1,
+    "cwd": "/Users/alex/src/docs",
+    "live": true,
+    "stateSince": "2026-01-05T09:11:00.000Z",
+    "activity": [],
+    "subagents": { "running": 1, "total": 1 }
+  },
+  "subagents": [
+    {
+      "id": "a1",
+      "description": "Check the links",
+      "agentType": "explore",
+      "model": "haiku",
+      "status": "running",
+      "startedAt": "2026-01-05T09:11:00.000Z"
+    }
+  ],
+  "queue": [{ "id": 7, "at": "2026-01-05T09:11:30.000Z", "text": "and the changelog" }],
+  "events": [
+    { "seq": 1, "at": "2026-01-05T09:00:00.000Z", "event": { "type": "text", "text": "Reading the docs." } },
+    { "seq": 2, "at": "2026-01-05T09:00:01.000Z", "event": { "type": "tool", "id": "t1", "title": "Read README.md", "status": "done" } }
+  ],
+  "lastSeq": 2,
+  "hasMore": false,
+  "truncated": false
+}

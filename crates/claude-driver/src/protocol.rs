@@ -1,58 +1,24 @@
-//! What the engine sends on stdin.
+//! What a session is started with, and the answers to what claude asks.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Command {
-    Start(Box<Start>),
-    Prompt {
-        text: String,
-    },
-    Respond {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        answer: Answer,
-    },
-    Interrupt,
-    Close,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Default)]
 pub struct Start {
+    /// A name is looked up on `env`'s `PATH`.
     pub executable: String,
-    pub cwd: String,
+    pub cwd: PathBuf,
     /// The whole environment of the process.
-    pub env: BTreeMap<String, String>,
-    /// The part of `env` that configuration set, which `runAs` and `ssh` must forward.
-    #[serde(default)]
-    pub explicit_env: BTreeMap<String, String>,
+    pub env: BTreeMap<OsString, OsString>,
     pub permission_mode: String,
     pub model: Option<String>,
     pub resume: Option<String>,
+    /// With `resume`: what that conversation has already cost.
     pub prior_cost_usd: Option<f64>,
     pub append_system_prompt: Option<String>,
-    pub run_as: Option<RunAs>,
-    pub ssh: Option<Ssh>,
-    /// For `usage` only.
-    pub timeout_ms: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunAs {
-    pub user: String,
-    pub sudo_path: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Ssh {
-    pub host: String,
-    pub ssh_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,8 +48,4 @@ impl Choice {
             Choice::Many(labels) => labels.join(", "),
         }
     }
-}
-
-pub fn parse_command(line: &[u8]) -> Result<Command, String> {
-    serde_json::from_slice(line).map_err(|err| err.to_string())
 }

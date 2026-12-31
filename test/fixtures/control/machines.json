@@ -1,0 +1,10 @@
+[
+  {
+    "name": "mini",
+    "address": "mini.local:8788",
+    "reachable": true,
+    "version": "1.0.0",
+    "agents": ["mini/claude", "mini/opencode"]
+  },
+  { "name": "attic", "address": "attic.example.com:8788", "reachable": false, "reason": "connection refused", "agents": [] }
+]
