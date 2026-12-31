@@ -22,7 +22,7 @@ import { PriceBook } from "./core/pricing.js";
 import { ArenaBoards, ArtificialAnalysisBoard, BenchBoards } from "./core/rankings.js";
 import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
 import { TerminalBenchBoard } from "./core/terminal-bench.js";
-import { type Db, openDb } from "./db.js";
+import { claimState, type Db, openDb } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { hostHasCommand, hostHasDirectory, hostReachable, type SshOptions } from "./drivers/ssh.js";
 import { listGrants, revokeAll } from "./http/server.js";
@@ -288,6 +288,7 @@ async function main() {
   }
 
   if (command === "serve") {
+    claimState(config.state_dir);
     const { db, manager } = boot(config);
     const federation = await frontDoor(config, manager);
     const listeners = await openListeners({

@@ -33,6 +33,9 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
+    "test:blackbox": "vitest run -c vitest.blackbox.config.ts",
+    "test:blackbox:agents": "vitest run -c vitest.blackbox.agents.config.ts",
+    "test:blackbox:contract": "UPDATE_CONTRACT=1 vitest run -c vitest.blackbox.config.ts contract && biome format --write test/blackbox/contract.json",
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {

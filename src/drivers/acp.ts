@@ -116,6 +116,7 @@ class AcpSession implements AgentSession {
       env: { ...process.env, ...env },
       stdio: ["pipe", "pipe", "ignore"],
     });
+    if (this.child.pid !== undefined) start.onProcess?.(this.child.pid);
     this.child.stdin?.on("error", () => {});
     this.spawnFailure = new Promise<never>((_, reject) => {
       this.child.once("error", (err) => reject(new Error(`cannot start ${cmd}: ${err.message}`)));

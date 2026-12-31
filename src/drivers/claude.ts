@@ -14,7 +14,7 @@ import {
 import type { Answer, ApprovalOption, PendingRequest, Question, StopReason, TokenUsage } from "../types.js";
 import { SubagentTracker } from "./claude-subagents.js";
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
-import { spawnClaudeAs } from "./run-as.js";
+import { spawnClaude, spawnClaudeAs } from "./run-as.js";
 import { spawnClaudeOverSsh } from "./ssh.js";
 
 export interface ClaudeDriverOptions {
@@ -146,6 +146,7 @@ class ClaudeSession implements AgentSession {
   private interrupting = false;
   private closed = false;
   private costSoFar: number;
+  private stderr = "";
 
   constructor(
     driver: ClaudeDriverOptions,
@@ -156,28 +157,31 @@ class ClaudeSession implements AgentSession {
     const append = [driver.appendSystemPrompt, opts.appendSystemPrompt].filter(Boolean).join("\n\n");
     const model = opts.model ?? driver.model;
     const env = { ...driver.env, ...opts.env };
+    const launch = driver.host
+      ? spawnClaudeOverSsh(
+          { host: driver.host, ...(driver.sshPath ? { sshPath: driver.sshPath } : {}) },
+          opts.cwd,
+          env,
+        )
+      : driver.runAs
+        ? spawnClaudeAs(
+            { user: driver.runAs, ...(driver.sudoPath ? { sudoPath: driver.sudoPath } : {}) },
+            opts.cwd,
+            env,
+          )
+        : spawnClaude((tail) => {
+            this.stderr = tail.trim();
+          });
     this.q = query({
       prompt: this.input,
       options: {
         cwd: driver.runAs || driver.host ? "/" : opts.cwd,
-        ...(driver.host
-          ? {
-              spawnClaudeCodeProcess: spawnClaudeOverSsh(
-                { host: driver.host, ...(driver.sshPath ? { sshPath: driver.sshPath } : {}) },
-                opts.cwd,
-                env,
-              ),
-            }
-          : {}),
-        ...(driver.runAs
-          ? {
-              spawnClaudeCodeProcess: spawnClaudeAs(
-                { user: driver.runAs, ...(driver.sudoPath ? { sudoPath: driver.sudoPath } : {}) },
-                opts.cwd,
-                env,
-              ),
-            }
-          : {}),
+        spawnClaudeCodeProcess: (options) => {
+          const child = launch(options);
+          const { pid } = child as { pid?: number };
+          if (pid !== undefined) opts.onProcess?.(pid);
+          return child;
+        },
         permissionMode: mode,
         ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
         ...(model ? { model } : {}),
@@ -206,7 +210,9 @@ class ClaudeSession implements AgentSession {
       if (!this.closed) this.emit({ type: "error", message: "claude exited unexpectedly", fatal: true });
     } catch (err) {
       if (!this.closed) {
-        this.emit({ type: "error", message: err instanceof Error ? err.message : String(err), fatal: true });
+        const message = err instanceof Error ? err.message : String(err);
+        const detail = this.stderr && !message.includes(this.stderr) ? `${message}: ${this.stderr}` : message;
+        this.emit({ type: "error", message: detail, fatal: true });
       }
     } finally {
       this.rejectAll("agent process ended", false);

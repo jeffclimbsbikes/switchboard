@@ -27,3 +27,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: sudo mkdir /smalldisk && sudo mount -t tmpfs -o size=4m,mode=1777 tmpfs /smalldisk
+      - run: npm run test:blackbox
+        env:
+          BLACKBOX_SMALL_DISK: /smalldisk

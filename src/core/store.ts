@@ -9,6 +9,7 @@ import type {
   TokenUsage,
   UsageTotals,
 } from "../types.js";
+import type { AgentProcess } from "./leftovers.js";
 
 export type StoredEventData =
   | DriverEvent
@@ -105,6 +106,12 @@ export function migrate(db: Db): void {
       at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS queued_messages_session ON queued_messages (session, id);
+    CREATE TABLE IF NOT EXISTS agent_processes (
+      session TEXT PRIMARY KEY,
+      pid INTEGER NOT NULL,
+      server INTEGER NOT NULL,
+      started_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS agent_defaults (
       agent TEXT PRIMARY KEY,
       model TEXT NOT NULL,
@@ -309,6 +316,40 @@ export class SessionStore {
     return row;
   }
 
+  noteProcess(p: AgentProcess): void {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO agent_processes (session, pid, server, started_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(p.session, p.pid, p.server, p.startedAt);
+  }
+
+  processes(): AgentProcess[] {
+    return this.db
+      .prepare("SELECT * FROM agent_processes")
+      .all()
+      .map((r) => ({
+        session: r.session as string,
+        pid: r.pid as number,
+        server: r.server as number,
+        startedAt: r.started_at as string,
+      }));
+  }
+
+  forgetProcess(p: AgentProcess): void {
+    this.db.prepare("DELETE FROM agent_processes WHERE session = ? AND pid = ?").run(p.session, p.pid);
+  }
+
+  /** The last prompt when nothing shows that the agent acted on it. */
+  unansweredPrompt(session: string): string | undefined {
+    const seq = this.lastSeqOfKind(session, "prompt");
+    if (seq === undefined) return undefined;
+    const [prompt, ...after] = this.eventsAfter(session, seq - 1);
+    if (prompt?.data.type !== "prompt") return undefined;
+    const silent = after.every((e) => ["session", "note", "error"].includes(e.data.type));
+    return silent ? prompt.data.text : undefined;
+  }
+
   /** Deletes the session with its events and usage rows. */
   remove(name: string): void {
     this.db.exec("BEGIN");
@@ -316,6 +357,7 @@ export class SessionStore {
       this.db.prepare("DELETE FROM events WHERE session = ?").run(name);
       this.db.prepare("DELETE FROM subagents WHERE session_id = ?").run(name);
       this.db.prepare("DELETE FROM queued_messages WHERE session = ?").run(name);
+      this.db.prepare("DELETE FROM agent_processes WHERE session = ?").run(name);
       const usage = this.db
         .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'usage_turns'")
         .get();

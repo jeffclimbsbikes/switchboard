@@ -49,8 +49,7 @@ export async function openListeners(opts: {
     });
     const { host, port } = splitListen(config.listen);
     http = await new Promise<Server>((resolve, reject) => {
-      const server = app.listen(port, host, () => resolve(server));
-      server.once("error", reject);
+      const server = app.listen(port, host, (err) => (err ? reject(err) : resolve(server)));
     });
     log(`listening on http://${config.listen} (auth: ${config.auth.login})`);
   } else {

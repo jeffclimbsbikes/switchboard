@@ -41,3 +41,16 @@ deployer's own repo, not here.
 - Before declaring work done, run `npm run check` (biome lint, `tsc --noEmit`,
   vitest) and read the real exit code; don't pipe test output through `tail`.
 - `npm run build` compiles to `dist/`.
+- `test/blackbox/` drives the built program from outside (command line, config,
+  HTTP, peer API, signals) and imports nothing from `src/`, so another engine
+  can be held to it: `npm run build && npm run test:blackbox`, with
+  `SWITCHBOARD_BIN` to test a different program. It needs no model. The disk-full
+  tests only run in Compose: `docker compose -p <name> run --rm blackbox` (or
+  `check`), then `docker compose -p <name> down -v`. After an intended change to
+  the tools, schemas or instructions, update `test/blackbox/contract.json` with
+  `npm run test:blackbox:contract` and review its diff.
+- `test/blackbox/agents/` is the other half: a real Claude Code on a real model
+  served by Ollama, never a scripted or recorded one. Run
+  `npm run build && npm run test:blackbox:agents` with `BLACKBOX_MODEL_URL` and
+  `BLACKBOX_MODEL` set (without them it is skipped), or the Compose service
+  `agents`. Assert on files, tool events and states, never on the model's words.

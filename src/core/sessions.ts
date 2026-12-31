@@ -45,6 +45,7 @@ import {
   saveAttachments,
 } from "./attachments.js";
 import { HistoryService } from "./history.js";
+import { type AgentProcess, attended, endLeftovers } from "./leftovers.js";
 import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
@@ -133,10 +134,18 @@ const DRAIN_POLL_MS = 200;
 const INTERRUPT_GRACE_MS = 10_000;
 const CARRY_ON_NOTE =
   "Switchboard restarted while you were working, so your last turn was cut off. Any question or approval request you had pending was cancelled and background tasks may have stopped. Carry on where you left off; check what was already done before repeating steps.";
+const REPEAT_NOTE =
+  'Switchboard restarted before you acted on the message below, so it is sent again. As far as switchboard knows, nothing has been done for it yet; a reply such as "No response requested." above was added automatically. Do what it asks now, and check first if doing something twice would cause harm.';
 const STATES: SessionState[] = ["starting", "working", "waiting", "idle", "parked", "failed", "closed"];
 
 function isExecuting(state: SessionState, subagents: SubagentCounts): boolean {
   return state === "working" || state === "starting" || subagents.running > 0;
+}
+
+function carryOnLead(unanswered: string | undefined): string {
+  if (unanswered === undefined) return CARRY_ON_NOTE;
+  if (unanswered.startsWith(CARRY_ON_NOTE) || unanswered.startsWith(REPEAT_NOTE)) return unanswered;
+  return `${REPEAT_NOTE}\n\n${unanswered}`;
 }
 
 function composeTurn(lead: string | undefined, messages: string[]): string {
@@ -176,6 +185,10 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private draining = false;
   private readonly changeListeners = new Set<(change: SessionChange) => void>();
   private readonly recovered: Promise<void>;
+
+  private leftoversEnded: Promise<void> = Promise.resolve();
+  /** Sessions recovery has yet to continue: messages to them are queued for it. Closing one takes it out. */
+  private readonly recovering = new Set<string>();
 
   constructor(options: SessionManagerOptions) {
     this.config = options.config;
@@ -592,14 +605,16 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     caller?: Caller,
     opts: { now?: boolean; attachments?: AttachmentInput[] } = {},
   ): Promise<SendResult> {
-    const row = this.require(session, resolveAccess(this.config, caller));
+    await this.leftoversEnded;
+    const access = resolveAccess(this.config, caller);
+    const { agent, cwd } = this.require(session, access);
     const typed = message?.trim();
     if (!typed) throw new SwitchboardError("There is no message to send.", "bad_input");
-    if (row.state === "closed") {
-      throw new SwitchboardError(`${session} is closed. Start a new session instead.`, "closed");
-    }
-    const text = `${typed}${attachmentNote(await this.saveAttachments(this.config.agents[row.agent], row.cwd, opts.attachments))}`;
-    if (this.draining) return this.queueMessage(session, text);
+    this.refuseClosed(session);
+    const text = `${typed}${attachmentNote(await this.saveAttachments(this.config.agents[agent], cwd, opts.attachments))}`;
+    const row = this.require(session, access);
+    this.refuseClosed(session);
+    if (this.draining || this.recovering.has(session)) return this.queueMessage(session, text);
     const proc = this.live.get(session);
     if (opts.now && (row.state === "working" || row.state === "waiting") && proc?.session) {
       return this.sendNow(session, text, proc);
@@ -771,6 +786,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       return this.view(session);
     }
     if (row.state === "closed") return this.view(session);
+    this.recovering.delete(session);
     this.live.delete(session);
     if (proc) await this.retire(proc);
     this.store.clearQueue(session);
@@ -780,7 +796,14 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   }
 
   async refresh(session: string, caller?: Caller): Promise<SessionView> {
+    await this.leftoversEnded;
     const row = this.require(session, resolveAccess(this.config, caller));
+    if (this.recovering.has(session)) {
+      throw new SwitchboardError(
+        `${session} is being picked up after a restart. Refresh it after that.`,
+        "busy",
+      );
+    }
     switch (row.state) {
       case "closed":
         throw new SwitchboardError(`${session} is closed. Start a new session instead.`, "closed");
@@ -903,18 +926,25 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
    * sessions with queued messages get them delivered.
    */
   private recover(): Promise<void> {
-    const withSubagents = new Set(this.store.sessionsWithRunningSubagents());
-    this.store.stopSubagents(this.stamp());
+    const launched = this.store.processes();
+    const others = this.attendedByOthers(launched);
+    const theirs = new Set(others.map((p) => p.session));
+    this.leftoversEnded = this.endLeftovers(launched.filter((p) => !others.includes(p))).catch((err) => {
+      console.error(`[switchboard] could not check for agents left running: ${messageOf(err)}`);
+    });
+    const withSubagents = new Set(this.store.sessionsWithRunningSubagents().filter((n) => !theirs.has(n)));
+    for (const name of withSubagents) this.store.stopSubagents(this.stamp(), name);
     const queues = this.store.queueCounts();
     const targets: { name: string; cut: boolean }[] = [];
     for (const row of this.store.list()) {
-      if (row.state === "closed") continue;
+      if (row.state === "closed" || theirs.has(row.name)) continue;
       const live = ["starting", "working", "waiting", "idle"].includes(row.state);
       const midTurn = ["starting", "working", "waiting"].includes(row.state);
       const cut = midTurn || !!row.carryOn || (live && withSubagents.has(row.name));
       if (live) this.store.update(row.name, { state: "parked", pending: null, updatedAt: this.stamp() });
-      if (row.carryOn) this.store.update(row.name, { carryOn: false });
       if (cut) {
+        // Kept until the session goes on, so being stopped again before that does not lose its work.
+        this.store.update(row.name, { carryOn: true });
         this.append(row.name, {
           type: "note",
           text: "switchboard restarted; the last turn was interrupted",
@@ -922,21 +952,54 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       }
       if (cut || (row.state !== "failed" && (queues.get(row.name) ?? 0) > 0)) {
         targets.push({ name: row.name, cut });
+        this.recovering.add(row.name);
       }
     }
     return (async () => {
+      await this.leftoversEnded;
       for (const { name, cut } of targets) {
+        if (this.draining) return;
+        if (!this.recovering.has(name)) continue;
         try {
-          await this.resume(this.require(name));
-          await this.deliverQueued(name, cut ? CARRY_ON_NOTE : undefined);
+          const unanswered = cut ? this.store.unansweredPrompt(name) : undefined;
+          const row = this.require(name);
+          await this.resume(row, unanswered !== undefined);
+          await this.deliverQueued(
+            name,
+            cut ? (row.agentSessionId ? carryOnLead(unanswered) : unanswered) : undefined,
+          );
         } catch (err) {
+          if (!this.recovering.has(name)) continue;
           this.append(name, {
             type: "note",
             text: `could not continue after the restart: ${messageOf(err)}`,
           });
         }
+        if (this.recovering.delete(name) && cut) this.store.update(name, { carryOn: false });
+        this.flushQueued(name);
       }
     })();
+  }
+
+  /** Another process on the same state (a `stdio` client, say) may be in the middle of a turn: hands off. */
+  private attendedByOthers(launched: AgentProcess[]): AgentProcess[] {
+    try {
+      return attended(launched);
+    } catch {
+      return [];
+    }
+  }
+
+  private async endLeftovers(launched: AgentProcess[]): Promise<void> {
+    const left = await endLeftovers(launched);
+    for (const { session } of left) {
+      if (!this.store.get(session)) continue;
+      this.append(session, {
+        type: "note",
+        text: "the agent from before the restart is still running and could not be stopped",
+      });
+    }
+    for (const p of launched) if (!left.includes(p)) this.store.forgetProcess(p);
   }
 
   private stamp(): string {
@@ -1015,8 +1078,9 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     proc.nagTimer = undefined;
   }
 
-  private async resume(row: SessionRow): Promise<void> {
-    if (!row.agentSessionId) {
+  /** Continues the session's conversation; `fresh` allows a new one when the agent never reported any. */
+  private async resume(row: SessionRow, fresh = false): Promise<void> {
+    if (!row.agentSessionId && !fresh) {
       throw new SwitchboardError(
         `${row.name} cannot be resumed: the agent never reported a conversation id. Start a new session instead.`,
         "bad_input",
@@ -1030,8 +1094,17 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         "not_found",
       );
     }
-    await this.ensureCapacity();
+    this.refuseClosed(row.name);
+    // Before anything is awaited, so that a second message sees it and queues instead of starting another agent.
     this.store.update(row.name, { state: "starting", updatedAt: this.stamp() });
+    try {
+      await this.ensureCapacity();
+    } catch (err) {
+      const state = row.state === "failed" ? "failed" : "parked";
+      if (this.store.get(row.name)?.state === "starting") this.store.update(row.name, { state });
+      throw err;
+    }
+    this.refuseClosed(row.name);
     await this.launch(row.name, driver, {
       cwd: row.cwd,
       model: row.model,
@@ -1066,15 +1139,30 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         ...(opts.appendSystemPrompt && { appendSystemPrompt: opts.appendSystemPrompt }),
         env: { SWITCHBOARD_SESSION: name },
         onEvent: (event) => this.onEvent(name, proc, event),
+        onProcess: (pid) =>
+          this.store.noteProcess({
+            session: name,
+            pid,
+            server: process.pid,
+            startedAt: new Date().toISOString(),
+          }),
       });
     } catch (err) {
       proc.dead = true;
       this.live.delete(name);
+      this.refuseClosed(name);
       const row = this.store.get(name);
       this.store.update(name, { state: row?.agentSessionId ? "parked" : "failed", updatedAt: this.stamp() });
       throw new SwitchboardError(`Could not start the agent: ${messageOf(err)}`, "bad_input");
     }
+    if (this.store.get(name)?.state === "closed") await this.retire(proc);
+    this.refuseClosed(name);
     return proc;
+  }
+
+  private refuseClosed(session: string): void {
+    if (this.store.get(session)?.state !== "closed") return;
+    throw new SwitchboardError(`${session} is closed. Start a new session instead.`, "closed");
   }
 
   private shouldRetryLaunch(proc: Proc): boolean {

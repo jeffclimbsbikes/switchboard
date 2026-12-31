@@ -49,6 +49,29 @@ export function runAsInvocation(
   };
 }
 
+const STDERR_TAIL = 2_000;
+
+/** The SDK's own local spawn, plus the child's pid and the end of its stderr. */
+export function spawnClaude(
+  onStderr: (tail: string) => void,
+): (options: SpawnOptions) => SpawnedProcess & { pid?: number } {
+  return (options) => {
+    const child = spawn(options.command, options.args, {
+      cwd: options.cwd,
+      env: options.env,
+      signal: options.signal,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let tail = "";
+    child.stderr.on("data", (chunk) => {
+      tail = (tail + chunk).slice(-STDERR_TAIL);
+      onStderr(tail);
+    });
+    return child as unknown as SpawnedProcess & { pid?: number };
+  };
+}
+
 export function spawnClaudeAs(
   run: RunAsOptions,
   cwd: string,

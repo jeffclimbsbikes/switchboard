@@ -137,5 +137,17 @@ export function createHttpApp(opts: HttpAppOptions): express.Express {
       });
   });
 
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) return next(err);
+    const status = (err as { status?: unknown } | null)?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      return void res
+        .status(status)
+        .json({ error: "invalid_request", error_description: "the request could not be read" });
+    }
+    console.error(`[switchboard] ${req.method} ${req.path} failed:`, err);
+    res.status(500).json({ error: "server_error", error_description: "internal error" });
+  });
+
   return app;
 }
