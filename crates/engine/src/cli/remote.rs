@@ -158,13 +158,11 @@ fn stopped(ui: &Ui, outcome: anyhow::Result<u8>) -> anyhow::Result<u8> {
 
 /// `add` for a person at a terminal.
 async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::Result<u8> {
-    let here = rustix::system::uname();
-    let here = clean(&here.nodename().to_string_lossy());
     ui.blank();
     ui.show(&[Row::new(
         &[(Tone::Plain, "  ")],
         Tone::Bold,
-        format!("Control another machine from {here}"),
+        "Control another machine from this one".to_owned(),
     )]);
     let address = match address {
         Some(address) => address,
@@ -226,7 +224,7 @@ async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::
             Added::Connected { machine } => {
                 ui.blank();
                 let name = clean(&machine.name);
-                ui.done(&format!("{here} now controls {name}"), "");
+                ui.done(&format!("This machine now controls {name}"), "");
                 ui.show(&[Row::new(
                     &[(Tone::Plain, "    ")],
                     Tone::Dim,

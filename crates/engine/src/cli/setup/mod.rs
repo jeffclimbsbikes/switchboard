@@ -953,8 +953,7 @@ fn present_state(ui: &Ui, host: &Host) {
 async fn guided(ui: &Ui, path: &Path, args: &Args, applied: &mut usize) -> anyhow::Result<u8> {
     let host = ui.spin("Looking around", look(path)).await?;
     let host = host.map_err(anyhow::Error::msg)?;
-    let name = rustix::system::uname();
-    let name = clean(&name.nodename().to_string_lossy());
+    let name = crate::config::parse::host_name();
     ui.blank();
     ui.show(&[Line::new(
         &[(Tone::Bold, "  Switchboard  ")],
