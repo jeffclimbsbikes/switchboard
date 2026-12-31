@@ -5,10 +5,10 @@
     <key>Label</key>
     <string>io.github.jeffclimbsbikes.switchboard.engine</string>
     <key>BundleProgram</key>
-    <string>Contents/MacOS/switchboard-engine</string>
+    <string>Contents/Helpers/switchboard</string>
     <key>ProgramArguments</key>
     <array>
-        <string>switchboard-engine</string>
+        <string>switchboard</string>
         <string>serve</string>
     </array>
     <key>AssociatedBundleIdentifiers</key>
