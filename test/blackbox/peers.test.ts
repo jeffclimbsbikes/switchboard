@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { request } from "node:https";
+import { connect } from "node:net";
 import { describe, expect } from "vitest";
 import { call, type Server, test, until } from "./harness.js";
 import { frontSettings, type Pki, pki, startPeer } from "./pki.js";
@@ -105,5 +106,16 @@ describe.concurrent("peers", () => {
     const front = await box.server(frontSettings(certs, [peer]));
     expect(await peer.server.stop()).toEqual({ code: 0, signal: null });
     expect(await front.stop()).toEqual({ code: 0, signal: null });
+  });
+
+  test("SIGTERM stops a peer while a connection to it is still in its TLS handshake", async ({ box }) => {
+    const certs = pki(box);
+    const peer = await startPeer(box, certs, "a");
+    const socket = connect(peer.port, "127.0.0.1");
+    socket.on("error", () => {});
+    await new Promise((resolve) => socket.once("connect", resolve));
+    expect(await hello(certs, peer.port, certs.client)).toBe(200);
+    expect(await peer.server.stop()).toEqual({ code: 0, signal: null });
+    socket.destroy();
   });
 });
