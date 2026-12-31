@@ -36,6 +36,7 @@ cask "switchboard" do
     "~/.local/state/switchboard",
     "~/Library/Caches/io.github.jeffclimbsbikes.switchboard",
     "~/Library/HTTPStorages/io.github.jeffclimbsbikes.switchboard",
+    "~/Library/Logs/Switchboard",
     "~/Library/Preferences/io.github.jeffclimbsbikes.switchboard.plist",
   ]
 end
