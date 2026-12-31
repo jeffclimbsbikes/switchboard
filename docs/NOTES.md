@@ -543,3 +543,18 @@ them over HTTPS. Clients keep talking to one MCP endpoint and one dashboard.
   signal exits at once.
 - Sessions of a peer that is not answering are left out of the status: they are stale, and `peers` says so.
 - An expired but refreshable Claude login is `signedIn: null`: Claude Code usually renews it by itself.
+
+### The app and its packages (2026-12-30)
+
+- Design: `docs/design/app/`. The menu bar app (`macos/`) and the engine are separate programs; the app talks to the
+  engine only through the control socket and its command line, so the engine's language can change.
+- Homebrew takes the engine out of launchd on every upgrade, while macOS still counts it as switched on. The app
+  checks launchd itself (`launchctl print`) and registers the engine again. Homebrew reopens an app it quit, so the
+  cask opens a closed one first; opening it from `postflight` as well made the app show Settings after each upgrade.
+- Windows take their size with `.intrinsicContentSize`. With `.preferredContentSize` the grouped Form in Settings and
+  its window resized each other until AppKit ended the app. Drawing views to images did not show it, so
+  `Switchboard --windows` (debug builds, run in CI) opens every window for real.
+- `paths` and `status` answer for a config that is not valid TOML: a typo must not hide a running engine.
+- Release: only `mac-sign` sees the certificate. It runs nothing from npm and unpacks what the build job made away
+  from its checkout, so a bad dependency can't swap the signing script.
+- Open: whether a release may contain the Claude Agent SDK, whose licence reserves all rights.

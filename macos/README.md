@@ -21,6 +21,8 @@ swift build --package-path macos
 macos/.build/debug/Switchboard --snapshot /tmp/shots
 ```
 
+`--windows` opens every window for real, off screen, and fails when one never stops laying itself out. CI runs it.
+
 | Path | What it is |
 |---|---|
 | `Sources/SwitchboardKit` | contract types, socket client, event stream, setup and menu models |
