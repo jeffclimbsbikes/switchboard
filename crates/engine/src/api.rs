@@ -66,6 +66,13 @@ pub struct Program {
     pub workspaces: Vec<String>,
 }
 
+impl Program {
+    /// Whether it is allowed sessions with this agent in this workspace.
+    pub fn may_use(&self, agent: &str, workspace: &str) -> bool {
+        self.agents.iter().any(|a| a == agent) && self.workspaces.iter().any(|w| w == workspace)
+    }
+}
+
 impl Caller {
     pub fn owner() -> Self {
         Self::default()
@@ -91,9 +98,10 @@ impl Caller {
     /// workspace it is allowed.
     pub fn may_use(&self, owner: Option<&str>, agent: &str, workspace: &str) -> bool {
         self.can_see(owner)
-            && self.program.as_ref().is_none_or(|p| {
-                p.agents.iter().any(|a| a == agent) && p.workspaces.iter().any(|w| w == workspace)
-            })
+            && self
+                .program
+                .as_ref()
+                .is_none_or(|p| p.may_use(agent, workspace))
     }
 }
 

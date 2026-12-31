@@ -132,8 +132,9 @@ It runs agents, so what it says about its own sessions is believed, but it canno
 
 - Its agents, workspaces and accounts always carry its name, and ids with a `/` or invisible characters are dropped.
 - An answer about a session is an answer about the session that was asked for, whatever name or agent is in it.
-- A program of the main one sees something from a machine only when it may use that very agent of that machine. The machine's word that a
-  session belongs to such a program counts only then. This holds for lists, history, changes and everything done with a session.
+- A program of the main one sees a session of a machine only when it may use that very agent and that very workspace of that machine. The
+  machine's word that a session belongs to such a program counts only then. This holds for lists, history, changes and everything done
+  with a session. A past session that comes without its workspace is not shown to programs.
 - A plain session name belongs to this machine's own session first, live or archived, then to the machine that used it first, for as
   long as it has that session. Anyone else with the same name is shown as `machine/name`. New sessions get a name no known machine uses.
 - Answers are limited to 16 MB and 500,000 values, those with agents to 4 MB, with workspaces or accounts to 1 MB, events to 64 KB;

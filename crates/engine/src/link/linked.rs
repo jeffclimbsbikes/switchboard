@@ -1,6 +1,5 @@
 //! Both ends of linking for this engine: the machines it controls and the switchboard that controls it.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -23,7 +22,7 @@ use super::wire::{
     WRONG_CODE, Who, good_id, machine_name, quoted, segment,
 };
 use super::{Added, Invitation, Links, Machine, Notify, PickName, UpstreamState};
-use crate::api::{Accounts, Core, Error, ErrorCode, Result};
+use crate::api::{Accounts, Core, Error, ErrorCode, Program, Result};
 use crate::config::LinkConfig;
 use crate::db::Db;
 
@@ -53,8 +52,8 @@ pub struct LinkOptions {
     pub notify: Notify,
     /// Where this machine's archive is, if it has one: names in there stay its own.
     pub archive: Option<PathBuf>,
-    /// The programs of the config, each with the agents it may use.
-    pub programs: BTreeMap<String, Vec<String>>,
+    /// The programs of the config.
+    pub programs: Vec<Program>,
     pub times: Times,
 }
 

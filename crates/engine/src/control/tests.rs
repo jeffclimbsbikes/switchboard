@@ -255,7 +255,7 @@ async fn status_lists_what_needs_you_first_and_counts_every_session() {
 
 #[tokio::test]
 async fn status_says_who_controls_this_machine_and_who_is_asking() {
-    let rig = Rig::new("public_url = \"https://switchboard.example.com/\"");
+    let rig = Rig::new("public_url = \"http://localhost:9999/\"");
     let _control = rig.open().await;
     {
         let mut state = rig.links.upstream.lock().unwrap();
@@ -280,10 +280,7 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
         json!({"name": "laptop", "owner": "alex@example.com", "connected": true})
     );
     assert_eq!(status["request"]["id"], "r1");
-    assert_eq!(
-        status["dashboardUrl"],
-        "https://switchboard.example.com/dashboard"
-    );
+    assert_eq!(status["dashboardUrl"], "http://localhost:9999/dashboard");
 }
 
 #[tokio::test]

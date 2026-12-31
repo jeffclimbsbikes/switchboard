@@ -87,4 +87,4 @@ home = "~/src/my-project"
 # [link]
 # name = "mini"                 # default: this computer's name
 # listen = "0.0.0.0:8788"
-# address = "mini.local"        # what setup shows as its address
+# address = "mini.local"        # what setup shows as its address; default: the host name, or `listen` when that is loopback

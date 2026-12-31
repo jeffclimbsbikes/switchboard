@@ -1,6 +1,6 @@
-# The black-box suite in Rust: no Node. The repository is mounted at /app.
+# Rust with what the tests need. The repository is mounted at /app.
 FROM rust:1.101.0-slim-bookworm AS blackbox
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev procps && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev openssl procps && rm -rf /var/lib/apt/lists/*
 COPY rust-toolchain.toml /tmp/toolchain/
 RUN cd /tmp/toolchain && rustup toolchain install && rm -rf /tmp/toolchain
 RUN useradd --create-home --uid 1000 tester \

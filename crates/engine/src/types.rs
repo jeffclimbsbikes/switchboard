@@ -609,6 +609,8 @@ pub struct HistoryEntry {
     pub id: String,
     pub session: String,
     pub agent: String,
+    /// Not known of some old archived sessions; a program does not see those.
+    pub workspace: Option<String>,
     pub title: String,
     pub created: String,
     pub updated: String,

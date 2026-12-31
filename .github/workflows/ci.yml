@@ -170,36 +170,3 @@ jobs:
         run: cargo test --locked -p blackbox --test blackbox
         env:
           SWITCHBOARD_BIN: ${{ github.workspace }}/macos/dist/Switchboard.app/Contents/Helpers/switchboard
-
-  # The TypeScript engine, until its sources are removed: delete this job with them.
-  typescript:
-    name: TypeScript (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["22", "24"]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-      - run: rustup toolchain install
-      - run: cargo build --release --locked
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: sudo mkdir /smalldisk && sudo mount -t tmpfs -o size=4m,mode=1777 tmpfs /smalldisk
-      - run: npm run test:blackbox
-        env:
-          BLACKBOX_SMALL_DISK: /smalldisk

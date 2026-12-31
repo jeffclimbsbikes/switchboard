@@ -5,7 +5,8 @@ services:
     cpus: 2
     working_dir: /app
     # As the account that owns the shared registry, so other runs can still write to it.
-    command: sh -c "chown 1000:1000 /target && exec setpriv --reuid 1000 --regid 1000 --clear-groups cargo build --locked -p switchboard --example door-rig"
+    # A registry volume made just now still belongs to root.
+    command: sh -c "chown 1000:1000 /target && find /usr/local/cargo/registry -maxdepth 0 -user root -exec chown -R 1000:1000 {} + && exec setpriv --reuid 1000 --regid 1000 --clear-groups cargo build --locked -p switchboard --example door-rig"
     environment:
       RUSTUP_TOOLCHAIN: 1.101.0
       CARGO_TARGET_DIR: /target

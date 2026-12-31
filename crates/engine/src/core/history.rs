@@ -62,6 +62,7 @@ impl HistoryService {
                     id: name.clone(),
                     session: name,
                     agent: r.get(1)?,
+                    workspace: r.get(8)?,
                     title: r.get(2)?,
                     created: r.get(3)?,
                     updated: r.get(4)?,
@@ -108,6 +109,7 @@ impl HistoryService {
             id: e.id(),
             session: e.session.clone(),
             agent: e.agent.clone(),
+            workspace: Some(e.workspace.clone()).filter(|w| !w.is_empty()),
             title: e.title.clone(),
             created: e.created.clone(),
             updated: e.updated.clone(),
@@ -381,6 +383,9 @@ mod tests {
         assert_eq!(entry.path.as_deref(), path.to_str());
         assert_eq!(one(&s, &me, &entry.id).await.unwrap(), archived);
         let live = one(&s, &me, "live").await.unwrap();
+        let workspace = |found: &HistoryResult| found.entries[0].workspace.clone();
+        assert_eq!(workspace(&archived).as_deref(), Some("main"));
+        assert_eq!(workspace(&live).as_deref(), Some("main"));
         assert!(
             live.summary
                 .unwrap()
