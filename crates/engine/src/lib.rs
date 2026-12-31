@@ -8,6 +8,9 @@ pub mod core;
 pub mod db;
 pub mod door;
 pub mod drivers;
+#[cfg(test)]
+#[path = "../examples/support/find.rs"]
+mod fakes;
 pub mod fetch;
 pub mod http;
 pub mod link;
