@@ -37,10 +37,10 @@ iconutil -c icns -o ../Resources/AppIcon.icns "$set"
 
 magick "$tmp/small.png" -trim +repage -resize 64x64 -colors 128 -strip "$tmp/favicon.png"
 magick "$tmp/touch.png" -resize 180x180 -colors 256 -strip "PNG8:$tmp/touch-180.png"
-{
-  echo '// Drawn by macos/Icon/render.sh; do not edit.'
-  echo "export const FAVICON = \"data:image/png;base64,$(base64 < "$tmp/favicon.png" | tr -d '\n')\";"
-  echo "export const TOUCH_ICON ="
-  echo "  \"data:image/png;base64,$(base64 < "$tmp/touch-180.png" | tr -d '\n')\";"
-} > ../../src/http/dashboard/icon.ts
+# The web dashboard carries both in its page.
+page=../../crates/engine/src/http/dashboard/page.html
+for icon in favicon:'rel="icon"' touch-180:'rel="apple-touch-icon"'; do
+  DATA=$(base64 < "$tmp/${icon%%:*}.png" | tr -d '\n') REL=${icon#*:} perl -pi -e \
+    's{data:image/png;base64,[^"]*}{data:image/png;base64,$ENV{DATA}} if index($_, $ENV{REL}) >= 0' "$page"
+done
 if [ -n "${KEEP:-}" ]; then cp -R "$set" "$tmp"/*.png "$KEEP"; fi
