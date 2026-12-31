@@ -11,7 +11,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { describe, expect } from "vitest";
 import { type Box, call, freePort, type Server, test, until } from "./harness.js";
-import { frontSettings, pki, startPeer } from "./pki.js";
+import { frontSettings, pair, startMachine } from "./pairing.js";
 import { ask, events, listening, socketOf, status } from "./socket.js";
 
 const fixture = (name: string) =>
@@ -76,7 +76,13 @@ describe.concurrent("control socket", () => {
     const res = await ask(socketOf(box), "/v1/status");
     expect(res.status).toBe(200);
     shaped(res.body, fixture("status.json"));
-    expect(Object.keys(res.body).sort()).toEqual(Object.keys(fixture("status.json")).sort());
+    // Nobody controls this one and nobody asks to, so those two are left out.
+    const optional = ["upstream", "request"];
+    expect(Object.keys(res.body).sort()).toEqual(
+      Object.keys(fixture("status.json"))
+        .filter((k) => !optional.includes(k))
+        .sort(),
+    );
     expect(res.body).toMatchObject({
       api: 1,
       pid: expect.any(Number),
@@ -85,7 +91,7 @@ describe.concurrent("control socket", () => {
       dashboardUrl: `${server.url}/dashboard`,
       counts: { working: 0, needsYou: 0, idle: 0 },
       sessions: [],
-      peers: [],
+      machines: [],
     });
     expect(await ask(socketOf(box), "/v1/nothing")).toMatchObject({
       status: 404,
@@ -99,25 +105,31 @@ describe.concurrent("control socket", () => {
     expect((await status(socketOf(box))).dashboardUrl).toBe("https://switchboard.example.com/dashboard");
   });
 
-  test("status says when a peer stops answering", async ({ box }) => {
-    const certs = pki(box);
-    const peer = await startPeer(box, certs, "a");
-    await box.server(frontSettings(certs, [peer]));
+  test("status says when a machine stops answering, and who controls a machine", async ({ box }) => {
+    const machine = await startMachine(box, "a");
+    const main = await box.server(await frontSettings());
+    await pair(box, main, machine);
     await listening(socketOf(box));
-    expect((await status(socketOf(box))).peers).toEqual([{ id: "a", reachable: true }]);
+    await until("the machine to answer", async () => (await status(socketOf(box))).machines[0]?.reachable);
+    expect((await status(socketOf(box))).machines).toEqual([{ name: "a", reachable: true }]);
+    const below = await status(machine.socket);
+    expect(below.upstream).toMatchObject({ name: "main" });
+    shaped(below, fixture("status.json"));
     const stream = events(socketOf(box));
-    await peer.server.kill9();
-    const down = await stream.next("an event for the lost peer", (s) => !s.peers[0]?.reachable, 20_000);
-    expect(down.peers).toEqual([{ id: "a", reachable: false, reason: expect.any(String) }]);
+    await machine.server.kill9();
+    const down = await stream.next(
+      "an event for the lost machine",
+      (s) => s.machines[0]?.reachable === false,
+      20_000,
+    );
+    expect(down.machines).toEqual([{ name: "a", reachable: false, reason: expect.any(String) }]);
     shaped(down, fixture("status.json"));
     stream.close();
   });
 
   test("is served with the web listener off", async ({ box }) => {
-    const certs = pki(box);
-    await startPeer(box, certs, "a");
-    await listening(join(box.root, "a-state", "control.sock"));
-    expect((await status(join(box.root, "a-state", "control.sock"))).dashboardUrl).toBeNull();
+    const machine = await startMachine(box, "a");
+    expect((await status(machine.socket)).dashboardUrl).toBeNull();
   });
 
   test("replaces the socket a killed engine left behind", async ({ box }) => {
@@ -204,21 +216,26 @@ describe.concurrent("control socket", () => {
     silent.release();
   });
 
-  test("leaves out the sessions of a peer that stops answering", async ({ box }) => {
-    const certs = pki(box);
+  test("leaves out the sessions of a machine that stops answering", async ({ box }) => {
     const silent = silentAgent(box);
-    const peer = await startPeer(box, certs, "a", { agents: silent.agents });
-    const front = await box.server(frontSettings(certs, [peer]));
+    const machine = await startMachine(box, "a", { agents: silent.agents });
+    const main = await box.server(await frontSettings());
+    await pair(box, main, machine);
     await listening(socketOf(box));
-    const client = await front.client();
-    void call(client, "start", { prompt: "far away", agent: "silent", workspace: "a-ws" }).catch(() => {});
+    const client = await main.client();
+    await until("the machine to answer", async () => (await status(socketOf(box))).machines[0]?.reachable);
+    void call(client, "start", { prompt: "far away", agent: "a/silent", workspace: "a/ws" }).catch(() => {});
     const stream = events(socketOf(box));
-    const there = await stream.next("the peer's session", (s) => s.sessions.length === 1, 20_000);
+    const there = await stream.next("the machine's session", (s) => s.sessions.length === 1, 20_000);
     expect(there.sessions[0]).toMatchObject({ host: "a", state: "starting" });
     expect(there.counts.working).toBe(1);
 
-    await peer.server.kill9();
-    await stream.next("it to go", (s) => !s.peers[0]?.reachable && s.sessions.length === 0, 20_000);
+    await machine.server.kill9();
+    await stream.next(
+      "it to go",
+      (s) => s.machines[0]?.reachable === false && s.sessions.length === 0,
+      20_000,
+    );
     expect((await status(socketOf(box))).counts).toEqual({ working: 0, needsYou: 0, idle: 0 });
     silent.release();
     stream.close();
@@ -265,20 +282,18 @@ describe.concurrent("checks", () => {
         bundled: { driver: "claude" },
         acp: { driver: "acp", command: ["sh", "acp"] },
         missing: { driver: "acp", command: ["switchboard-no-such-agent"] },
-        guest: { driver: "claude", executable: signedIn, run_as: "nobody" },
       },
       workspaces: {
         here: box.dir("here"),
         old: join(box.root, "old"),
         file: box.file("plain", ""),
         locked: join(locked, "inside"),
-        away: { path: "/srv/code", host: "build-box" },
       },
     });
     chmodSync(locked, 0o000);
     try {
       const body = await checks(box);
-      expect(body.config).toEqual({ path: server.config, warnings: [expect.stringContaining("host")] });
+      expect(body.config).toEqual({ path: server.config, warnings: [] });
       const agents = Object.fromEntries(body.agents.map((a) => [a.id, a]));
       expect(agents.in).toMatchObject({ driver: "claude", executable: signedIn, signedIn: true });
       expect(agents.out).toMatchObject({ executable: signedOut, signedIn: false });
@@ -287,13 +302,11 @@ describe.concurrent("checks", () => {
       expect(agents.bundled).toMatchObject({ executable: onPath, signedIn: true });
       expect(agents.acp).toMatchObject({ executable: expect.stringMatching(/^\/.*sh$/), signedIn: null });
       expect(agents.missing).toMatchObject({ executable: null, signedIn: null });
-      expect(agents.guest).toMatchObject({ executable: null, signedIn: null });
       expect(Object.fromEntries(body.workspaces.map((w) => [w.id, w.state]))).toEqual({
         here: "ok",
         old: "missing",
         file: "missing",
         locked: "unreadable",
-        away: "unreadable",
       });
     } finally {
       chmodSync(locked, 0o700);

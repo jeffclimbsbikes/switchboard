@@ -731,7 +731,8 @@ impl Remote {
         )
     }
 
-    fn away(&self) -> Error {
+    /// What to say to someone who wants something from this machine while it cannot be used.
+    pub fn away(&self) -> Error {
         match &self.view().trouble {
             Some(t @ (Trouble::WrongKey | Trouble::NotPaired | Trouble::Garbled(_))) => Error::new(
                 ErrorCode::Unreachable,
@@ -791,7 +792,7 @@ impl Remote {
             ))),
             Err(CallError::Trouble(_)) => {
                 self.broken.notify_waiters();
-                Err(failed(unreachable(&self.name)))
+                Err(failed(self.away()))
             }
             other => other,
         }
@@ -801,7 +802,7 @@ impl Remote {
         self.ask(call).await.map_err(|e| match e {
             CallError::Refused { error, .. } => error,
             CallError::Account(e) => Error::new(ErrorCode::BadInput, e.message),
-            CallError::Trouble(_) => unreachable(&self.name),
+            CallError::Trouble(_) => self.away(),
         })
     }
 
