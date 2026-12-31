@@ -12,6 +12,8 @@ pub mod http;
 pub mod link;
 pub mod mcp;
 pub mod net;
+#[cfg(test)]
+pub mod testing;
 pub mod time;
 pub mod types;
 

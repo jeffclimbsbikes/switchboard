@@ -26,14 +26,22 @@
     {
       "name": "finch",
       "title": "Update docs",
-      "agent": "opencode",
+      "agent": "mini/opencode",
       "state": "working",
       "since": "2026-01-05T09:11:00.000Z",
-      "host": "build-box"
+      "host": "mini"
     }
   ],
-  "peers": [
-    { "id": "build-box", "reachable": true },
-    { "id": "attic", "reachable": false, "reason": "connection refused" }
-  ]
+  "machines": [
+    { "name": "mini", "reachable": true },
+    { "name": "attic", "reachable": false, "reason": "connection refused" }
+  ],
+  "upstream": { "name": "laptop", "owner": "alex@example.com", "connected": true },
+  "request": {
+    "id": "f3a9",
+    "name": "office",
+    "owner": "sam@example.com",
+    "account": "sam",
+    "from": "192.0.2.7"
+  }
 }
