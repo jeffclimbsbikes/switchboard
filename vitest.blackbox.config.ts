@@ -6,5 +6,8 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, "test/blackbox/agents/**"],
     testTimeout: 30_000,
     pool: "forks",
+    // Every test starts whole servers; more at once than this and a small CI machine misses its deadlines.
+    maxWorkers: "50%",
+    maxConcurrency: 3,
   },
 });
