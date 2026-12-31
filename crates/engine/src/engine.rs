@@ -76,7 +76,7 @@ impl Usage for UsageService {
                 agent: s.agent.clone(),
                 title: s.title.clone(),
                 updated_at: s.updated_at.clone(),
-                usage: s.usage.clone(),
+                usage: s.usage,
             })
             .collect();
         Self::snapshot(self, &agents, &rows, scope.claude, scope.ollama)
