@@ -50,8 +50,8 @@ impl ClientError {
 
 impl From<rusqlite::Error> for ClientError {
     fn from(error: rusqlite::Error) -> Self {
-        tracing::error!("reading clients failed: {error}");
-        Self::new("temporarily_unavailable", "try again later")
+        tracing::error!("the client store failed: {error}");
+        Self::new("server_error", "internal error")
     }
 }
 
@@ -297,5 +297,21 @@ impl Resolver {
             name: short_name(&document["client_name"]),
             redirect_uris,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_database_that_cannot_write_is_the_servers_error() {
+        let db = Db::in_memory().unwrap();
+        super::store::migrate(&db.lock()).unwrap();
+        db.lock().execute_batch("PRAGMA query_only = ON").unwrap();
+        let body =
+            serde_json::json!({ "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"] });
+        let error = register(&db, &body, 0).err().unwrap();
+        assert_eq!(error.code, "server_error");
     }
 }

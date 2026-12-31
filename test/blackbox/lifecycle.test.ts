@@ -20,7 +20,7 @@ describe.concurrent("lifecycle", () => {
     const second = box.spawn(["serve", "--config", config]);
     const exit = await second.exited();
     expect(exit.code).not.toBe(0);
-    expect(second.stderr).toContain("EADDRINUSE");
+    expect(second.stderr).toMatch(/EADDRINUSE|Address already in use/);
     expect(second.output).not.toContain("listening on");
   });
 

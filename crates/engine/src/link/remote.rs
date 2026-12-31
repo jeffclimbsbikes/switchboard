@@ -1,16 +1,15 @@
 //! One machine as the main switchboard knows it: what it last said, whether it answers, and the task that keeps
 //! both up to date. Everything a machine says is checked here and only ever counts for that machine.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use ring::rand::{SecureRandom, SystemRandom};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
@@ -18,15 +17,27 @@ use tokio_util::sync::CancellationToken;
 use super::client::{Call, CallError, Client, EventStream, Trouble};
 use super::events::parse_id;
 use super::keys::{KeyHash, write_private};
-use super::wire::{Hello, PROTOCOL, UsageAnswer, good_id, plain_text, shorten};
+use super::names::{Names, OwnNames};
+use super::pace::Pace;
+use super::wire::{
+    Entry, Hello, List, PROTOCOL, UsageAnswer, good_id, plain_text, quoted, shorten,
+};
 use super::{Machine, Notice, Notify as NotifyFn};
 use crate::api::{Account, Error, ErrorCode, SessionChange};
 use crate::types::{AgentInfo, DashboardSession, SessionState, SessionView, WorkspaceInfo};
 
-const MOST_AGENTS: usize = 200;
-const MOST_SESSIONS: usize = 5_000;
+const MB: usize = 1024 * 1024;
 const MOST_HELD: usize = 100;
 const CACHE_LIMIT: u64 = 32 * 1024 * 1024;
+/// Events taken from a machine: this many at once, then one after each pause. The rest waits in the connection.
+const EVENTS_AT_ONCE: u32 = 1_000;
+const EVENT_EVERY: Duration = Duration::from_millis(5);
+/// Sessions of one machine whose plain changes are passed on together, and the pause after that.
+const BATCH: usize = 20;
+const BATCH_EVERY: Duration = Duration::from_millis(200);
+/// Notices of one machine, so that a broken one cannot flood a phone.
+const NOTICES_AT_ONCE: u32 = 20;
+const NOTICE_EVERY: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct RemoteTimes {
@@ -97,12 +108,12 @@ impl View {
 }
 
 /// What a machine said last, for the time it is away.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Saved {
-    agents: Vec<Value>,
-    workspaces: Vec<Value>,
-    sessions: Vec<Value>,
-    accounts: Vec<Value>,
+    agents: List<AgentInfo>,
+    workspaces: List<WorkspaceInfo>,
+    sessions: List<DashboardSession>,
+    accounts: List<Account>,
     #[serde(default)]
     last_event: Option<String>,
     #[serde(default)]
@@ -152,29 +163,36 @@ pub struct Outlet {
     pub plain: PlainNames,
     pub changes: broadcast::Sender<SessionChange>,
     pub notify: NotifyFn,
-    /// The names of this machine's own sessions.
-    pub local: Box<dyn Fn() -> HashSet<String> + Send + Sync>,
+    pub own: OwnNames,
+    /// The programs that may use this switchboard, each with the agents it may use.
+    pub programs: BTreeMap<String, Vec<String>>,
 }
 
-/// Notices of one machine, so that a broken one cannot flood a phone: twenty at once, then one every ten seconds.
-struct Allowance {
-    left: f64,
-    at: Instant,
+/// Changes that only say where a session is now: of each session the latest is enough.
+#[derive(Default)]
+struct Outbox {
+    changes: HashMap<String, SessionChange>,
+    order: VecDeque<String>,
 }
 
-impl Allowance {
-    const MOST: f64 = 20.0;
-
-    fn take(&mut self) -> bool {
-        let now = Instant::now();
-        let gained = now.duration_since(self.at).as_secs_f64() / 10.0;
-        self.left = (self.left + gained).min(Self::MOST);
-        self.at = now;
-        let ok = self.left >= 1.0;
-        if ok {
-            self.left -= 1.0;
+impl Outbox {
+    fn put(&mut self, change: SessionChange) {
+        let name = change.name.clone();
+        if self.changes.insert(name.clone(), change).is_none() {
+            self.order.push_back(name);
         }
-        ok
+    }
+
+    /// Something newer about it is told already.
+    fn skip(&mut self, name: &str) {
+        if self.changes.remove(name).is_some() {
+            self.order.retain(|n| n != name);
+        }
+    }
+
+    fn take(&mut self, most: usize) -> Vec<SessionChange> {
+        let names = self.order.drain(..most.min(self.order.len()));
+        names.filter_map(|n| self.changes.remove(&n)).collect()
     }
 }
 
@@ -187,12 +205,13 @@ pub struct Remote {
     cache: PathBuf,
     outlet: Arc<Outlet>,
     view: Mutex<View>,
-    allowance: Mutex<Allowance>,
+    notices: Mutex<Pace>,
+    outbox: Mutex<Outbox>,
+    to_tell: Notify,
     /// Whether it answers, and how many attempts have failed.
     status: watch::Sender<(bool, u64)>,
     dial_now: Notify,
     read_again: Notify,
-    broken: Notify,
 }
 
 pub fn unreachable(name: &str) -> Error {
@@ -204,77 +223,73 @@ pub fn unreachable(name: &str) -> Error {
     )
 }
 
-/// Turns what a machine sent as a list into the entries that make sense.
-fn entries<T: DeserializeOwned>(
-    list: Vec<Value>,
-    most: usize,
-    good: impl Fn(&T) -> bool,
-) -> Vec<T> {
-    list.into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .filter(good)
-        .take(most)
-        .collect()
-}
-
-fn unique<T>(mut list: Vec<T>, id: impl Fn(&T) -> &str) -> Vec<T> {
-    let mut seen = HashSet::new();
-    list.retain(|item| seen.insert(id(item).to_owned()));
-    list
-}
-
 fn cut(text: &mut String, max: usize) {
     if text.len() > max {
         *text = shorten(text, max).into_owned();
     }
 }
 
-fn good_agents(list: Vec<Value>) -> Vec<AgentInfo> {
-    let mut agents = unique(
-        entries(list, MOST_AGENTS, |a: &AgentInfo| good_id(&a.id)),
-        |a| &a.id,
-    );
-    for text in agents.iter_mut().filter_map(|a| a.description.as_mut()) {
-        cut(text, 2_000);
-    }
-    agents
-}
+impl Entry for AgentInfo {
+    const MOST: usize = 200;
 
-fn good_workspaces(list: Vec<Value>) -> Vec<WorkspaceInfo> {
-    let mut workspaces = unique(
-        entries(list, MOST_AGENTS, |w: &WorkspaceInfo| good_id(&w.id)),
-        |w| &w.id,
-    );
-    for w in &mut workspaces {
-        cut(&mut w.path, 4_096);
-        if let Some(text) = &mut w.description {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn checked(mut self) -> Option<Self> {
+        if let Some(text) = &mut self.description {
             cut(text, 2_000);
         }
+        good_id(&self.id).then_some(self)
     }
-    workspaces
 }
 
-fn good_sessions(list: Vec<Value>) -> Vec<DashboardSession> {
-    let mut sessions = unique(
-        entries(list, MOST_SESSIONS, |s: &DashboardSession| {
-            good_id(&s.name) && good_id(&s.agent) && good_id(&s.workspace)
-        }),
-        |s| &s.name,
-    );
-    for s in &mut sessions {
-        cut(&mut s.title, 500);
-        cut(&mut s.cwd, 4_096);
-        s.activity.truncate(100);
-        s.activity.iter_mut().for_each(|line| cut(line, 2_000));
-        if let Some(line) = &mut s.last_activity {
+impl Entry for WorkspaceInfo {
+    const MOST: usize = 200;
+
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn checked(mut self) -> Option<Self> {
+        cut(&mut self.path, 4_096);
+        if let Some(text) = &mut self.description {
+            cut(text, 2_000);
+        }
+        good_id(&self.id).then_some(self)
+    }
+}
+
+impl Entry for DashboardSession {
+    const MOST: usize = 5_000;
+
+    fn id(&self) -> &str {
+        &self.name
+    }
+
+    fn checked(mut self) -> Option<Self> {
+        cut(&mut self.title, 500);
+        cut(&mut self.cwd, 4_096);
+        self.activity.truncate(100);
+        self.activity.iter_mut().for_each(|line| cut(line, 2_000));
+        if let Some(line) = &mut self.last_activity {
             cut(line, 2_000);
         }
+        let good = good_id(&self.name) && good_id(&self.agent) && good_id(&self.workspace);
+        good.then_some(self)
     }
-    sessions
 }
 
-fn good_accounts(list: Vec<Value>) -> Vec<Account> {
-    unique(entries(list, 20, |a: &Account| good_id(&a.id)), |a| &a.id)
+impl Entry for Account {
+    const MOST: usize = 20;
+
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn checked(self) -> Option<Self> {
+        good_id(&self.id).then_some(self)
+    }
 }
 
 impl Remote {
@@ -298,21 +313,19 @@ impl Remote {
                 reason: Some("not connected yet".into()),
                 ..View::default()
             }),
-            allowance: Mutex::new(Allowance {
-                left: Allowance::MOST,
-                at: Instant::now(),
-            }),
+            notices: Mutex::new(Pace::new(NOTICES_AT_ONCE, NOTICE_EVERY)),
+            outbox: Mutex::default(),
+            to_tell: Notify::new(),
             status: watch::Sender::new((false, 0)),
             dial_now: Notify::new(),
             read_again: Notify::new(),
-            broken: Notify::new(),
         };
         remote.load();
         remote
     }
 
     pub fn view(&self) -> MutexGuard<'_, View> {
-        self.view.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.view)
     }
 
     pub fn machine(&self) -> Machine {
@@ -332,24 +345,29 @@ impl Remote {
         format!("{}/{id}", self.name)
     }
 
-    /// What a session there is called here, next to this machine's own `local` ones.
-    pub fn shown(&self, session: &str, local: &HashSet<String>) -> String {
-        if self.outlet.plain.holder(session) == Some(self.key) && !local.contains(session) {
+    /// What a session there is called here, next to this machine's `own` ones.
+    pub fn shown(&self, session: &str, own: &Names) -> String {
+        if self.outlet.plain.holder(session) == Some(self.key) && !own.contains(session) {
             session.to_owned()
         } else {
             self.inside(session)
         }
     }
 
-    /// A session's owner there, as one of the callers here: sessions of programs started from here come back
-    /// under the program's name, and programs of that machine itself are never mistaken for one from here.
-    pub fn owner(&self, owner: &str) -> String {
-        match owner.strip_prefix("program:") {
-            Some(program) => match program.strip_prefix("main/") {
-                Some(ours) => format!("program:{ours}"),
-                None => format!("program:{}/{program}", self.name),
-            },
-            None => shorten(owner, 254).into_owned(),
+    /// The owner of a session with that agent there, as one of the callers here. A program from here gets back
+    /// what it started, but only with an agent it may use: anything else the machine made up. Programs of that
+    /// machine itself are never mistaken for one from here.
+    pub fn owner(&self, owner: &str, agent: &str) -> String {
+        let Some(program) = owner.strip_prefix("program:") else {
+            return shorten(owner, 254).into_owned();
+        };
+        let ours = program.strip_prefix("main/").filter(|ours| {
+            let agents = self.outlet.programs.get(*ours);
+            agents.is_some_and(|agents| agents.contains(&self.inside(agent)))
+        });
+        match ours {
+            Some(ours) => format!("program:{ours}"),
+            None => format!("program:{}/{}", self.name, shorten(program, 254)),
         }
     }
 
@@ -362,11 +380,13 @@ impl Remote {
             return;
         };
         let mut view = self.view();
-        view.agents = good_agents(saved.agents);
-        view.workspaces = good_workspaces(saved.workspaces);
-        view.accounts = good_accounts(saved.accounts);
+        view.agents = saved.agents.0;
+        view.workspaces = saved.workspaces.0;
+        view.accounts = saved.accounts.0;
         view.last_event = saved.last_event;
-        view.sessions = good_sessions(saved.sessions)
+        view.sessions = saved
+            .sessions
+            .0
             .into_iter()
             .map(|it| Row { it, touched: 0 })
             .collect();
@@ -416,6 +436,14 @@ impl Remote {
 
     /// Keeps the event stream open until `cancel`, dialling again with growing pauses.
     pub async fn run(self: Arc<Self>) {
+        tokio::select! {
+            () = self.stay() => {}
+            () = self.tell_in_batches() => {}
+        }
+        self.save();
+    }
+
+    async fn stay(&self) {
         let mut pause = self.times.pause_min;
         loop {
             let began = Instant::now();
@@ -433,13 +461,12 @@ impl Remote {
                 () = self.dial_now.notified() => {}
             }
         }
-        self.save();
     }
 
     async fn connected(&self) -> Trouble {
         let last = self.view().last_event.clone();
         let opened = async {
-            let hello: Hello = self.client.call(Call::get("hello")).await?;
+            let hello: Hello = self.client.call(Call::get("hello").up_to(MB)).await?;
             if hello.protocol != PROTOCOL {
                 let theirs = hello.protocol;
                 return Err(Trouble::Garbled(format!(
@@ -454,16 +481,19 @@ impl Remote {
             Ok(stream) => tokio::select! {
                 trouble = self.listen(stream) => trouble,
                 trouble = self.keep_fresh() => trouble,
-                () = self.broken.notified() => Trouble::Down("the connection broke".into()),
             },
             Err(CallError::Trouble(trouble)) => trouble,
-            Err(CallError::Refused { error, .. }) => Trouble::Garbled(error.message),
-            Err(CallError::Account(error)) => Trouble::Garbled(error.message),
+            Err(CallError::Refused { error, .. }) => Trouble::Garbled(quoted(&error.message)),
+            Err(CallError::Account(error)) => Trouble::Garbled(quoted(&error.message)),
         }
     }
 
     async fn listen(&self, mut stream: EventStream) -> Trouble {
+        let mut pace = Pace::new(EVENTS_AT_ONCE, EVENT_EVERY);
         loop {
+            while !pace.take() {
+                sleep(EVENT_EVERY).await;
+            }
             match stream.next().await {
                 Ok(event) => match event.kind.as_str() {
                     "session" => self.heard(event.id.as_deref(), &event.data),
@@ -513,19 +543,20 @@ impl Remote {
     }
 
     async fn read_everything(&self) -> Result<(), CallError> {
-        let list = |path| self.client.call::<Vec<Value>>(Call::get(path));
+        let client = &self.client;
         let (agents, workspaces, accounts, usage, sessions) = tokio::join!(
-            list("agents"),
-            list("workspaces"),
-            list("accounts"),
-            self.client.call::<UsageAnswer>(Call::get("usage")),
+            // With hundreds of models each, agents take the most room.
+            client.call::<List<AgentInfo>>(Call::get("agents").up_to(4 * MB)),
+            client.call::<List<WorkspaceInfo>>(Call::get("workspaces").up_to(MB)),
+            client.call::<List<Account>>(Call::get("accounts").up_to(MB)),
+            client.call::<UsageAnswer>(Call::get("usage").up_to(4 * MB)),
             self.read_sessions(),
         );
         {
             let mut view = self.view();
-            view.agents = good_agents(agents?);
-            view.workspaces = good_workspaces(workspaces?);
-            view.accounts = good_accounts(accounts?);
+            view.agents = agents?.0;
+            view.workspaces = workspaces?.0;
+            view.accounts = accounts?.0;
             // Numbers for show: one that cannot be read is no reason to do without the machine.
             view.usage = match usage {
                 Err(CallError::Trouble(t)) if !matches!(t, Trouble::Garbled(_)) => {
@@ -545,8 +576,8 @@ impl Remote {
             view.due = None;
             view.clock
         };
-        let list = self.client.call(Call::get("sessions")).await?;
-        let urgent = self.apply(clock, good_sessions(list));
+        let list: List<DashboardSession> = self.client.call(Call::get("sessions")).await?;
+        let urgent = self.apply(clock, list.0);
         if urgent {
             self.save();
         }
@@ -691,35 +722,54 @@ impl Remote {
         });
     }
 
+    /// What needs a person goes out at once, as often as `notices` allows; everything else waits for the next
+    /// batch, where only the latest change of a session is left.
     fn pass_on(&self, changes: Vec<SessionChange>) {
-        if changes.is_empty() {
-            return;
+        for mut change in changes {
+            if change.attention.is_some() && locked(&self.notices).take() {
+                locked(&self.outbox).skip(&change.name);
+                self.tell(vec![change]);
+            } else {
+                change.attention = None;
+                locked(&self.outbox).put(change);
+                self.to_tell.notify_one();
+            }
         }
-        let local = (self.outlet.local)();
+    }
+
+    async fn tell_in_batches(&self) {
+        loop {
+            self.to_tell.notified().await;
+            loop {
+                let batch = locked(&self.outbox).take(BATCH);
+                if batch.is_empty() {
+                    break;
+                }
+                self.tell(batch);
+                sleep(BATCH_EVERY).await;
+            }
+        }
+    }
+
+    fn tell(&self, changes: Vec<SessionChange>) {
+        let own = self.outlet.own.read();
         for change in changes {
-            let name = self.shown(&change.name, &local);
-            if let Some(attention) = &change.attention
-                && self.allowed()
-            {
+            let agent = self.view().row(&change.name).map(|row| row.agent.clone());
+            let owner = change.owner.as_deref().zip(agent.as_deref());
+            let owner = owner.map(|(owner, agent)| self.owner(owner, agent));
+            let name = self.shown(&change.name, &own);
+            if let Some(attention) = &change.attention {
                 (self.outlet.notify)(Notice {
                     session: name.clone(),
                     attention: attention.clone(),
                 });
             }
             let _ = self.outlet.changes.send(SessionChange {
-                owner: change.owner.as_deref().map(|o| self.owner(o)),
+                owner,
                 name,
                 ..change
             });
         }
-    }
-
-    fn allowed(&self) -> bool {
-        let mut allowance = self
-            .allowance
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        allowance.take()
     }
 
     // ---- calls ---------------------------------------------------------------------------------------------
@@ -791,7 +841,8 @@ impl Remote {
                 format!("{} sent something unexpected ({what}).", self.name),
             ))),
             Err(CallError::Trouble(_)) => {
-                self.broken.notify_waiters();
+                // One call that failed is no reason to hang up; the next one will tell.
+                self.read_soon(self.times.settle);
                 Err(failed(self.away()))
             }
             other => other,
@@ -862,6 +913,10 @@ impl Remote {
             row.state_since = Some(crate::time::now());
         }
     }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Between half of `pause` and all of it, so that many main ones do not dial in step.

@@ -1,5 +1,7 @@
 //! The code, the proofs made from it, and what a machine remembers while someone pairs with it.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -12,11 +14,17 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use super::keys::KeyHash;
+use super::pace::Pace;
 use super::wire::{Decision, PairAnswer, PairProof, Who};
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LEN: usize = 12;
-const TRIES: u8 = 5;
+const TRIES: u16 = 1_000;
+/// Tries at once, and the pause after which one more is free again: 30 a minute.
+const TRIES_AT_ONCE: u32 = 30;
+const TRY_EVERY: Duration = Duration::from_secs(2);
+/// An address that has not tried for this long may always try, so that a flood from elsewhere keeps nobody out.
+const OWN_TURN: Duration = Duration::from_secs(10);
 
 pub fn random<const N: usize>() -> anyhow::Result<[u8; N]> {
     let mut out = [0; N];
@@ -170,7 +178,25 @@ impl Default for PairTimes {
 struct Open {
     code: Code,
     until: Deadline,
-    tries: u8,
+    tries: u16,
+    pace: Pace,
+    /// When each address last had a try. Never more than `TRIES`.
+    last: HashMap<IpAddr, Instant>,
+}
+
+impl Open {
+    fn may_try(&mut self, from: IpAddr) -> bool {
+        let now = Instant::now();
+        let waited = self
+            .last
+            .get(&from)
+            .is_none_or(|last| now.duration_since(*last) >= OWN_TURN);
+        let ok = self.pace.take() || waited;
+        if ok {
+            self.last.insert(from, now);
+        }
+        ok
+    }
 }
 
 struct Request {
@@ -196,6 +222,8 @@ pub enum Denied {
     /// No code, an expired one, a used one, or one that had too many wrong tries: all the same from outside.
     NotOpen,
     WrongCode,
+    /// Not looked at: too many tries just now.
+    TooFast,
 }
 
 /// One code and one request at a time. The caller keeps it under one lock, so tries cannot race.
@@ -222,6 +250,8 @@ impl Pairing {
             code,
             until: Deadline::after(self.times.code),
             tries: TRIES,
+            pace: Pace::new(TRIES_AT_ONCE, TRY_EVERY),
+            last: HashMap::new(),
         });
         Ok(())
     }
@@ -277,11 +307,14 @@ impl Pairing {
         mine: KeyHash,
         my_name: &str,
         theirs: KeyHash,
-        from: &str,
+        from: IpAddr,
         proof: &PairProof,
     ) -> Result<PairAnswer, Denied> {
         self.expire();
         let open = self.open.as_mut().ok_or(Denied::NotOpen)?;
+        if !open.may_try(from) {
+            return Err(Denied::TooFast);
+        }
         let right = decode(&proof.nonce)
             .zip(decode(&proof.proof))
             .and_then(|(nonce, proof)| {
@@ -305,7 +338,7 @@ impl Pairing {
         self.request = Some(Request {
             id: id.clone(),
             key: theirs,
-            from: from.to_owned(),
+            from: from.to_string(),
             who: None,
             decision: Decision::Waiting,
             until: Deadline::after(self.times.introduce),
@@ -389,6 +422,8 @@ mod tests {
     use super::*;
     use crate::link::keys::Identity;
 
+    const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 7));
+
     fn key() -> KeyHash {
         Identity::generate().unwrap().hash()
     }
@@ -446,9 +481,9 @@ mod tests {
         let (mut pairing, code) = opened();
         let (main, machine) = (key(), key());
         let p = proof(&code, main, machine);
-        let answer = pairing.prove(machine, "mini", main, "x", &p).unwrap();
+        let answer = pairing.prove(machine, "mini", main, HERE, &p).unwrap();
         assert_eq!(
-            pairing.prove(machine, "mini", main, "x", &p),
+            pairing.prove(machine, "mini", main, HERE, &p),
             Err(Denied::NotOpen)
         );
         assert!(pairing.waiting().is_none(), "nobody to show yet");
@@ -470,34 +505,62 @@ mod tests {
         let seen_by_the_middle = proof(&code, main, middle);
         for from in [middle, main] {
             assert_eq!(
-                pairing.prove(machine, "mini", from, "x", &seen_by_the_middle),
+                pairing.prove(machine, "mini", from, HERE, &seen_by_the_middle),
                 Err(Denied::WrongCode)
             );
         }
         let stolen = proof(&code, main, machine);
         assert_eq!(
-            pairing.prove(machine, "mini", middle, "x", &stolen),
+            pairing.prove(machine, "mini", middle, HERE, &stolen),
             Err(Denied::WrongCode)
         );
-        assert!(pairing.prove(machine, "mini", main, "x", &stolen).is_ok());
+        assert!(pairing.prove(machine, "mini", main, HERE, &stolen).is_ok());
     }
 
-    #[test]
-    fn five_wrong_tries_end_a_code_also_malformed_ones() {
-        let (mut pairing, code) = opened();
-        let (main, machine) = (key(), key());
-        let wrong = proof(&Code::parse("0000-0000-0000").unwrap(), main, machine);
+    /// Malformed ones count like wrong ones.
+    fn wrong(main: KeyHash, machine: KeyHash) -> [PairProof; 2] {
         let junk = PairProof {
             nonce: "?".into(),
             proof: String::new(),
         };
-        for p in [&wrong, &junk, &wrong, &junk, &wrong] {
-            let denied = pairing.prove(machine, "mini", main, "x", p);
+        [
+            proof(&Code::parse("0000-0000-0000").unwrap(), main, machine),
+            junk,
+        ]
+    }
+
+    #[test]
+    fn a_flood_of_wrong_codes_keeps_the_right_one_neither_out_nor_waiting() {
+        let (mut pairing, code) = opened();
+        let (main, machine) = (key(), key());
+        let wrong = wrong(main, machine);
+        let flood: IpAddr = "198.51.100.1".parse().unwrap();
+        let mut looked_at = 0;
+        for i in 0..5_000 {
+            match pairing.prove(machine, "mini", main, flood, &wrong[i % 2]) {
+                Err(Denied::WrongCode) => looked_at += 1,
+                other => assert_eq!(other, Err(Denied::TooFast)),
+            }
+        }
+        assert!((30..100).contains(&looked_at), "{looked_at} in no time");
+        let right = proof(&code, main, machine);
+        assert!(pairing.prove(machine, "mini", main, HERE, &right).is_ok());
+    }
+
+    #[test]
+    fn a_thousand_wrong_tries_end_a_code() {
+        let (mut pairing, code) = opened();
+        let (main, machine) = (key(), key());
+        let wrong = wrong(main, machine);
+        for i in 0..1_000_u32 {
+            let from = IpAddr::V4((0xc633_0000 + i).into());
+            assert!(pairing.invitation().is_some());
+            let denied = pairing.prove(machine, "mini", main, from, &wrong[i as usize % 2]);
             assert_eq!(denied, Err(Denied::WrongCode));
         }
         let right = proof(&code, main, machine);
         assert_eq!(
-            pairing.prove(machine, "mini", main, "x", &right),
+            pairing.prove(machine, "mini", main, HERE, &right),
             Err(Denied::NotOpen)
         );
     }
@@ -507,14 +570,14 @@ mod tests {
         let (mut pairing, old) = opened();
         let (main, machine) = (key(), key());
         let p = proof(&old, main, machine);
-        let answer = pairing.prove(machine, "mini", main, "x", &p).unwrap();
+        let answer = pairing.prove(machine, "mini", main, HERE, &p).unwrap();
         pairing.introduce(&answer.id, main, who());
         pairing.open().unwrap();
         assert!(pairing.waiting().is_none());
         assert_eq!(pairing.decision(&answer.id, main), Some(Decision::Refused));
         let again = proof(&old, main, machine);
         assert_eq!(
-            pairing.prove(machine, "mini", main, "x", &again),
+            pairing.prove(machine, "mini", main, HERE, &again),
             Err(Denied::WrongCode)
         );
     }

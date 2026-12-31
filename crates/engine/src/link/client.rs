@@ -23,7 +23,7 @@ use super::keys::{Identity, KeyHash};
 use super::tls::{self, Expect};
 use super::wire::{
     ANSWER_LIMIT, Address, BODY_LIMIT, EVENT_LIMIT, ErrorBody, FOR_HEADER, NOT_PAIRED, PREFIX,
-    shorten,
+    shorten, too_much,
 };
 use crate::api::{AccountError, Error, ErrorCode};
 
@@ -38,7 +38,7 @@ pub enum Trouble {
     WrongKey,
     /// It does not know this switchboard (any more).
     NotPaired,
-    /// It answered with something that makes no sense.
+    /// It answered with something that makes no sense. The text is this side's, with at most a quote in it.
     Garbled(String),
 }
 
@@ -119,6 +119,7 @@ pub struct Call<'a> {
     body: Option<Vec<u8>>,
     on_behalf_of: Option<&'a str>,
     time: Option<Duration>,
+    limit: usize,
 }
 
 impl<'a> Call<'a> {
@@ -129,6 +130,7 @@ impl<'a> Call<'a> {
             body: None,
             on_behalf_of: None,
             time: None,
+            limit: ANSWER_LIMIT,
         }
     }
 
@@ -162,6 +164,11 @@ impl<'a> Call<'a> {
             time: Some(time),
             ..self
         }
+    }
+
+    /// The largest answer worth reading, in bytes.
+    pub fn up_to(self, limit: usize) -> Self {
+        Self { limit, ..self }
     }
 
     pub fn on_behalf_of(self, who: Option<&'a str>) -> Self {
@@ -264,10 +271,11 @@ impl Client {
     /// JSON in, JSON out.
     pub async fn call<T: DeserializeOwned>(&self, call: Call<'_>) -> Result<T, CallError> {
         let time = call.time.unwrap_or(self.times.call);
+        let limit = call.limit;
         let exchange = async {
             let (response, _driver) = self.open(call, None).await?;
             let status = response.status();
-            let body = Limited::new(response.into_body(), ANSWER_LIMIT);
+            let body = Limited::new(response.into_body(), limit);
             let body = body.collect().await.map_err(|e| match e
                 .is::<http_body_util::LengthLimitError>()
             {
@@ -280,8 +288,14 @@ impl Client {
         if !status.is_success() {
             return Err(refusal(status, &body));
         }
-        let value = serde_json::from_slice(&body)
-            .map_err(|e| Trouble::Garbled(shorten(&e.to_string(), 200).into_owned()))?;
+        if too_much(&body) {
+            return Err(Trouble::Garbled("far too much".into()).into());
+        }
+        // Not serde's own words: they repeat what the other side wrote.
+        let value = serde_json::from_slice(&body).map_err(|e| {
+            let place = format!("line {}, column {}", e.line(), e.column());
+            Trouble::Garbled(format!("an answer that cannot be read at {place}"))
+        })?;
         Ok(value)
     }
 

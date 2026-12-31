@@ -96,7 +96,7 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | `POST /v1/upstream/invitation` | a new `Invitation` |
 | `DELETE /v1/upstream/invitation` | 204 |
 | `POST /v1/upstream/answer` | `{"id", "allow": true or false}` to `UpstreamState` |
-| `DELETE /v1/upstream` | 204: stop being controlled |
+| `DELETE /v1/upstream` | 204: stop being controlled. This does not undo what the other one did until then; say so where a person ends it |
 
 ## Commands beside it
 
@@ -107,7 +107,7 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | `switchboard setup` | asks for folders, agents, running in the background and who may control this machine, then does it. With options instead of questions when it is not a terminal |
 | `switchboard machines [--json]`, `machines remove <name>` | the machines this one controls |
 | `switchboard add [address]` | control another machine; asks for the code, or reads it from stdin |
-| `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one; show a code; answer a request; stop being controlled |
+| `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one; show a code; answer a request; stop being controlled (which does not undo what the other one did until then, and says so) |
 | `switchboard init --workspace <dir>... [--json]` | writes the first config, and only when there is none (exits 1 otherwise). It looks for Claude Code and OpenCode on the `PATH` described below (always, as it is run from Finder's bare environment), writes their absolute paths, turns the web listener off (`[http] enabled = false`: no sign-in is set up, and a port is open to every account on the computer), turns nothing else on, and prints what it wrote. Without any agent found it writes nothing and says so |
 
 `init --json` prints the body in `init.json`: `config` (its path), `agents` (`id`, `driver`, `executable`) and

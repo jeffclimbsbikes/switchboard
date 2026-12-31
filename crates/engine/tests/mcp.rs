@@ -53,7 +53,7 @@ fn names(tools: &[Value]) -> Vec<&str> {
 #[tokio::test]
 async fn tools_and_instructions_are_the_contract() {
     let contract: Value =
-        serde_json::from_str(include_str!("../../../test/blackbox/contract.json")).unwrap();
+        serde_json::from_str(include_str!("../../blackbox/contract.json")).unwrap();
     let (stub, mcp) = server();
     *stub.no_history.lock().unwrap() = false;
 
