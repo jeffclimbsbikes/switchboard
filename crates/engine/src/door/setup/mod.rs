@@ -18,6 +18,7 @@ mod here;
 mod plan;
 #[cfg(test)]
 mod tests;
+mod trust;
 
 #[derive(Debug, Args)]
 pub struct SetupArgs {
@@ -78,6 +79,7 @@ fn person(text: &str) -> Result<(String, String), String> {
 
 pub fn setup(args: SetupArgs) -> anyhow::Result<()> {
     let platform = HERE;
+    let running = trust::this_program()?;
     plan::check_platform(platform)?;
     need_root(args.dry_run)?;
     let mut computer = Here;
@@ -93,7 +95,12 @@ pub fn setup(args: SetupArgs) -> anyhow::Result<()> {
     for (_, account) in &args.people {
         must_exist(&computer, account)?;
     }
-    let program = own_program()?;
+    if running == platform.program() {
+        println!(
+            "This is the front door's own copy of the program, which cannot upgrade itself: docs/door.md"
+        );
+    }
+    let program = own_program(&running)?;
     let wanted = Wanted {
         config: &config,
         program: Some(&program),
@@ -116,6 +123,7 @@ pub fn setup(args: SetupArgs) -> anyhow::Result<()> {
 
 pub fn people(args: PeopleArgs) -> anyhow::Result<()> {
     let platform = HERE;
+    trust::this_program()?;
     let mut computer = Here;
     let Some(change) = args.change else {
         let text = current(platform, &computer)?.context(NOT_SET_UP)?;
@@ -124,9 +132,7 @@ pub fn people(args: PeopleArgs) -> anyhow::Result<()> {
             println!("{email}\t{account}");
         }
         if config.people.is_empty() {
-            println!(
-                "Nobody yet. Add someone with: sudo switchboard door people add <email> <account>"
-            );
+            println!("Nobody yet. Add someone with: {}", add_someone(platform));
         }
         return Ok(());
     };
@@ -188,13 +194,13 @@ fn must_exist(computer: &dyn Computer, account: &str) -> anyhow::Result<()> {
 }
 
 /// What the service will run: a copy of this program.
-fn own_program() -> anyhow::Result<Vec<u8>> {
+fn own_program(running: &Path) -> anyhow::Result<Vec<u8>> {
     let path = if cfg!(target_os = "linux") {
-        "/proc/self/exe".into()
+        Path::new("/proc/self/exe")
     } else {
-        std::env::current_exe()?
+        running
     };
-    std::fs::read(&path).with_context(|| format!("could not read {}", path.display()))
+    std::fs::read(path).with_context(|| format!("could not read {}", path.display()))
 }
 
 type Ask<'a> = dyn FnMut(&str) -> anyhow::Result<Option<String>> + 'a;
@@ -207,7 +213,9 @@ fn write_config(
     ask: &mut Ask<'_>,
 ) -> anyhow::Result<String> {
     let mut doc: DocumentMut = old
-        .unwrap_or("# The front door: docs/door.md. `sudo switchboard door people` changes the list and tells the door.\n")
+        .unwrap_or(
+            "# The front door: docs/door.md. `door people` changes the list and tells the door.\n",
+        )
         .parse()?;
     let mut needed = |given: &Option<String>,
                       known: bool,
@@ -288,7 +296,7 @@ fn change_people(text: &str, change: &PeopleChange) -> anyhow::Result<String> {
         PeopleChange::Remove { email, .. } => {
             ensure!(
                 set_person(&mut doc, email, None)?,
-                "{email} is not on the list. See who is with: sudo switchboard door people"
+                "{email} is not on the list. `door people` shows who is."
             );
         }
     }
@@ -366,9 +374,17 @@ fn what_next(config: &config::DoorConfig, platform: Platform) -> String {
             text += "\n";
             text += &for_a_person(account, platform);
         }
-        None => text += "\nLet someone in with: sudo switchboard door people add <email> <account>",
+        None => text += &format!("\nLet someone in with: {}", add_someone(platform)),
     }
     text
+}
+
+/// With the copy that belongs to root, which nobody else can have replaced.
+fn add_someone(platform: Platform) -> String {
+    format!(
+        "sudo {} door people add <email> <account>",
+        platform.program().display()
+    )
 }
 
 fn for_a_person(account: &str, platform: Platform) -> String {

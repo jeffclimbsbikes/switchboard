@@ -37,12 +37,16 @@ const DRAIN: Duration = Duration::from_secs(30);
 const DRAIN_IDLE: Duration = Duration::from_secs(1);
 
 /// Ends a connection whose peer has stopped reading.
-struct Unstalled<I> {
+pub(crate) struct Unstalled<I> {
     io: I,
     stalled: Option<Pin<Box<Sleep>>>,
 }
 
 impl<I> Unstalled<I> {
+    pub(crate) fn new(io: I) -> Self {
+        Self { io, stalled: None }
+    }
+
     fn watch<T>(&mut self, cx: &mut Context<'_>, poll: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
         if poll.is_ready() {
             self.stalled = None;
@@ -118,7 +122,7 @@ pub async fn serve_connection<I>(
         .header_read_timeout(HEADER_TIMEOUT)
         .max_buf_size(MAX_HEADER_BYTES)
         .max_headers(MAX_HEADERS)
-        .serve_connection(TokioIo::new(Unstalled { io, stalled: None }), service);
+        .serve_connection(TokioIo::new(Unstalled::new(io)), service);
     let mut connection = std::pin::pin!(connection);
     // A broken or slow peer is its own problem, not something to log.
     tokio::select! {

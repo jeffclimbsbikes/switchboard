@@ -10,7 +10,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::Request;
 use axum::middleware::{Next, from_fn};
 use axum::response::IntoResponse;
-use axum::routing::{any, get};
+use axum::routing::any;
 use futures_util::StreamExt;
 use http::header::HeaderMap;
 use http::{Method, StatusCode};
@@ -26,13 +26,17 @@ use tokio_util::sync::CancellationToken;
 
 use super::accept::DoorListener;
 use super::config::own_uid;
-use super::people::{OPEN_REQUESTS, People, Person};
+use super::people::{People, Person};
+use super::room::Room;
 use super::sign_in::SignIn;
 use super::{EMAIL_HEADER, proxy, wire};
 use crate::api::Caller;
 use crate::config::DoorSocket;
 use crate::db::Db;
 
+/// Connections nobody signed in on, and those of one person: small, so that a test can use them up.
+const WAITING: usize = 8;
+const EACH: usize = 4;
 const SOON: Duration = Duration::from_secs(10);
 
 /// `token-alex` is Alex's token, and so on for any name.
@@ -55,7 +59,11 @@ impl SignIn for Tokens {
         }))
     }
     fn routes(&self) -> Router {
-        Router::new().route("/token", get(|| async { "signing in" }))
+        let token = |request: Request| async {
+            let _ = request.into_body().collect().await;
+            "signing in"
+        };
+        Router::new().route("/token", any(token))
     }
     fn end(&self, _: &str) -> anyhow::Result<()> {
         Ok(())
@@ -98,7 +106,7 @@ impl Computer {
                 let stream: wire::Stream = Box::new(listener.accept().await?);
                 Ok(Some((stream, app.clone())))
             };
-            wire::serve(accept, stop).await;
+            wire::serve(accept, Room::new(WAITING, EACH), stop).await;
         });
         computer
     }
@@ -507,7 +515,7 @@ async fn one_person_cannot_use_up_the_door_for_another() {
     computer.engine("sam", app);
     let mut open = Vec::new();
     let mut engine = Vec::new();
-    for _ in 0..OPEN_REQUESTS {
+    for _ in 0..EACH {
         open.push(computer.ask(get_as("alex", "/mcp")).await);
         engine.push(streams.recv().await.unwrap());
     }
@@ -528,6 +536,80 @@ async fn one_person_cannot_use_up_the_door_for_another() {
     })
     .await
     .unwrap();
+}
+
+/// Sends a request and never reads what comes back.
+async fn ask_and_leave(computer: &Computer, request: &str) -> UnixStream {
+    let mut client = UnixStream::connect(computer.door()).await.unwrap();
+    client.write_all(request.as_bytes()).await.unwrap();
+    client
+}
+
+/// Waits until at most `most` of these are still connected. They do not read, so only writing tells.
+async fn until_open(clients: &mut Vec<UnixStream>, most: usize) {
+    let fewer = async {
+        while clients.len() > most {
+            clients.retain(|c| !matches!(c.try_write(b"\r\n"), Err(e) if e.kind() != std::io::ErrorKind::WouldBlock));
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let done = timeout(SOON, fewer).await;
+    assert!(done.is_ok(), "{} are still open", clients.len());
+}
+
+#[tokio::test]
+async fn a_person_whose_clients_never_read_keeps_only_their_own_connections() {
+    let computer = Computer::new().await;
+    let sized = |request: Request| async move {
+        let size = request.uri().query().unwrap().parse().unwrap();
+        vec![b'x'; size]
+    };
+    computer.engine("alex", Router::new().fallback(any(sized)));
+    let (sam, _) = telling("sam's");
+    computer.engine("sam", sam);
+    for size in [200, 16_000, 30_000, 60_000, 120_000] {
+        let ask = format!(
+            "GET /mcp?{size} HTTP/1.1\r\nhost: x\r\nauthorization: Bearer token-alex\r\n\r\n"
+        );
+        let mut clients = Vec::new();
+        for _ in 0..5 * EACH {
+            clients.push(ask_and_leave(&computer, &ask).await);
+        }
+        until_open(&mut clients, EACH).await;
+        assert_eq!(
+            computer.ask(get_as("sam", "/mcp")).await.status(),
+            StatusCode::OK
+        );
+    }
+}
+
+#[tokio::test]
+async fn strangers_who_hold_on_make_room_for_everyone_else() {
+    let computer = Computer::new().await;
+    let (app, mut streams) = streaming();
+    computer.engine("alex", app);
+    let mut alex = computer.ask(get_as("alex", "/mcp")).await.into_body();
+    let engine = streams.recv().await.unwrap();
+    assert_eq!(chunk(&mut alex).await.unwrap().unwrap(), "first");
+
+    for slow in [
+        "",
+        "GET /mcp HTTP/1.1\r\nhost: ",
+        "POST /token HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\nx",
+        "GET /mcp HTTP/1.1\r\nhost: x\r\n\r\n",
+    ] {
+        let mut clients = Vec::new();
+        for _ in 0..5 * WAITING {
+            clients.push(ask_and_leave(&computer, slow).await);
+        }
+        let answer = computer.ask(get_as("alex", "/token")).await;
+        assert_eq!(text(answer).await, "signing in");
+        let more = computer.ask(get_as("alex", "/mcp")).await;
+        assert_eq!(more.status(), StatusCode::OK);
+        until_open(&mut clients, WAITING).await;
+    }
+    engine.send("second".into()).unwrap();
+    assert_eq!(chunk(&mut alex).await.unwrap().unwrap(), "second");
 }
 
 #[tokio::test]
@@ -588,19 +670,25 @@ async fn a_leftover_socket_is_replaced_and_a_live_one_is_not() {
     assert!(wire::OpenSocket::bind(&dir.path().join("other.sock")).is_err());
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_client_that_never_finishes_its_headers_is_dropped() {
-    let (mut client, server) = tokio::io::duplex(1024);
+/// Serves `app` on one connection until it ends.
+async fn serve_one(server: tokio::io::DuplexStream, app: Router, stop: CancellationToken) {
     let server = Mutex::new(Some(server));
     let accept = || {
         let next = server.lock().unwrap().take();
+        let app = app.clone();
         async move {
             match next {
-                Some(stream) => Ok(Some((Box::new(stream) as wire::Stream, Router::new()))),
+                Some(stream) => Ok(Some((Box::new(stream) as wire::Stream, app))),
                 None => std::future::pending().await,
             }
         }
     };
+    wire::serve(accept, Room::new(1, 1), stop).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_never_finishes_its_headers_is_dropped() {
+    let (mut client, server) = tokio::io::duplex(1024);
     let stop = CancellationToken::new();
     let talk = async {
         client
@@ -611,5 +699,24 @@ async fn a_client_that_never_finishes_its_headers_is_dropped() {
         client.read_to_end(&mut rest).await.unwrap();
         stop.cancel();
     };
-    tokio::join!(wire::serve(accept, stop.clone()), talk);
+    tokio::join!(serve_one(server, Router::new(), stop.clone()), talk);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_does_not_take_its_answer_is_dropped() {
+    let (mut client, server) = tokio::io::duplex(1024);
+    let app = Router::new().fallback(any(|| async { vec![b'x'; 16_000] }));
+    let stop = CancellationToken::new();
+    let talk = async {
+        client
+            .write_all(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n")
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        let mut rest = Vec::new();
+        client.read_to_end(&mut rest).await.unwrap();
+        assert!(rest.len() <= 1024, "{}", rest.len());
+        stop.cancel();
+    };
+    tokio::join!(serve_one(server, app, stop.clone()), talk);
 }
