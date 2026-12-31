@@ -8,19 +8,35 @@ for who in alex sam; do
   echo "for people on this computer" >/home/$who/open
   chmod 755 /home/$who
 done
+echo 'alex ALL=(ALL) NOPASSWD: ALL
+sam ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/administrators
+chmod 440 /etc/sudoers.d/administrators
 # The program belongs to one of the people, as when it was installed in a home directory.
 install -o alex -m 755 /target/debug/examples/door-rig $rig
 
 echo "--- setup"
 answers="--public-url https://switchboard.example.com --team example --aud abc --person alex@example.com=alex --person sam@example.com=sam"
-refused "without a terminal it wants --yes" $rig door setup $answers
-refused "only root can" as sam /home/alex/switchboard door setup --yes $answers
-$rig door setup --dry-run $answers
+refused "without a terminal it wants --yes" admin door setup $answers
+refused "only root can" as sam $rig door setup --yes $answers
+has "root by itself does not run alex's program" "$($rig door setup --yes $answers 2>&1 || true)" "/home/alex belongs to alex"
+has "nor does another administrator" "$(as sam sudo $rig door setup --yes $answers 2>&1 || true)" "Nothing was done"
+refused "not even to look" as sam sudo $rig door setup --dry-run $answers
+test ! -e /etc/switchboard || fail "something was changed"
+chmod 777 /home/alex
+refused "nor alex, when everyone can replace it" admin door setup --dry-run $answers
+chgrp users /home/alex
+chmod 775 /home/alex
+refused "nor when a shared group can" admin door setup --dry-run $answers
+chgrp alex /home/alex
+admin door setup --dry-run $answers >/dev/null
+ok "a group of alex's own is fine"
+chmod 755 /home/alex
+admin door setup --dry-run $answers
 refused "a dry run made no account" id switchboard-door
 test ! -e /etc/switchboard || fail "a dry run wrote something"
-refused "an unknown account" $rig door setup --yes $answers --person kim@example.com=kim
-refused "root's account" $rig door setup --yes $answers --person kim@example.com=root
-$rig door setup --yes $answers
+refused "an unknown account" admin door setup --yes $answers --person kim@example.com=kim
+refused "root's account" admin door setup --yes $answers --person kim@example.com=root
+admin door setup --yes $answers
 systemd-analyze verify switchboard-door.service
 systemctl is-active --quiet switchboard-door || fail "the service does not run"
 until_true test -S $door
@@ -36,10 +52,25 @@ snapshot() {
   cat /etc/passwd /etc/group
 }
 before=$(snapshot)
-has "the second time" "$($rig door setup --yes $answers)" "Nothing to change."
-has "and with nothing said" "$($rig door setup --yes)" "Nothing to change."
+has "the second time" "$(admin door setup --yes $answers)" "Nothing to change."
+has "and with nothing said" "$(admin door setup --yes)" "Nothing to change."
 same "really nothing changed" "$(snapshot)" "$before"
-same "the list" "$($rig door people | tr '\t\n' '  ')" "alex@example.com alex sam@example.com sam "
+same "the list" "$(admin door people | tr '\t\n' '  ')" "alex@example.com alex sam@example.com sam "
+
+echo "--- whose program root runs"
+has "sam is sent to the front door's own copy" "$(as sam sudo $rig door people 2>&1 || true)" "sudo $own door people"
+has "which works for every administrator" "$(as sam sudo $own door people)" "alex@example.com"
+has "but cannot upgrade itself" "$(as sam sudo $own door setup --yes)" "cannot upgrade itself"
+same "and changed nothing" "$(snapshot)" "$before"
+{ cat $rig; echo newer; } >/home/sam/downloaded
+chown sam /home/sam/downloaded
+chmod 755 /home/sam/downloaded
+as sam sudo /home/sam/downloaded door setup --yes >/dev/null
+cmp /home/sam/downloaded $own || fail "sam's own download did not become the front door's program"
+ok "sam upgrades with their own download"
+until_true test -S $door
+admin door setup --yes >/dev/null
+until_true test -S $door
 
 echo "--- each to their own"
 has "no engine yet" "$(ask token-alex-0 /mcp -X POST)" '"jsonrpc":"2.0"'
@@ -105,7 +136,7 @@ stream() { curl -sN -m 60 --unix-socket $door -H "authorization: Bearer token-$1
 { code=0; stream alex || code=$?; echo $code >/tmp/alex.end; } &
 until_true test -s /tmp/sam.stream
 until_true test -s /tmp/alex.stream
-$rig door people remove SAM@example.com
+sudo $own door people remove SAM@example.com
 until_true test -s /tmp/sam.end
 [ "$(cat /tmp/sam.end)" != 0 ] || fail "sam's stream ended as if it was complete"
 [ "$(cat /tmp/sam.end)" != 28 ] || fail "sam's stream went on"
@@ -117,7 +148,7 @@ test ! -e /tmp/alex.end || fail "alex's stream ended too"
 ok "alex's goes on"
 same "sam is refused" "$(status token-sam-0 /mcp)" 401
 same "the front door kept running" "$(systemctl show -p MainPID --value switchboard-door)" "$pid"
-$rig door people add sam@example.com sam >/dev/null
+sudo $own door people add sam@example.com sam >/dev/null
 again() { [ "$(status token-sam-1 /mcp)" = 200 ]; }
 until_true again
 same "an old token stays dead" "$(status token-sam-0 /mcp)" 401
@@ -125,7 +156,7 @@ same "an old token stays dead" "$(status token-sam-0 /mcp)" 401
 echo "--- a list others can write"
 chmod o+w /etc/switchboard/door.toml
 refused "the front door does not start with it" systemctl restart switchboard-door
-refused "setup does not trust it" $rig door setup --yes
+refused "setup does not trust it" admin door setup --yes
 chmod o-w /etc/switchboard/door.toml
-$rig door setup --yes >/dev/null
+admin door setup --yes >/dev/null
 has "and starts again" "$(ask token-alex-0 /mcp)" "engine=alex"

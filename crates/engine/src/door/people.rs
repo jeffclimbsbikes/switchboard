@@ -2,21 +2,17 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{PoisonError, RwLock};
 
 use anyhow::{Context, ensure};
 use nix::unistd::User;
 use rusqlite::params;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use super::sign_in::SignIn;
 use super::{config, engine_socket};
 use crate::db::Db;
-
-/// Requests one person can have open at once, streams included.
-pub const OPEN_REQUESTS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
@@ -64,22 +60,16 @@ pub(super) fn check_uid(account: &str, uid: u32, door: u32) -> anyhow::Result<()
     Ok(())
 }
 
-/// The right to have one request open. Dropping it gives the place back.
+/// The right to reach this person's engine.
 #[derive(Debug)]
 pub struct Pass {
     pub person: Person,
     /// Cancelled when the person was removed or their account changed.
     pub ended: CancellationToken,
-    pub place: OwnedSemaphorePermit,
 }
-
-/// This person already has [`OPEN_REQUESTS`] open.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Full;
 
 struct Entry {
     person: Person,
-    places: Arc<Semaphore>,
     ended: CancellationToken,
 }
 
@@ -108,17 +98,13 @@ impl People {
 
     /// `None` when the email is not listed. Listing and the end of a pass are decided together, so a request
     /// cannot slip in while its person is being removed.
-    pub fn enter(&self, email: &str) -> Option<Result<Pass, Full>> {
+    pub fn enter(&self, email: &str) -> Option<Pass> {
         let email = config::email(email)?;
         let list = self.read();
         let entry = list.get(&email)?;
-        Some(match entry.places.clone().try_acquire_owned() {
-            Ok(place) => Ok(Pass {
-                person: entry.person.clone(),
-                ended: entry.ended.clone(),
-                place,
-            }),
-            Err(_) => Err(Full),
+        Some(Pass {
+            person: entry.person.clone(),
+            ended: entry.ended.clone(),
         })
     }
 
@@ -180,7 +166,6 @@ impl People {
                     }
                     Entry {
                         person: person.clone(),
-                        places: Arc::new(Semaphore::new(OPEN_REQUESTS)),
                         ended: CancellationToken::new(),
                     }
                 }
@@ -267,12 +252,7 @@ mod tests {
             person("sam", "sam", 2),
             person("kim", "kim", 3),
         ]);
-        let pass = |who: &str| {
-            people
-                .enter(&format!("{who}@example.com"))
-                .unwrap()
-                .unwrap()
-        };
+        let pass = |who: &str| people.enter(&format!("{who}@example.com")).unwrap();
         let (alex, sam, kim) = (pass("alex"), pass("SAM"), pass("kim"));
 
         let ended = Ended::default();
@@ -316,7 +296,7 @@ mod tests {
         people
             .replace(vec![person("alex", "alex", None)], &ended)
             .unwrap();
-        let pass = people.enter("alex@example.com").unwrap().unwrap();
+        let pass = people.enter("alex@example.com").unwrap();
         assert_eq!(pass.person.uid, Some(1));
         people
             .replace(vec![person("alex", "alex", 5)], &ended)
@@ -337,18 +317,6 @@ mod tests {
         let ended = Ended::default();
         People::new(db).unwrap().replace(vec![], &ended).unwrap();
         assert_eq!(ended.take(), ["alex@example.com"]);
-    }
-
-    #[test]
-    fn one_person_can_use_up_only_their_own_places() {
-        let (people, _) = start(vec![person("alex", "alex", 1), person("sam", "sam", 2)]);
-        let open: Vec<_> = (0..OPEN_REQUESTS)
-            .map(|_| people.enter("alex@example.com").unwrap().unwrap())
-            .collect();
-        assert_eq!(people.enter("alex@example.com").unwrap().unwrap_err(), Full);
-        assert!(people.enter("sam@example.com").unwrap().is_ok());
-        drop(open);
-        assert!(people.enter("alex@example.com").unwrap().is_ok());
     }
 
     #[test]
