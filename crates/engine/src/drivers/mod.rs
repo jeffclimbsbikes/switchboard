@@ -134,7 +134,7 @@ pub trait Driver: Send + Sync {
 /// One driver per configured agent, by agent id.
 pub type Drivers = BTreeMap<String, Arc<dyn Driver>>;
 
-/// The drivers of the configured agents. Fake agents are not among them yet.
+/// The drivers of the configured agents.
 pub fn create_drivers(config: &Config) -> Drivers {
     let mut drivers = Drivers::new();
     for agent in &config.agents {
@@ -154,7 +154,7 @@ pub fn create_drivers(config: &Config) -> Drivers {
                 env.clone(),
                 agent.model.clone(),
             )),
-            AgentKind::Fake => continue,
+            AgentKind::Fake => Arc::new(fake::FakeDriver::default()),
         };
         drivers.insert(agent.id.clone(), driver);
     }

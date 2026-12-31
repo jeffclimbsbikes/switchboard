@@ -199,6 +199,7 @@ fn refused(error: Error) -> Response {
         | ErrorCode::Capacity
         | ErrorCode::Closed
         | ErrorCode::NameTaken => StatusCode::CONFLICT,
+        ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let code = serde_json::to_value(error.code).unwrap_or_default();
     failure(status, code.as_str().unwrap_or("internal"), &error.message)

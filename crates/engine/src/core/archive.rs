@@ -491,9 +491,14 @@ pub struct ArchiveRun {
     pub failed: Vec<Failed>,
 }
 
+/// Deletes a session that has not changed since `updated_at` and says whether it did.
+pub type Forget = Arc<dyn Fn(&str, &str) -> Result<bool, String> + Send + Sync>;
+
 pub struct ArchiveHooks {
     /// A session with a running process is never archived.
     pub is_live: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// The running engine's way of deleting a session; `None` when no engine has this database open.
+    pub forget: Option<Forget>,
     /// Told `archived 2 sessions` after a run that archived any.
     pub notify: Arc<dyn Fn(String) + Send + Sync>,
     pub now: Arc<dyn Fn() -> Timestamp + Send + Sync>,
@@ -505,6 +510,7 @@ impl Default for ArchiveHooks {
     fn default() -> Self {
         Self {
             is_live: Arc::new(|_| false),
+            forget: None,
             notify: Arc::new(|_| {}),
             now: Arc::new(Timestamp::now),
             home: std::env::home_dir(),
@@ -852,7 +858,11 @@ impl Inner {
     }
 
     fn finish(&self, row: &Row) -> Result<(), String> {
-        if !self.delete(row).map_err(|e| e.to_string())? {
+        let gone = match &self.hooks.forget {
+            Some(forget) => forget(&row.name, &row.updated)?,
+            None => self.delete(row).map_err(|e| e.to_string())?,
+        };
+        if !gone {
             return Err("it was used while being summarized".into());
         }
         if self.archive.delete_agent_transcripts
@@ -1173,6 +1183,7 @@ pub(crate) mod tests {
             let (notes, live) = (self.notes.clone(), self.live.clone());
             let hooks = ArchiveHooks {
                 is_live: Arc::new(move |name| name == "live" && live.load(Ordering::SeqCst)),
+                forget: None,
                 notify: Arc::new(move |text| notes.lock().unwrap().push(text)),
                 now: Arc::new(|| "2026-02-10T10:00:00Z".parse().unwrap()),
                 home: Some(self.root.path().join("home")),
