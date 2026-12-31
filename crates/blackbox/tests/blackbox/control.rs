@@ -572,7 +572,7 @@ async fn a_service_does_not_wait_for_a_shell_that_hangs_and_looks_in_the_usual_p
     let proc = serve_as_service(&sandbox, &shell).await;
     assert!(began.elapsed() < Duration::from_secs(20));
     assert_eq!(checks(&sandbox).await["agents"][0]["executable"], tool);
-    // The Mac app's launcher sends a service's output to a log file.
+    // On a Mac a service's output goes to a log file.
     let log = sandbox.at("home/Library/Logs/Switchboard/engine.log");
     let said = std::fs::read_to_string(log).unwrap_or_else(|_| proc.stderr());
     assert!(said.contains("login shell"), "{said}");

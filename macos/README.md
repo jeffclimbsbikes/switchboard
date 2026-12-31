@@ -8,13 +8,12 @@ engine running.
 macOS 14 or later, Apple silicon. No third-party packages.
 
 ```sh
-npm ci && npm run build        # in the repository root; build.sh also needs Rust (rustup)
-macos/build.sh                 # macos/dist/Switchboard.app, signed ad hoc, for this machine only
+macos/build.sh                 # macos/dist/Switchboard.app, signed ad hoc, for this machine only; needs Rust (rustup)
 swift test --package-path macos
-SWITCHBOARD_BIN="$PWD/dist/cli.js" swift test --package-path macos   # also against the real engine
+cargo build -p switchboard && SWITCHBOARD_BIN="$PWD/target/debug/switchboard" swift test --package-path macos   # also against the real engine
 ```
 
-A packaged build passes `--engine`, `--node`, `--claude` and `--no-sign`; see the top of `build.sh`.
+A release builds the program with `packaging/engine.sh` and passes `--engine`, `--licences` and `--no-sign`.
 
 A debug build draws every screen in every state to PNG, without touching the engine or macOS settings:
 
@@ -33,6 +32,5 @@ the menu bar while it runs. CI runs it.
 |---|---|
 | `Sources/SwitchboardKit` | contract types, socket client, event stream, and the setup, menu, dashboard and machines models |
 | `Sources/Switchboard` | the SwiftUI app; the menu bar mark is in `Glyph.swift` |
-| `Sources/switchboard-engine` | the launcher: runs the bundled Node with the engine, and writes `~/Library/Logs/Switchboard/engine.log` under launchd |
 
-The app's `Contents/Helpers` holds that Node and `switchboard-claude` (`crates/claude-driver`), which the engine finds beside it.
+The app's `Contents/Helpers/switchboard` is the whole engine and the command line. Run by launchd it writes `~/Library/Logs/Switchboard/engine.log`.

@@ -6,8 +6,10 @@ pub mod serve;
 pub mod setup;
 
 mod door;
+mod logfile;
 
 use std::ffi::OsString;
+use std::io::IsTerminal;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
 use std::process::ExitCode;
@@ -177,7 +179,12 @@ pub fn run() -> ExitCode {
         Err(error) => return usage_error(&error),
     };
     if let Some(set) = std::env::var_os("SWITCHBOARD_SERVICE") {
-        start_over(set == "1" && matches!(cli.command, Some(Command::Serve)));
+        let service = set == "1" && matches!(cli.command, Some(Command::Serve));
+        // Before starting over, so what that says is in the log too.
+        if service && cfg!(target_os = "macos") && !std::io::stdout().is_terminal() {
+            logfile::take_over();
+        }
+        start_over(service);
     }
     if cli.version {
         println!("{}", crate::VERSION);
