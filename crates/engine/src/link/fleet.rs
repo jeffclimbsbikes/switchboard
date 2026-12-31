@@ -1,7 +1,7 @@
 //! This machine and the ones below it as one [`Core`]. A call goes to the machine its agent or session is on;
 //! without machines everything goes straight to the local one.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
@@ -24,8 +24,8 @@ use super::wire::{
 use super::{Machine, Notify, PickName};
 use crate::api::{
     Account, AccountError, AccountErrorCode, AccountInfo, AccountResult, AccountStatus, Accounts,
-    Caller, Core, DetailOptions, Error, ErrorCode, LoginOutcome, LoginStart, Result, SendOptions,
-    SessionChange, StartInput, StopMode, WaitOptions,
+    Caller, Core, DetailOptions, Error, ErrorCode, LoginOutcome, LoginStart, Program, Result,
+    SendOptions, SessionChange, StartInput, StopMode, WaitOptions,
 };
 use crate::types::{
     AgentInfo, DashboardAgent, DashboardSession, DashboardSnapshot, HistoryEntry, HistoryQuery,
@@ -52,7 +52,7 @@ pub struct FleetOptions {
     pub notify: Notify,
     /// This machine's archive, if it has one.
     pub archive: Option<PathBuf>,
-    pub programs: BTreeMap<String, Vec<String>>,
+    pub programs: Vec<Program>,
 }
 
 #[derive(Default)]
@@ -86,15 +86,15 @@ struct Target {
     remote: Arc<Remote>,
     /// The session's name there.
     name: String,
-    /// Its agent there, when the session is listed.
-    agent: Option<String>,
+    /// Its agent and workspace there, when the session is listed.
+    place: Option<(String, String)>,
 }
 
 impl Target {
-    /// What `caller` may see of an answer about this session. Which agent it has is known already, so that an
-    /// answer cannot change who may see it.
-    fn agent(&self, said: String) -> String {
-        self.remote.inside(self.agent.as_ref().unwrap_or(&said))
+    /// The agent and workspace of this session there. Who may see it depends on them, so what an answer says
+    /// about them counts only when they are not known yet.
+    fn place(&self, agent: String, workspace: String) -> (String, String) {
+        self.place.clone().unwrap_or((agent, workspace))
     }
 }
 
@@ -106,15 +106,27 @@ fn asking(caller: &Caller) -> Option<String> {
     }
 }
 
-/// A program sees something from a machine only when it was allowed that very agent, whatever the machine says.
-fn may_use(caller: &Caller, remote: &Remote, agent: &str) -> bool {
-    let program = caller.program.as_ref();
-    program.is_none_or(|p| p.agents.contains(&remote.inside(agent)))
+fn owner_of(remote: &Remote, row: &DashboardSession) -> Option<String> {
+    let owner = row.owner.as_deref()?;
+    Some(remote.owner(owner, &row.agent, &row.workspace))
 }
 
+/// A program sees a session of a machine only when it was allowed that very agent and workspace, whatever the
+/// machine says.
 fn sees(caller: &Caller, remote: &Remote, row: &DashboardSession) -> bool {
-    let owner = row.owner.as_deref().map(|o| remote.owner(o, &row.agent));
-    may_use(caller, remote, &row.agent) && caller.can_see(owner.as_deref())
+    caller.may_use(
+        owner_of(remote, row).as_deref(),
+        &remote.inside(&row.agent),
+        &remote.inside(&row.workspace),
+    )
+}
+
+/// Past sessions come without their owner: that the machine found them for this caller is all there is.
+fn sees_past(caller: &Caller, remote: &Remote, e: &HistoryEntry) -> bool {
+    caller.program.as_ref().is_none_or(|p| {
+        let workspace = e.workspace.as_deref();
+        workspace.is_some_and(|w| p.may_use(&remote.inside(&e.agent), &remote.inside(w)))
+    })
 }
 
 fn list_ids<'a>(ids: impl Iterator<Item = &'a str>) -> String {
@@ -253,7 +265,8 @@ impl Fleet {
         let mut agents = Vec::new();
         for a in &view.agents {
             let id = remote.inside(&a.id);
-            if !may_use(caller, remote, &a.id) {
+            let program = caller.program.as_ref();
+            if program.is_some_and(|p| !p.agents.contains(&id)) {
                 continue;
             }
             let workspace = a.workspace.as_ref().map(|w| remote.inside(w));
@@ -313,7 +326,7 @@ impl Fleet {
                     agent: remote.inside(&row.agent),
                     workspace: remote.inside(&row.workspace),
                     owner: (!caller.restricted())
-                        .then(|| row.owner.as_deref().map(|o| remote.owner(o, &row.agent)))
+                        .then(|| owner_of(remote, row))
                         .flatten(),
                     unreachable: (!view.up).then_some(true),
                     ..row.clone()
@@ -364,7 +377,7 @@ impl Fleet {
             Some((machine, name)) => Target {
                 remote: self.remote(machine)?,
                 name: name.to_owned(),
-                agent: None,
+                place: None,
             },
             None => {
                 let holder = self.outlet.plain.holder(session)?;
@@ -374,15 +387,18 @@ impl Fleet {
                 Target {
                     remote: remotes.iter().find(|r| r.key == holder)?.clone(),
                     name: session.to_owned(),
-                    agent: None,
+                    place: None,
                 }
             }
         };
-        let (visible, agent) = match target.remote.view().row(&target.name) {
-            Some(row) => (sees(caller, &target.remote, row), Some(row.agent.clone())),
+        let (visible, place) = match target.remote.view().row(&target.name) {
+            Some(row) => (
+                sees(caller, &target.remote, row),
+                Some((row.agent.clone(), row.workspace.clone())),
+            ),
             None => (!caller.restricted() && good_id(&target.name), None),
         };
-        visible.then_some(Target { agent, ..target })
+        visible.then_some(Target { place, ..target })
     }
 
     /// Calls that may take the agent there a while to accept.
@@ -414,10 +430,13 @@ impl Fleet {
 
     /// A machine's view of the session it was asked about.
     fn renamed(&self, target: &Target, view: SessionView) -> SessionView {
-        SessionView {
-            agent: target.agent(view.agent.clone()),
-            ..renamed(&target.remote, view, self.shown(target))
-        }
+        let (agent, workspace) = target.place(view.agent, view.workspace);
+        let view = SessionView {
+            agent,
+            workspace,
+            ..view
+        };
+        renamed(&target.remote, view, self.shown(target))
     }
 
     /// The names of all sessions on the machines below.
@@ -578,6 +597,7 @@ impl Fleet {
                     if let Some(s) = known.get(view.session.as_str()) {
                         report.refreshed.push(SessionView {
                             agent: s.agent.clone(),
+                            workspace: s.workspace.clone(),
                             ..renamed(remote, view, s.name.clone())
                         });
                     }
@@ -624,8 +644,9 @@ impl Fleet {
         let now = crate::time::now();
         found.unreachable = None;
         found.entries.retain(|e| {
-            let good = [&e.id, &e.session, &e.agent].iter().all(|id| good_id(id));
-            good && e.updated.parse::<Timestamp>().is_ok() && may_use(caller, remote, &e.agent)
+            let ids = [&e.id, &e.session, &e.agent];
+            let good = ids.into_iter().chain(&e.workspace).all(|id| good_id(id));
+            good && e.updated.parse::<Timestamp>().is_ok() && sees_past(caller, remote, e)
         });
         if found.entries.is_empty() {
             found.summary = None;
@@ -644,6 +665,7 @@ impl Fleet {
     fn rename_entry(&self, remote: &Remote, e: &mut HistoryEntry, own: &Names) {
         e.path = None;
         e.agent = remote.inside(&e.agent);
+        e.workspace = e.workspace.as_deref().map(|w| remote.inside(w));
         e.session = match e.state {
             HistoryState::Live => remote.shown(&e.session, own),
             HistoryState::Archived if own.contains(&e.session) => remote.inside(&e.session),
@@ -1134,12 +1156,12 @@ impl Core for Fleet {
         let mut detail: SessionDetail = remote.call(call).await?;
         let s = &mut detail.session;
         s.name = self.shown(&target);
-        s.owner = s
-            .owner
-            .take()
-            .filter(|_| !caller.restricted())
-            .map(|o| remote.owner(&o, &s.agent));
-        s.agent = target.agent(std::mem::take(&mut s.agent));
+        (s.agent, s.workspace) = target.place(
+            std::mem::take(&mut s.agent),
+            std::mem::take(&mut s.workspace),
+        );
+        s.owner = owner_of(remote, s).filter(|_| !caller.restricted());
+        s.agent = remote.inside(&s.agent);
         s.workspace = remote.inside(&s.workspace);
         s.unreachable = None;
         Ok(detail)

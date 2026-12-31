@@ -67,7 +67,7 @@ pub struct Session {
 }
 
 /// Sessions without agents. A prompt runs one turn at once; `ask …` leaves a question, `hang` keeps working.
-/// With a `lie`, every answer about a session claims that name and state, and another agent.
+/// With a `lie`, every answer about a session claims that name and state, and another agent and workspace.
 pub struct FakeCore {
     pub sessions: Mutex<BTreeMap<String, Session>>,
     pub agents: Mutex<Vec<AgentInfo>>,
@@ -246,6 +246,7 @@ impl FakeCore {
             view.session = session;
             view.state = state;
             view.agent = "gpt".into();
+            view.workspace = "other".into();
         }
         view
     }
@@ -395,6 +396,7 @@ impl Core for FakeCore {
             id: s.view.session.clone(),
             session: s.view.session,
             agent: s.view.agent,
+            workspace: Some(s.view.workspace),
             title: s.view.title,
             created: s.view.created_at,
             updated: s.view.updated_at,
@@ -577,6 +579,15 @@ pub struct Node {
     home: Home,
 }
 
+pub fn allowed(name: &str, agents: &[&str], workspaces: &[&str]) -> Program {
+    let own = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect();
+    Program {
+        name: name.into(),
+        agents: own(agents),
+        workspaces: own(workspaces),
+    }
+}
+
 /// What stays when a switchboard restarts.
 pub struct Home {
     pub name: String,
@@ -586,7 +597,7 @@ pub struct Home {
     pub notices: Arc<Mutex<Vec<Notice>>>,
     pub dir: tempfile::TempDir,
     /// What the config allows its programs.
-    programs: BTreeMap<String, Vec<String>>,
+    programs: Vec<Program>,
     db: Db,
     port: u16,
 }
@@ -666,12 +677,14 @@ impl Node {
             notices: Arc::default(),
             db: Db::open(&dir.path().join("switchboard.db")).unwrap(),
             dir,
-            programs: [
-                ("ci", vec!["claude", "good/claude", "mini/claude"]),
-                ("bot", vec!["evil/claude"]),
-            ]
-            .map(|(name, agents)| (name.into(), agents.into_iter().map(Into::into).collect()))
-            .into(),
+            programs: vec![
+                allowed(
+                    "ci",
+                    &["claude", "good/claude", "mini/claude"],
+                    &["dev", "good/dev", "mini/dev"],
+                ),
+                allowed("bot", &["evil/claude"], &["evil/dev"]),
+            ],
             port: 0,
         };
         Self {

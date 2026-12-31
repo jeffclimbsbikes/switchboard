@@ -113,6 +113,7 @@ pub fn stub() -> Arc<StubCore> {
             id: "2026-01-01-otter-claude".into(),
             session: "otter".into(),
             agent: "claude".into(),
+            workspace: Some("dev".into()),
             title: "packing list".into(),
             created: "2026-01-01T00:00:00.000Z".into(),
             updated: "2026-01-02T00:00:00.000Z".into(),
