@@ -90,8 +90,8 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 impl Linked {
-    /// Dials the known machines and waits for the known main switchboard, both in the background.
-    pub fn open(o: LinkOptions) -> anyhow::Result<Arc<Self>> {
+    /// Nothing is connected before `dial` and `listen`; until then machines show what they last said.
+    pub fn new(o: LinkOptions) -> anyhow::Result<Arc<Self>> {
         store::migrate(&o.db.lock())?;
         let dir = o.state_dir.join("link");
         let keys = Arc::new(Keys::new(dir.clone()));
@@ -107,7 +107,7 @@ impl Linked {
             owner: o.owner,
             account: o.account,
         };
-        let server = Server::open(ServerOptions {
+        let server = Server::new(ServerOptions {
             config: o.config,
             keys: keys.clone(),
             db: o.db.clone(),
@@ -132,6 +132,16 @@ impl Linked {
             linked.control(&peer)?;
         }
         Ok(linked)
+    }
+
+    /// Connects to the machines below, in the background. Needs a running tokio runtime, as `listen` does.
+    pub fn dial(&self) {
+        self.fleet.open();
+    }
+
+    /// Waits for the main switchboard, if there is one, also in the background.
+    pub fn listen(&self) {
+        self.server.open();
     }
 
     /// This machine and those below it as one; what every front end should talk to.
@@ -326,7 +336,7 @@ impl Links for Linked {
             bad("That is not a code. It has 12 letters and digits, like XXXX-XXXX-XXXX.")
         })?;
         let me = self.me.clone().checked().ok_or_else(|| {
-            bad("This switchboard needs a name with only letters, digits, dots, dashes and underscores: set name under [link] in the config.")
+            bad("This switchboard needs a name with only letters, digits, - and _: set name under [link] in the config.")
         })?;
         let mine = self.keys.get().map_err(failed)?.hash();
         let anyone = self

@@ -502,7 +502,7 @@ impl Remote {
         }
     }
 
-    fn read_soon(&self, after: Duration) {
+    pub fn read_soon(&self, after: Duration) {
         let due = Instant::now() + after;
         let mut view = self.view();
         if view.due.is_none_or(|d| due < d) {
@@ -642,12 +642,12 @@ impl Remote {
     fn heard(&self, id: Option<&str>, data: &str) {
         {
             let mut view = self.view();
-            if let Some((id, (boot, n))) = id.and_then(|id| Some((id, parse_id(id)?))) {
+            if let Some((boot, n)) = id.and_then(parse_id) {
                 let before = view.last_event.as_deref().and_then(parse_id);
                 if before.is_some_and(|(b, last)| b == boot && n <= last) {
                     return;
                 }
-                view.last_event = Some(id.to_owned());
+                view.last_event = Some(format!("{boot}:{n}"));
             }
         }
         let Ok(mut change) = serde_json::from_str::<SessionChange>(data) else {
@@ -773,6 +773,7 @@ impl Remote {
             self.client.call(call).await
         };
         let answer = tokio::select! {
+            biased;
             () = self.cancel.cancelled() => return Err(failed(self.removed())),
             answer = work => answer,
         };

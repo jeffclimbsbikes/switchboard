@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::client::{Call, CallError};
+use super::keys::KeyHash;
 use super::remote::{Outlet, PlainNames, Remote, unreachable};
 use super::wire::{
     CodeBody, ModelBody, RespondBody, SendBody, StopBody, good_id, segment, shorten,
@@ -44,9 +45,19 @@ pub struct FleetOptions {
     pub notify: Notify,
 }
 
-struct Member {
-    remote: Arc<Remote>,
-    task: JoinHandle<()>,
+#[derive(Default)]
+struct Tasks {
+    open: bool,
+    running: Vec<(KeyHash, JoinHandle<()>)>,
+}
+
+impl Tasks {
+    fn run(&mut self, remote: &Arc<Remote>) {
+        if self.open && !self.running.iter().any(|(key, _)| *key == remote.key) {
+            let task = tokio::spawn(remote.clone().run());
+            self.running.push((remote.key, task));
+        }
+    }
 }
 
 pub struct Fleet {
@@ -57,7 +68,7 @@ pub struct Fleet {
     outlet: Arc<Outlet>,
     /// Replaced as a whole, so that a call works with one list from beginning to end.
     remotes: RwLock<Arc<Vec<Arc<Remote>>>>,
-    tasks: Mutex<Vec<Member>>,
+    tasks: Mutex<Tasks>,
     cancel: CancellationToken,
 }
 
@@ -111,10 +122,10 @@ impl Fleet {
     pub(super) fn new(o: FleetOptions) -> Arc<Self> {
         let (changes, _) = broadcast::channel(1_024);
         let local = o.local.clone();
-        let fleet = Arc::new(Self {
+        Arc::new(Self {
             outlet: Arc::new(Outlet {
                 plain: PlainNames::default(),
-                changes: changes.clone(),
+                changes,
                 notify: o.notify,
                 local: Box::new(move || local_names(local.as_ref())),
             }),
@@ -125,66 +136,66 @@ impl Fleet {
             remotes: RwLock::default(),
             tasks: Mutex::default(),
             cancel: CancellationToken::new(),
-        });
-        let own = fleet.local.changes();
+        })
+    }
+
+    pub(super) fn open(&self) {
         tokio::spawn(follow(
-            fleet.local.clone(),
-            own,
-            changes,
-            fleet.cancel.clone(),
+            self.local.clone(),
+            self.local.changes(),
+            self.outlet.changes.clone(),
+            self.cancel.clone(),
         ));
-        fleet
+        let mut tasks = self.tasks();
+        tasks.open = true;
+        self.remotes().iter().for_each(|remote| tasks.run(remote));
     }
 
     pub(super) fn outlet(&self) -> Arc<Outlet> {
         self.outlet.clone()
     }
 
-    pub(super) fn add(&self, remote: Remote) -> Arc<Remote> {
-        let remote = Arc::new(remote);
+    fn replace(&self, change: impl FnOnce(&mut Vec<Arc<Remote>>)) {
         let mut remotes = self.remotes.write().unwrap_or_else(PoisonError::into_inner);
         let mut list = remotes.as_ref().clone();
-        list.push(remote.clone());
+        change(&mut list);
         *remotes = Arc::new(list);
-        self.tasks().push(Member {
-            remote: remote.clone(),
-            task: tokio::spawn(remote.clone().run()),
-        });
+    }
+
+    pub(super) fn add(&self, remote: Remote) -> Arc<Remote> {
+        let remote = Arc::new(remote);
+        self.replace(|list| list.push(remote.clone()));
+        self.tasks().run(&remote);
         remote
     }
 
     /// Ends the connection and every call on it, and forgets what the machine said.
     pub(super) async fn remove(&self, remote: &Arc<Remote>) {
-        {
-            let mut remotes = self.remotes.write().unwrap_or_else(PoisonError::into_inner);
-            let mut list = remotes.as_ref().clone();
-            list.retain(|r| r.key != remote.key);
-            *remotes = Arc::new(list);
-        }
+        self.replace(|list| list.retain(|r| r.key != remote.key));
         remote.cancel.cancel();
-        let member = {
-            let mut tasks = self.tasks();
-            let at = tasks.iter().position(|m| m.remote.key == remote.key);
-            at.map(|at| tasks.swap_remove(at))
+        let task = {
+            let running = &mut self.tasks().running;
+            let at = running.iter().position(|(key, _)| *key == remote.key);
+            at.map(|at| running.swap_remove(at).1)
         };
-        if let Some(member) = member {
-            let _ = member.task.await;
+        if let Some(task) = task {
+            let _ = task.await;
         }
         remote.forget();
     }
 
     pub(super) async fn shutdown(&self) {
         self.cancel.cancel();
-        let members = std::mem::take(&mut *self.tasks());
-        for member in &members {
-            member.remote.cancel.cancel();
+        let running = std::mem::take(&mut self.tasks().running);
+        for remote in self.remotes().iter() {
+            remote.cancel.cancel();
         }
-        for member in members {
-            let _ = member.task.await;
+        for (_, task) in running {
+            let _ = task.await;
         }
     }
 
-    fn tasks(&self) -> std::sync::MutexGuard<'_, Vec<Member>> {
+    fn tasks(&self) -> std::sync::MutexGuard<'_, Tasks> {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -485,6 +496,7 @@ impl Fleet {
                 }
                 Err(e) if e.code == ErrorCode::NameTaken && input.name.is_none() => {
                     used.insert(name);
+                    remote.read_soon(Duration::ZERO);
                 }
                 Err(e) => return Err(e),
             }

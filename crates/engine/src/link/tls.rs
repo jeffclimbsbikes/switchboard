@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, ring as provider, verify_tls13_signature_with_raw_key};
+use rustls::crypto::{CryptoProvider, verify_tls13_signature_with_raw_key};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::server::{NoServerSessionStorage, ParsedCertificate};
@@ -15,6 +15,7 @@ use rustls::{
 };
 
 use super::keys::{Identity, KeyHash};
+use crate::fetch::crypto_provider;
 
 /// Which key the main side takes from the machine it dials.
 #[derive(Debug, Clone, Copy)]
@@ -139,7 +140,7 @@ impl ClientCertVerifier for Verifier {
 
 /// The machine's side takes any key: what a key may do is decided per request.
 pub fn server(identity: &Identity) -> Result<Arc<ServerConfig>, Error> {
-    let provider = Arc::new(provider::default_provider());
+    let provider = Arc::new(crypto_provider());
     let verifier = Verifier {
         provider: provider.clone(),
         expect: Expect::Anyone,
@@ -156,7 +157,7 @@ pub fn server(identity: &Identity) -> Result<Arc<ServerConfig>, Error> {
 }
 
 pub fn client(identity: &Identity, expect: Expect) -> Result<Arc<ClientConfig>, Error> {
-    let provider = Arc::new(provider::default_provider());
+    let provider = Arc::new(crypto_provider());
     let verifier = Verifier {
         provider: provider.clone(),
         expect,

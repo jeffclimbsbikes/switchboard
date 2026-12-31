@@ -168,9 +168,9 @@ impl From<ErrorBody> for AccountError {
 /// A switchboard's name: it becomes the front half of `mini/claude` and a file name.
 pub fn machine_name(text: &str) -> Option<String> {
     let mut chars = text.chars();
-    let good = text.len() <= 64
+    let good = text.len() <= 40
         && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && chars.all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        && chars.all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
     good.then(|| text.to_owned())
 }
 
@@ -328,8 +328,8 @@ mod tests {
 
     #[test]
     fn names_that_mislead_are_refused() {
-        assert!(machine_name("Alexs-Mac_1.x").is_some());
-        for bad in ["", "..", ".x", "a/b", "a b", "é", &"a".repeat(65)] {
+        assert!(machine_name("Alexs-Mac_1").is_some());
+        for bad in ["", "..", ".x", "a/b", "a.b", "a b", "é", &"a".repeat(41)] {
             assert_eq!(machine_name(bad), None, "{bad}");
         }
         assert!(plain_text("alex\u{202e}nosj", 64).is_none());

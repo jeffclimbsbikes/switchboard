@@ -17,7 +17,7 @@ const TEXT_LIMIT: usize = 4_000;
 #[derive(Debug, Clone)]
 pub enum Event {
     /// Ready to send: `id`, `event` and `data` lines.
-    Session { n: u64, frame: Arc<str> },
+    Session(Arc<str>),
     /// Something was missed here: read everything again.
     Resync,
     /// This machine is no longer controlled by whoever is listening.
@@ -103,7 +103,7 @@ impl Events {
             inner.lost = dropped;
         }
         // Under the lock, so that `subscribe` sees each event exactly once.
-        let _ = self.out.send(Event::Session { n, frame });
+        let _ = self.out.send(Event::Session(frame));
     }
 
     /// Changes were lost before they got here; nobody can catch up from what is kept.
@@ -133,10 +133,7 @@ impl Events {
                 .kept
                 .iter()
                 .filter(|(kept, _)| *kept > n)
-                .map(|(n, frame)| Event::Session {
-                    n: *n,
-                    frame: frame.clone(),
-                })
+                .map(|(_, frame)| Event::Session(frame.clone()))
                 .collect(),
             Some(_) => VecDeque::from([Event::Resync]),
         };
@@ -166,7 +163,10 @@ mod tests {
         missed
             .iter()
             .map(|e| match e {
-                Event::Session { n, .. } => *n,
+                Event::Session(frame) => {
+                    let id = frame.lines().next().unwrap().strip_prefix("id: ");
+                    parse_id(id.unwrap()).unwrap().1
+                }
                 _ => 0,
             })
             .collect()

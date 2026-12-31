@@ -73,7 +73,7 @@ impl Identity {
         })
     }
 
-    /// A key that lives only in memory.
+    #[cfg(test)]
     pub fn generate() -> anyhow::Result<Self> {
         Self::new(&KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?)
     }

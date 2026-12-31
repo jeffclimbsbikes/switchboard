@@ -57,7 +57,8 @@ pub struct Limits {
     /// How long `pair/<id>` waits for a decision.
     pub poll: Duration,
     pub ping: Duration,
-    /// Connections of strangers at once, over all and per address; the oldest makes room for a new one.
+    /// Connections of strangers at once, over all and per address; the oldest makes room for a new one. The main
+    /// one counts as a stranger until its handshake is done, and opens several at a time.
     pub strangers: usize,
     pub per_address: usize,
     pub connections: usize,
@@ -75,8 +76,8 @@ impl Default for Limits {
             request: Duration::from_secs(15 * 60),
             poll: Duration::from_secs(20),
             ping: Duration::from_secs(15),
-            strangers: 32,
-            per_address: 4,
+            strangers: 64,
+            per_address: 16,
             connections: 64,
             listen_again: Duration::from_secs(10),
         }
@@ -155,10 +156,9 @@ pub struct Server {
 }
 
 impl Server {
-    /// Starts listening in the background when this machine has a main switchboard.
-    pub fn open(o: ServerOptions) -> anyhow::Result<Arc<Self>> {
+    pub fn new(o: ServerOptions) -> anyhow::Result<Arc<Self>> {
         let upstream = store::list(&o.db, Role::Upstream)?.into_iter().next();
-        let server = Arc::new(Self {
+        Ok(Arc::new(Self {
             state: Mutex::new(State {
                 upstream,
                 pairing: Pairing::new(o.times),
@@ -171,11 +171,13 @@ impl Server {
             listener: tokio::sync::Mutex::new(None),
             cancel: CancellationToken::new(),
             o,
-        });
-        tokio::spawn(server.clone().housekeeping());
-        let changes = server.o.core.changes();
-        tokio::spawn(server.clone().follow(changes));
-        Ok(server)
+        }))
+    }
+
+    /// From now on it listens whenever this machine has a main switchboard or a code is open.
+    pub fn open(self: &Arc<Self>) {
+        tokio::spawn(self.clone().housekeeping());
+        tokio::spawn(self.clone().follow(self.o.core.changes()));
     }
 
     pub async fn shutdown(&self) {
@@ -374,7 +376,7 @@ impl Server {
         if machine_name(&self.o.config.name).is_none() {
             return Err(Error::new(
                 ErrorCode::BadInput,
-                "This machine needs a name with only letters, digits, dots, dashes and underscores: set name under [link] in the config.",
+                "This machine needs a name with only letters, digits, - and _: set name under [link] in the config.",
             ));
         }
         {
@@ -452,6 +454,7 @@ impl Server {
                     "No other switchboard controls this machine.",
                 ));
             };
+            state.pairing.forget();
             self.events.removed();
             let mut streams = Vec::new();
             for (id, slot) in &state.slots {
@@ -890,7 +893,7 @@ impl Feed {
             },
         };
         Some(match event {
-            Event::Session { frame, .. } => Bytes::copy_from_slice(frame.as_bytes()),
+            Event::Session(frame) => Bytes::copy_from_slice(frame.as_bytes()),
             Event::Resync => Bytes::from_static(b"event: resync\ndata: {}\n\n"),
             Event::Removed => {
                 self.done = true;

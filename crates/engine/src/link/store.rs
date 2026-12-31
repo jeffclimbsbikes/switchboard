@@ -136,7 +136,10 @@ mod tests {
         );
         add(&db, Role::Upstream, &peer("homeserver")).unwrap();
         assert!(add(&db, Role::Upstream, &peer("second")).is_err());
-        assert_eq!(list(&db, Role::Machine).unwrap(), [mini.clone()]);
+        assert_eq!(
+            list(&db, Role::Machine).unwrap(),
+            std::slice::from_ref(&mini)
+        );
         remove(&db, Role::Machine, mini.key).unwrap();
         assert!(list(&db, Role::Machine).unwrap().is_empty());
         assert_eq!(list(&db, Role::Upstream).unwrap().len(), 1);

@@ -13,6 +13,9 @@ mod store;
 mod tls;
 mod wire;
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 

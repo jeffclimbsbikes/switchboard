@@ -216,17 +216,6 @@ impl Client {
         call: Call<'_>,
         last_event: Option<&str>,
     ) -> Result<(Response<Incoming>, Driver), Trouble> {
-        let (_, stream) = self.connect().await?;
-        let closed = |e: hyper::Error| Trouble::Down(shorten(&e.to_string(), 200).into_owned());
-        let (mut sender, connection) = http1::Builder::new()
-            .max_headers(64)
-            .max_buf_size(64 * 1024)
-            .handshake(TokioIo::new(stream))
-            .await
-            .map_err(closed)?;
-        let driver = Driver(tokio::spawn(async move {
-            let _ = connection.await;
-        }));
         let mut request = Request::builder()
             .method(call.method)
             .uri(format!("{PREFIX}{}", call.path))
@@ -240,11 +229,33 @@ impl Client {
         if let Some(id) = last_event {
             request = request.header("last-event-id", id);
         }
-        let request = request
+        let mut request = request
             .body(Full::new(Bytes::from(call.body.unwrap_or_default())))
             .map_err(|e| Trouble::Garbled(e.to_string()))?;
-        let response = sender.send_request(request).await.map_err(closed)?;
-        Ok((response, driver))
+
+        let closed = |e: &hyper::Error| Trouble::Down(shorten(&e.to_string(), 200).into_owned());
+        let mut again = true;
+        loop {
+            let (_, stream) = self.connect().await?;
+            let (mut sender, connection) = http1::Builder::new()
+                .max_headers(64)
+                .max_buf_size(64 * 1024)
+                .handshake(TokioIo::new(stream))
+                .await
+                .map_err(|e| closed(&e))?;
+            let driver = Driver(tokio::spawn(async move {
+                let _ = connection.await;
+            }));
+            match sender.try_send_request(request).await {
+                Ok(response) => return Ok((response, driver)),
+                Err(mut e) => match e.take_message() {
+                    // Not a byte of it was sent: the machine made room for someone else, say.
+                    Some(unsent) if again => request = unsent,
+                    _ => return Err(closed(e.error())),
+                },
+            }
+            again = false;
+        }
     }
 
     /// JSON in, JSON out.

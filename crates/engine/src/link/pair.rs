@@ -231,6 +231,11 @@ impl Pairing {
         self.refuse_waiting();
     }
 
+    /// Whoever was allowed is out again: it must not hear of that yes any more.
+    pub fn forget(&mut self) {
+        self.request = None;
+    }
+
     fn refuse_waiting(&mut self) {
         if let Some(r) = self.request.as_mut()
             && r.decision == Decision::Waiting
