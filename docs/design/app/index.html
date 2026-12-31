@@ -119,12 +119,12 @@
   <i>↑↓ choose · enter confirm · ctrl-c stop</i>
 
   <span class="ok">✓</span> Running, and starts after a reboot
-  <i>Control another machine:</i> switchboard pair</pre></div>
+  <i>Control another machine:</i> switchboard add</pre></div>
 <div class="mock"><h3>On a Mac</h3>
 <div class="win"><div class="bar"><span></span><span></span><span></span><em>Set up Switchboard</em></div><div class="pad">
 <p><b>Should another switchboard control this one?</b></p>
 <div class="opt"><div class="radio"></div><div><b>No, use it on its own</b><br><span class="small">Only this Mac starts agents here.</span></div></div>
-<div class="opt on"><div class="radio"></div><div><b>Yes, let another one run agents here</b><br><span class="small">This Mac connects upstream to it, and it can delegate work to the agents here. This Mac cannot control it.</span></div></div>
+<div class="opt on"><div class="radio"></div><div><b>Yes, let another one run agents here</b><br><span class="small">It can delegate work to the agents on this Mac. This Mac cannot control it.</span></div></div>
 <p class="small">You can change this later in Settings.</p>
 <div class="btns"><div class="btn">Back</div><div class="btn go">Continue</div></div>
 </div></div></div>
@@ -138,43 +138,42 @@
 <ul class="points">
   <li><b>Every switchboard is the same program</b> and works on its own. The <b>main one</b> is upstream: it can run agents on the machines below it.</li>
   <li><b>Control goes one way, down.</b> A machine below cannot run agents on the main one or on the others. Progress, questions and answers travel back up.</li>
-  <li>One side shows a <b>code that works once</b>, for 10 minutes. You type it on the other. No certificates to make.</li>
-  <li><b>Either side can make the call.</b> Use whichever can reach the other. It never changes who is in control.</li>
-  <li>Usually the downstream machine calls, so it needs no open port and its address can change. If it cannot reach the main one, it shows the code and the main one calls it.</li>
+  <li><b>The downstream machine shows a code</b> that works once, for 10 minutes. You type it on the main one. No certificates to make.</li>
+  <li><b>The main one makes the connection</b> and keeps it open, so it has to be able to reach the others. They never need to reach it.</li>
   <li>Names are <code>machine/agent</code>: <code>mini/claude</code>, <code>workstation/claude</code>. An agent on the machine you are on is just <code>claude</code>.</li>
-  <li>If the main one is down, each machine keeps working by itself and reconnects later.</li>
+  <li>If the main one is down, each machine keeps working by itself until it is back.</li>
 </ul>
 <figure id="fig-pairing" data-trove-id="fig-pairing" data-trove-label="Pairing mockups">
 <div class="mocks">
-<div class="mock"><h3>1 · Upstream: the one in control</h3>
-<pre class="term"><i>$</i> switchboard pair
-
-  <b>Let homeserver control another machine</b>
-
-  On that machine, choose "Yes, let
-  another one run agents here":
-
-  For      <b>Alex</b>
-  Address  <b>homeserver.local</b>
-  Code     <span class="code">7F3K-92QM-XD4T</span>
-
-  <i>works once · 9:41 left</i>
-
-  <span class="ok">✓</span> mini connected
-    <i>mini/claude  mini/opencode</i></pre></div>
-<div class="mock"><h3>2 · Downstream: the one it controls</h3>
+<div class="mock"><h3>1 · Downstream: show the code</h3>
 <div class="win"><div class="bar"><span></span><span></span><span></span><em>Set up Switchboard</em></div><div class="pad">
 <p><b>Which switchboard may control this Mac?</b></p>
-<p class="small">Run <code>switchboard pair</code> there, then enter what it shows.</p>
-<b>Address</b><span class="field">homeserver.local</span>
-<b>Code</b><span class="field">7F3K-92QM-XD4T</span>
-<b>Name of this Mac</b><span class="field">mini</span>
+<p class="small">On that machine, run <code>switchboard add</code> and enter this:</p>
+<b>Address</b><span class="field">mini.local</span>
+<b>Code</b><span class="field" style="font-size:17px;font-weight:700">7F3K-92QM-XD4T</span>
+<p class="small">Works once · 9:41 left · waiting…</p>
+<div class="btns"><div class="btn">Back</div></div>
+</div></div></div>
+<div class="mock"><h3>2 · Upstream: type it in</h3>
+<pre class="term"><i>$</i> switchboard add
+
+  <b>Control another machine from homeserver</b>
+
+  <span class="ask">?</span> Address  <b>mini.local</b>
+  <span class="ask">?</span> Code     <span class="code">7F3K-92QM-XD4T</span>
+
+  <i>Waiting for you to allow it on mini…</i>
+
+  <span class="ok">✓</span> homeserver now controls mini
+    <i>mini/claude  mini/opencode</i></pre></div>
+<div class="mock"><h3>3 · Downstream: allow it</h3>
+<div class="win"><div class="bar"><span></span><span></span><span></span><em>Set up Switchboard</em></div><div class="pad">
+<p><b>Let homeserver control this Mac?</b></p>
 <div class="warn">Alex will be able to run agents on this Mac from homeserver, with the access they have here. Nobody else can.</div>
-<p class="small"><a>Can't reach it from here? Show a code on this Mac instead</a></p>
-<div class="btns"><div class="btn">Back</div><div class="btn go">Allow</div></div>
+<div class="btns"><div class="btn">Don't Allow</div><div class="btn go">Allow</div></div>
 </div></div></div>
 </div>
-<figcaption><b>Figure 5.</b> Proposed. The usual way, where the downstream machine calls. It also works in two terminals.</figcaption>
+<figcaption><b>Figure 5.</b> Proposed. It works the same in two terminals.</figcaption>
 </figure>
 <ul class="points">
   <li><b>Why it is safe:</b> both sides prove they know the code without sending it, and tie that proof to the encrypted connection. Someone in the middle fails the check.</li>
@@ -217,7 +216,7 @@
 <section id="people" data-trove-id="people" data-trove-label="People">
 <h2><span class="n">7</span>What if several people share these machines?</h2>
 <ul class="points">
-  <li><b>Everyone signs in as themselves</b> on the main switchboard. The pairing code belongs to the person it was made for.</li>
+  <li><b>Everyone signs in as themselves</b> on the main switchboard. Whoever adds a machine is the only one who can use it there.</li>
   <li><b>One switchboard per computer account.</b> Two people on one Mac each run their own, with their own files and Claude login. The operating system keeps them apart.</li>
   <li><b>Yours only, unless you share it.</b> The main one shows you your machines. Each machine also checks who is asking against its own list, which starts with just its owner.</li>
   <li>So both can say <code>mini/claude</code>, and each gets their own.</li>
@@ -340,7 +339,7 @@
 <tr><td>4 · Rust: Claude Code driver (done)</td><td>Approvals, questions, interrupt and resume work from Rust against a real Claude Code.</td></tr>
 <tr><td>5 · 0.1.0 (done)</td><td>One brew command installs it on a Mac or Linux.</td></tr>
 <tr><td>6 · Rust engine</td><td>The same suite passes. The engine is swapped inside the app and the Linux package. No Node anywhere.</td></tr>
-<tr><td>7 · Setup and pairing</td><td><code>switchboard setup</code> and <code>switchboard pair</code> work over SSH, and the Mac window does the same. Tests prove one person cannot reach another's agents or sessions.</td></tr>
+<tr><td>7 · Setup and pairing</td><td><code>switchboard setup</code> and <code>switchboard add</code> work over SSH, and the Mac window does the same. Tests prove one person cannot reach another's agents or sessions.</td></tr>
 <tr><td>8 · Native windows</td><td>Dashboard with the map of machines, and the menu fixes from the first real install.</td></tr>
 <tr><td>9 · Move over</td><td>The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it.</td></tr>
 </tbody>
