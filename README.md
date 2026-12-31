@@ -83,8 +83,6 @@ Node 22.13+ and Rust ([rustup](https://rustup.rs), which picks the version in `r
 
 ## Install as an app
 
-> There is no public release yet. Until there is, use the checkout above or build the app yourself ([macos/README.md](macos/README.md)).
-
 The packages bring switchboard and its own Node. Claude Code and OpenCode are not included: install and sign in to the ones you use yourself.
 
 ### macOS (14 or later, Apple silicon)

@@ -133,7 +133,7 @@ describe("OpenCode subagents follow their child session", () => {
 
   it("tracks nested subagents as their own rows", async () => {
     const { manager, rows } = setup();
-    await manager.start({ prompt: "bg-subagent 450 nested" });
+    await manager.start({ prompt: "bg-subagent 2400 nested" });
     await until(() => rows().length === 2 && rows().every((r) => r.status === "running"));
     expect(rows().map((r) => r.description)).toEqual(["Background job", "Nested job"]);
     await until(() => rows().every((r) => r.status === "completed"));
