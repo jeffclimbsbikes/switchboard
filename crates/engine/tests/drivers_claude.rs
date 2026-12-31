@@ -1,4 +1,4 @@
-//! What is particular to the Claude Code driver, against the repo's fake claude.
+//! What is particular to the Claude Code driver, against the fake claude.
 
 mod drivers_support;
 
@@ -16,7 +16,7 @@ use switchboard::types::{
 };
 
 fn bypass() -> Rig {
-    let mut driver = claude(fixture("fake-claude.mjs"));
+    let mut driver = claude(fake("fake-claude"));
     driver.permission_mode = "bypassPermissions".to_owned();
     claude_rig_with(driver)
 }
@@ -203,7 +203,7 @@ async fn answers_a_control_request_it_does_not_know_with_an_error() {
 
 #[tokio::test]
 async fn the_session_model_overrides_the_configured_one() {
-    let mut driver = claude(fixture("fake-claude.mjs"));
+    let mut driver = claude(fake("fake-claude"));
     driver.model = Some("sonnet".to_owned());
     let rig = claude_rig_with(driver);
     let (mut options, mut rec) = rig.options();
@@ -289,9 +289,7 @@ async fn passes_on_plan_limits() {
 
 #[tokio::test]
 async fn probes_plan_usage_without_a_prompt() {
-    let usage = probe_usage(Some(&fixture("fake-claude.mjs")))
-        .await
-        .unwrap();
+    let usage = probe_usage(Some(&fake("fake-claude"))).await.unwrap();
     assert!(usage.available);
     assert_eq!(usage.subscription_type.as_deref(), Some("max"));
     let windows: Vec<_> = usage

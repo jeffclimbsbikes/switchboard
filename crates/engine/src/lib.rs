@@ -8,7 +8,13 @@ pub mod core;
 pub mod db;
 pub mod door;
 pub mod drivers;
+<<<<<<< HEAD
 pub mod engine;
+=======
+#[cfg(test)]
+#[path = "../examples/support/find.rs"]
+mod fakes;
+>>>>>>> rs-fakes
 pub mod fetch;
 pub mod http;
 pub mod link;

@@ -482,13 +482,13 @@ impl Accounts for AccountsService {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::time::Instant;
 
     use super::*;
 
-    fn fake() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/fake-claude-login.mjs")
+    fn fake() -> String {
+        crate::fakes::fake("fake-claude-login")
     }
 
     fn config(toml: &[(&str, Option<String>)]) -> Config {
@@ -527,7 +527,7 @@ mod tests {
             home.path().display().to_string(),
         );
         change(&mut options);
-        let fake = fake().display().to_string();
+        let fake = fake();
         let config = config(&[
             ("main", Some(fake.clone())),
             ("plain", None),
@@ -565,7 +565,7 @@ mod tests {
             boot.accounts.accounts(),
             [Account {
                 id: "self".into(),
-                executable: fake().display().to_string(),
+                executable: fake(),
                 agents: vec!["main".into(), "second".into()],
                 host: None,
             }]
