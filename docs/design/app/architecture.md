@@ -145,11 +145,45 @@ nothing; 18 when those run in background mode. The cost: a build took about 5 ti
 ordinary build at normal priority slowed the model by about 12%. On Linux the option is a nice value or cgroup weight, not
 measured yet. Before anyone turns it on: check how a Claude Code session feels in background mode, since disk access slows too.
 
-## When the Rust engine replaces the TypeScript one
+## Setup, in a terminal or a window (proposed 2026-12-31)
 
-Only when it passes the whole suite, opens an existing database, works with older peers, and idles under 30 MB of memory
-(today: 100 to 130 MB). First piece built: the Claude Code driver, because Anthropic's agent library exists only for Python and
-TypeScript and the protocol underneath has no official spec. If that piece is not dependable, the TypeScript engine stays.
+- `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, on its own or connected. Both call the
+  same engine code. Running it again changes nothing that is already right.
+- It is interactive only when stdin and stdout are a terminal. Otherwise every answer comes from an option and a missing one is an
+  error. `NO_COLOR` and a dumb terminal get plain text. The pairing code is asked for or read from stdin, not passed as an argument.
+- The cask opens the app after a first install, not after an upgrade.
+
+## Connecting machines (proposed 2026-12-31)
+
+- Every switchboard is the same program and works alone. The one others connect to is the **main** one. A machine has at most one
+  main one, and only one level is supported.
+- `switchboard pair` on the main one opens the listener for machines, the first time it is used, and shows an address and a code:
+  12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
+- The other machine dials the main one over TLS. Each side makes a long-term key once. Both prove they know the code with an HMAC
+  over both public keys and the certificate actually seen, the joining side first, so the code never travels and a relay in the
+  middle fails. After that both sides pin the other's key and accept nothing else. No certificate authority, nothing expires.
+- The connection stays open, and the main one sends its requests back over it. So a connected machine opens no port, and its address
+  may change. When the line drops it reconnects with growing pauses, and both sides keep working.
+- An agent is `machine/agent` on the main one (`mini/claude`) and just `claude` on its own machine. `/` is not allowed in ids today,
+  so the names cannot clash. Two machines cannot have the same name.
+- Before connecting, setup says it plainly: whoever can use the main one can run agents on this machine with their access here.
+- A connected machine learns the names of the others and whether they are online, and nothing more.
+- `switchboard machines` lists them, `switchboard machines remove <name>` forgets one. Either side can do it.
+- This replaces `[[peers]]`, `[peer_server]` and hand-made certificates.
+
+## Mac windows (proposed 2026-12-31)
+
+- The dashboard is a native SwiftUI window fed by the control socket, which needs more messages for it: one session's conversation,
+  answering, sending, and the machines. No web view. The web dashboard stays for phones and Linux.
+- The menu bar menu closes when it opens a window and shows no shortcuts. The windows have the usual ones.
+
+## The Rust engine
+
+Now, before pairing and terminal setup, so those are written once. It must pass the whole suite, open an existing database and idle
+under 30 MB of memory (the TypeScript engine: 83 to 130 MB). Not carried over: agents over SSH (`host`), hand-made peer certificates
+and `peers import`. Connected machines are updated together, so it does not talk to older peers.
+The Mac app itself stays in Swift: it is small, and the menu bar, login item and windows are Apple's own interfaces.
+It talks to the engine only through the control socket and the command line.
 
 ## Honest limits
 
@@ -168,10 +202,13 @@ TypeScript and the protocol underneath has no official spec. If that piece is no
 |---|---|
 | 1. Permission proof (done) | A tiny signed app starts Claude Code, new and resumed, and it can read Messages. |
 | 2. Black-box tests (done) | The real program is started, killed and restarted by tests, and today's engine passes. Fixed: tasks lost in a crash, two servers on one state, leftover agents. |
-| 3. App version 1 (done) | One brew command on Mac or Linux. Menu bar, first run, automatic signed releases. |
-| 4. Move over | A Mac that ran switchboard on a bare copy of Node uses the app, and node is off the Full Disk Access list. |
-| 5. Rust: Claude Code driver (done) | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. Go or no-go. |
+| 3. App version 1 (done) | Menu bar, first run, automatic signed releases. |
+| 4. Rust: Claude Code driver (done) | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. |
+| 5. 0.1.0 (done) | One brew command installs it on a Mac or Linux. |
 | 6. Rust engine | Same suite passes; the engine is swapped inside the app and the Linux package. No Node anywhere. |
+| 7. Setup and pairing | `switchboard setup` and `switchboard pair` work over SSH, and the Mac window does the same. |
+| 8. Native windows | Dashboard with the map of machines, and the menu fixes from the first real install. |
+| 9. Move over | The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it. |
 
 Later: in-app updates, a full settings editor, Intel Macs.
 
