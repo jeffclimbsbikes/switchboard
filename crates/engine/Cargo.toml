@@ -42,7 +42,7 @@ regex = "1.13.2"
 ring = "0.17.14"
 rmcp = "3.17.1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-rustix = { version = "1.1.7", features = ["process", "net", "fs", "system"] }
+rustix = { version = "1.1.7", features = ["process", "net", "fs", "system", "termios"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.158", features = ["preserve_order"] }
@@ -64,4 +64,5 @@ webpki-roots = { version = "1.0.12", default-features = false }
 x509-parser = { version = "0.18.1", default-features = false }
 
 [dev-dependencies]
+rustix = { version = "1.1.7", features = ["pty", "termios", "stdio"] }
 tempfile = "3.27.0"
