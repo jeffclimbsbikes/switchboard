@@ -188,3 +188,38 @@ async fn a_default_model_must_exist_and_only_people_choose_it() {
     };
     assert_eq!(code(rig.start(unknown, &me()).await), ErrorCode::BadInput);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_program_loses_its_sessions_with_the_agent_or_the_workspace_they_use() {
+    let rig = rig().await;
+    let before = program("bot", &["fake"], &["main"]);
+    let session = rig.start(asks("count"), &before).await.unwrap().session;
+    rig.reach(&session, SessionState::Idle).await;
+    assert_eq!(rig.list(None, &before).len(), 1);
+    for now in [
+        program("bot", &["other"], &["main"]),
+        program("bot", &["fake"], &["side"]),
+    ] {
+        assert!(rig.list(None, &now).is_empty());
+        assert!(rig.snapshot(&now).sessions.is_empty());
+        let refreshed = rig.refresh_all(&now).await.unwrap();
+        assert!(refreshed.refreshed.is_empty() && refreshed.skipped.is_empty());
+        let results = [
+            rig.send(&session, "hi", SendOptions::default(), &now)
+                .await
+                .map(drop),
+            rig.wait(&session, WaitOptions::default(), &now)
+                .await
+                .map(drop),
+            rig.respond(&session, "x", "x", &now).await.map(drop),
+            rig.stop(&session, StopMode::Close, &now).await.map(drop),
+            rig.refresh(&session, &now).await.map(drop),
+            rig.detail(&session, DetailOptions::default(), &now)
+                .await
+                .map(drop),
+        ];
+        for result in results {
+            assert_eq!(result.unwrap_err().code, ErrorCode::NotFound);
+        }
+    }
+}

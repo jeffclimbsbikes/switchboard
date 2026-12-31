@@ -8,6 +8,7 @@ mod testing;
 use std::sync::Arc;
 
 use axum::Extension;
+use base64::Engine;
 use serde_json::{Value, json};
 use support::*;
 use switchboard::api::{Caller, Error, ErrorCode, Program};
@@ -42,6 +43,16 @@ async fn the_page_comes_with_its_guards() {
     assert_eq!(page.header("referrer-policy"), "no-referrer");
     let csp = page.header("content-security-policy");
     assert!(csp.starts_with("default-src 'none'") && csp.contains("form-action 'none'"));
+    let script = page.text.split_once("<script>").unwrap().1;
+    let script = script.split_once("</script>").unwrap().0;
+    let hash = base64::engine::general_purpose::STANDARD
+        .encode(<sha2::Sha256 as sha2::Digest>::digest(script));
+    let allowed = csp
+        .split("; ")
+        .find(|d| d.starts_with("script-src"))
+        .unwrap();
+    assert_eq!(allowed, format!("script-src 'sha256-{hash}'"));
+    assert_eq!(page.text.matches("<script").count(), 1);
     for piece in [
         "rel=\"apple-touch-icon\"",
         "/dashboard/api/state",

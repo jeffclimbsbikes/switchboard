@@ -1,8 +1,10 @@
-//! Fetching a document from an address a stranger named: HTTPS to public addresses only. The check is made
-//! on the addresses the connection then uses, so a name cannot answer differently the second time.
+//! Fetching a document from an address a stranger named: HTTPS to public addresses only, and not to this
+//! computer's own or its IPv6 network. The checks are made on the addresses the connection then uses, so a
+//! name cannot answer differently the second time.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use async_trait::async_trait;
@@ -13,9 +15,12 @@ use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::connect::dns::Name;
-use hyper_util::rt::TokioExecutor;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use tokio::net::TcpStream;
 
+use crate::core::attachments::OwnAddresses;
 use crate::fetch::{Fetch, FetchError, Request, Response, crypto_provider};
+use crate::net;
 
 pub(super) fn is_public(address: IpAddr) -> bool {
     match address {
@@ -62,18 +67,54 @@ impl tower::Service<Name> for PublicNames {
     }
 }
 
+/// Connects, and hands the connection on only if it did not end up here. A public address of this computer
+/// or its network looks like any other, and behind it are services that trust their neighbours.
+#[derive(Clone)]
+struct Elsewhere {
+    http: HttpConnector<PublicNames>,
+    own: OwnAddresses,
+}
+
+impl Elsewhere {
+    fn new(own: OwnAddresses) -> Self {
+        let mut http = HttpConnector::new_with_resolver(PublicNames);
+        http.enforce_http(false);
+        Self { http, own }
+    }
+}
+
+impl tower::Service<http::Uri> for Elsewhere {
+    type Response = TokioIo<TcpStream>;
+    type Error = io::Error;
+    type Future = BoxFuture<'static, io::Result<Self::Response>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.http.poll_ready(context).map_err(io::Error::other)
+    }
+
+    fn call(&mut self, uri: http::Uri) -> Self::Future {
+        let connecting = self.http.call(uri);
+        let own = self.own.clone();
+        Box::pin(async move {
+            let stream = connecting.await.map_err(io::Error::other)?;
+            if net::is_near(stream.inner().peer_addr()?.ip(), &own()?) {
+                return Err(io::Error::other("it is on this computer or its network"));
+            }
+            Ok(stream)
+        })
+    }
+}
+
 /// A GET without redirects. Everything else is refused.
-pub(super) struct PublicFetch(Client<HttpsConnector<HttpConnector<PublicNames>>, Empty<Bytes>>);
+pub(super) struct PublicFetch(Client<HttpsConnector<Elsewhere>, Empty<Bytes>>);
 
 impl PublicFetch {
     pub fn new() -> Result<Self, rustls::Error> {
-        let mut http = HttpConnector::new_with_resolver(PublicNames);
-        http.enforce_http(false);
         let connector = HttpsConnectorBuilder::new()
             .with_provider_and_webpki_roots(crypto_provider())?
             .https_only()
             .enable_http1()
-            .wrap_connector(http);
+            .wrap_connector(Elsewhere::new(Arc::new(net::own_addresses)));
         Ok(Self(
             Client::builder(TokioExecutor::new())
                 .pool_max_idle_per_host(0)
@@ -128,6 +169,7 @@ impl Fetch for PublicFetch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tower::Service as _;
 
     #[test]
     fn only_addresses_on_the_public_internet_count() {
@@ -153,6 +195,19 @@ mod tests {
         for public in ["8.8.8.8", "104.16.0.1", "2606:4700::1"] {
             assert!(is_public(public.parse().unwrap()), "{public}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_ended_up_on_this_computer_is_dropped() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let uri: http::Uri = format!("https://127.0.0.1:{port}/x").parse().unwrap();
+        // The real addresses of this computer, which 127.0.0.1 always is one of.
+        let mut here = Elsewhere::new(Arc::new(net::own_addresses));
+        let refused = here.call(uri.clone()).await.err().unwrap();
+        assert!(refused.to_string().contains("this computer"), "{refused}");
+        let mut elsewhere = Elsewhere::new(Arc::new(|| Ok(Vec::new())));
+        assert!(elsewhere.call(uri).await.is_ok());
     }
 
     #[tokio::test]

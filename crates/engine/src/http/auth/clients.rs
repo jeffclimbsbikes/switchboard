@@ -103,7 +103,13 @@ pub(super) fn plain(name: &str) -> String {
         c.is_control()
             || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
     };
-    name.chars().filter(|c| !odd(*c)).collect::<String>().trim().chars().take(100).collect()
+    name.chars()
+        .filter(|c| !odd(*c))
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(100)
+        .collect()
 }
 
 fn short_name(value: &Value) -> String {

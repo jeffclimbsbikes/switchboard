@@ -333,6 +333,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_program_loses_the_past_of_an_agent_or_workspace_taken_from_it() {
+        let s = setup();
+        for (agent, workspace) in [("other", "main"), ("fake", "other")] {
+            let caller = Caller {
+                email: None,
+                program: Some(Arc::new(Program {
+                    name: "bot".into(),
+                    agents: vec![agent.into()],
+                    workspaces: vec![workspace.into()],
+                })),
+            };
+            assert!(find(&s, &caller, "sprinkler", None).await.is_empty());
+            assert!(one(&s, &caller, "garden").await.is_err());
+            assert!(one(&s, &caller, "bots").await.is_err());
+            assert_eq!(s.history.archive_summary(&caller).unwrap().count, 0);
+        }
+    }
+
+    #[tokio::test]
     async fn searches_live_and_archived_newest_first() {
         let s = setup();
         let me = Caller::owner();

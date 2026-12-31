@@ -100,7 +100,8 @@ async fn another_sites_page_cannot_post() {
     assert!(served.stub.calls().is_empty());
     let evil = [("host", host.as_str()), ("origin", "https://evil.example")];
     assert_eq!(status(&served, "POST", "/mcp", &evil).await, 403);
-    for (origin, expected) in [(own.as_str(), 200), ("https://claude.ai", 200)] {
+    // With nobody signing in, not even the client sites may ask.
+    for (origin, expected) in [(own.as_str(), 200), ("https://claude.ai", 403)] {
         let headers = [("host", host.as_str()), ("origin", origin)];
         assert_eq!(
             status(&served, "POST", "/mcp", &headers).await,
@@ -142,4 +143,30 @@ async fn a_tunnel_reaches_us_by_the_public_name() {
         ("origin", "https://claude.ai"),
     ];
     assert_eq!(status(&served, "POST", "/authorize", &other).await, 403);
+}
+
+#[tokio::test]
+async fn the_client_sites_may_ask_where_people_sign_in() {
+    let served = Setup::new(access_login()).serve().await;
+    let tunnel = |origin| [("host", "switchboard.test"), ("origin", origin)];
+    let claude = tunnel("https://claude.ai");
+    assert_eq!(status(&served, "POST", "/mcp", &claude).await, 401);
+}
+
+#[tokio::test]
+async fn a_body_only_called_json_in_a_parameter_is_not_taken() {
+    let served = Setup::new(Auth::None).serve().await;
+    for (content_type, expected) in [
+        ("text/plain; x=application/json", 415),
+        ("application/json-patch+json", 415),
+        ("Application/JSON; charset=utf-8", 200),
+    ] {
+        let headers = [
+            ("content-type", content_type),
+            ("accept", "application/json, text/event-stream"),
+        ];
+        let body = rpc("ping", serde_json::json!({})).to_string();
+        let reply = served.web.send("POST", "/mcp", &headers, body).await;
+        assert_eq!(reply.status, expected, "{content_type}");
+    }
 }

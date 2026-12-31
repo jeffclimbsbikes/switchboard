@@ -659,6 +659,7 @@ async fn a_machine_client_signs_in_with_the_token_in_its_file_from_this_computer
     let file = dir.path().join("token");
     let token = "m".repeat(48);
     std::fs::write(&file, format!("{token}\n")).unwrap();
+    mode(&file, 0o600);
     let mut setup = Setup::new(access_login());
     setup.config.machine_clients.insert(
         "ops".into(),
@@ -809,4 +810,185 @@ async fn one_address_can_only_register_so_often() {
     assert_eq!(from("2001:db8:1:2::ffff").await, 429);
     served.later(3_600_000);
     assert_eq!(from("203.0.113.7").await, 201);
+}
+
+fn mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[tokio::test]
+async fn a_token_file_others_can_read_signs_nobody_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("token");
+    let token = "m".repeat(48);
+    std::fs::write(&file, &token).unwrap();
+    let mut setup = Setup::new(access_login());
+    setup.config.machine_clients.insert(
+        "ops".into(),
+        MachineClient {
+            token_file: file.clone(),
+            agents: vec!["claude".into()],
+            workspaces: vec!["app".into()],
+        },
+    );
+    let served = setup.serve().await;
+    for (bits, status) in [(0o644, 401), (0o620, 401), (0o600, 200)] {
+        mode(&file, bits);
+        assert_eq!(
+            served.web.mcp_status(Some(&token)).await,
+            status,
+            "{bits:o}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_email_taken_off_the_list_does_not_get_its_tokens_back() {
+    let allow = |emails: &[&str]| match access_login() {
+        Auth::CloudflareAccess { team, aud, .. } => Auth::CloudflareAccess {
+            team,
+            aud,
+            allow: emails.iter().map(|e| e.to_string()).collect(),
+        },
+        other => other,
+    };
+    let other = "other@example.com";
+    let first = Setup::new(allow(&[OWNER, other])).serve().await;
+    let (_, owner_token, _) = first.sign_in(OWNER).await;
+    let (_, other_token, _) = first.sign_in(other).await;
+    let db = first.db.clone();
+    let start = async |auth: Auth| {
+        let mut setup = Setup::new(auth);
+        setup.db = db.clone();
+        setup.serve().await
+    };
+    let without = start(allow(&[OWNER])).await;
+    assert_eq!(without.web.mcp_status(Some(&owner_token)).await, 200);
+    assert_eq!(auth::list_grants(&db).unwrap().len(), 1);
+    let back = start(allow(&[OWNER, other])).await;
+    assert_eq!(back.web.mcp_status(Some(&other_token)).await, 401);
+    assert_eq!(back.web.mcp_status(Some(&owner_token)).await, 200);
+}
+
+#[tokio::test]
+async fn an_email_is_not_matched_by_a_look_alike_letter() {
+    let auth = match access_login() {
+        Auth::CloudflareAccess { team, aud, .. } => Auth::CloudflareAccess {
+            team,
+            aud,
+            allow: vec!["kim@example.com".into()],
+        },
+        other => other,
+    };
+    let served = Setup::new(auth).serve().await;
+    // U+212A, the Kelvin sign, which is `k` to `to_lowercase`.
+    let jwt = served.jwt("\u{212a}im@example.com");
+    let header = [("cf-access-jwt-assertion", jwt.as_str())];
+    assert_eq!(served.web.get("/dashboard", &header).await.status, 403);
+    let jwt = served.jwt("Kim@Example.com");
+    let header = [("cf-access-jwt-assertion", jwt.as_str())];
+    assert_eq!(served.web.get("/dashboard", &header).await.status, 200);
+}
+
+#[tokio::test]
+async fn slow_strangers_cannot_hold_more_than_a_few_requests_open() {
+    let served = Setup::new(access_login()).serve().await;
+    let (_, access, _) = served.sign_in(OWNER).await;
+    let head = format!(
+        "POST /token HTTP/1.1\r\nhost: {}\r\ncontent-type: application/x-www-form-urlencoded\r\n\
+         content-length: 100\r\n\r\ngrant_type=",
+        served.web.addr
+    );
+    let mut held = Vec::new();
+    for _ in 0..32 {
+        let mut stream = tokio::net::TcpStream::connect(served.web.addr)
+            .await
+            .unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut stream, head.as_bytes())
+            .await
+            .unwrap();
+        held.push(stream);
+    }
+    // Until all of them have arrived, a request still gets its ordinary answer.
+    let form = [("content-type", "application/x-www-form-urlencoded")];
+    let full = async {
+        loop {
+            let reply = served
+                .web
+                .send("POST", "/token", &form, "grant_type=x")
+                .await;
+            if reply.status == 503 {
+                break reply;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(5), full)
+        .await
+        .expect("never full");
+    assert_eq!(reply.json()["error"], "temporarily_unavailable");
+    let registration = served
+        .web
+        .post_json("/register", &[], &json!({ "redirect_uris": [CALLBACK] }))
+        .await;
+    assert_eq!(registration.status, 503);
+    assert_eq!(served.web.mcp_status(Some(&access)).await, 200);
+    drop(held);
+    let free = async {
+        while served
+            .web
+            .send("POST", "/token", &form, "grant_type=x")
+            .await
+            .status
+            == 503
+        {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), free)
+        .await
+        .expect("still full");
+}
+
+#[tokio::test]
+async fn the_consent_page_says_what_allowing_does_and_who_is_asking() {
+    let published = DOCUMENT_ID;
+    let local = "http://localhost:5555/cb";
+    let documents = Documents::new(document(json!({
+        "client_name": "Safe\u{202e}txt.\u{0007}exe\u{200b}",
+        "redirect_uris": [local],
+    })));
+    let (served, _) = with_documents(documents).await;
+    let (_, challenge) = pkce();
+    let jwt = served.jwt(OWNER);
+    let page = served
+        .authorize(
+            Some(&jwt),
+            published,
+            &challenge,
+            &[("redirect_uri", local)],
+        )
+        .await;
+    assert_eq!(page.status, 200, "{page:?}");
+    for said in [
+        "Allow Safetxt.exe to use switchboard",
+        "this program can run agents as you on the computer that runs switchboard.",
+        "Described by <code>claude.ai</code>",
+        "<code>localhost:5555</code>, a program on the computer you are using now.",
+    ] {
+        assert!(page.text.contains(said), "{said}: {}", page.text);
+    }
+    for hidden in ['\u{202e}', '\u{200b}', '\u{0007}'] {
+        assert!(!page.text.contains(hidden), "{hidden:?}");
+    }
+    let client = served.register().await;
+    let page = served.authorize(Some(&jwt), &client, &challenge, &[]).await;
+    assert!(page.text.contains("run agents as you"));
+    assert!(
+        !page.text.contains("computer you are using"),
+        "{}",
+        page.text
+    );
+    assert!(!page.text.contains("Described by"));
 }

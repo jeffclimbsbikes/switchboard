@@ -29,8 +29,8 @@ use url::Url;
 use crate::api::{Caller, Program};
 use crate::config::{Auth, MachineClient};
 use crate::db::Db;
-use crate::files;
 use crate::fetch::{Fetch, HttpsFetch};
+use crate::files;
 pub use store::{Grant, list_grants, revoke_all, revoke_email, revoke_others};
 
 /// Whether this person may sign in. Emails arrive lower-cased.

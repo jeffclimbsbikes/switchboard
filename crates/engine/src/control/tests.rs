@@ -637,6 +637,32 @@ async fn checks_report_what_is_really_on_disk() {
     assert!(warnings[0].as_str().unwrap().starts_with("agent gone:"));
 }
 
+#[tokio::test]
+async fn check_names_the_files_that_others_can_get_at() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, token) = (dir.path().join("config.toml"), dir.path().join("token"));
+    for (path, mode) in [(&file, 0o666), (&token, 0o644)] {
+        std::fs::write(path, "").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let text = format!(
+        "[agents.claude]\ndriver = \"claude\"\n[workspaces]\nhere = \"{}\"\n[machine_clients.ops]\ntoken_file = \"{}\"\nagents = [\"claude\"]\nworkspaces = [\"here\"]\n",
+        dir.path().display(),
+        token.display()
+    );
+    let config = crate::config::parse::parse(&text).unwrap();
+    let found = checks::run(&config, &file).await;
+    let warned = found.config.warnings.join("\n");
+    assert!(
+        warned.contains(&format!("chmod go-w {}", file.display())),
+        "{warned}"
+    );
+    assert!(
+        warned.contains(&format!("chmod 600 {}", token.display())),
+        "{warned}"
+    );
+}
+
 fn fixture(name: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../test/fixtures/control")

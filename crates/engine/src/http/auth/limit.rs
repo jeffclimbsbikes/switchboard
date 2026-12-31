@@ -57,3 +57,21 @@ impl PerAddress {
             }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_no_connection_address_everyone_shares_one_count_whatever_they_say() {
+        let mut headers = HeaderMap::new();
+        headers.insert("cf-connecting-ip", "203.0.113.7".parse().unwrap());
+        assert_eq!(address(None, &headers), None);
+        let limit = PerAddress::default();
+        for _ in 0..PER_WINDOW_UNKNOWN {
+            assert!(limit.admit(None, 0));
+        }
+        assert!(!limit.admit(None, 0));
+        assert!(limit.admit("203.0.113.7".parse().ok(), 0));
+    }
+}

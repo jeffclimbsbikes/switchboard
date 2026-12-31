@@ -81,3 +81,63 @@ pub fn read_guarded(path: &Path, kind: Kind, limit: u64) -> anyhow::Result<Strin
     file.take(limit).read_to_string(&mut text)?;
     Ok(text)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().mode() & 0o777
+    }
+
+    fn set(path: &Path, mode: u32) {
+        std::fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn a_state_directory_ends_up_closed_to_others() {
+        let root = tempfile::tempdir().unwrap();
+        let made = root.path().join("a/b");
+        private_directory(&made).unwrap();
+        assert_eq!(mode(&made), 0o700);
+        set(&made, 0o755);
+        private_directory(&made).unwrap();
+        assert_eq!(mode(&made), 0o700);
+    }
+
+    #[test]
+    fn a_link_is_not_taken_for_a_state_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let (real, link) = (root.path().join("real"), root.path().join("link"));
+        std::fs::create_dir(&real).unwrap();
+        set(&real, 0o755);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        for path in [link.clone(), PathBuf::from(format!("{}/", link.display()))] {
+            let error = private_directory(&path).unwrap_err().to_string();
+            assert!(error.contains("not a link"), "{error}");
+        }
+        assert_eq!(mode(&real), 0o755);
+    }
+
+    #[test]
+    fn a_file_others_can_get_at_is_refused_with_what_to_run() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("f");
+        std::fs::write(&file, "text").unwrap();
+        for (kind, fine, bad, fix) in [
+            (Kind::Config, [0o600, 0o644], [0o664, 0o646], "chmod go-w "),
+            (Kind::Token, [0o600, 0o400], [0o640, 0o604], "chmod 600 "),
+        ] {
+            for bits in fine {
+                set(&file, bits);
+                assert_eq!(read_guarded(&file, kind, 100).unwrap(), "text", "{bits:o}");
+            }
+            for bits in bad {
+                set(&file, bits);
+                let error = read_guarded(&file, kind, 100).unwrap_err().to_string();
+                assert!(error.contains(fix), "{bits:o}: {error}");
+            }
+        }
+        assert!(read_guarded(root.path(), Kind::Config, 100).is_err());
+    }
+}
