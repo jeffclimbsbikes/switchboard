@@ -683,7 +683,8 @@ fn archive(root: At<'_>, state_dir: &Path, p: &mut Problems) -> Option<Archive> 
     })
 }
 
-fn host_name() -> String {
+/// What this machine is called where the config names nothing else.
+pub fn host_name() -> String {
     let uname = rustix::system::uname();
     let full = uname.nodename().to_string_lossy();
     let short: String = full

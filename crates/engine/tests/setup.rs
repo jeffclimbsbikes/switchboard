@@ -558,7 +558,7 @@ fn add_asks_for_the_address_and_the_code_and_waits_for_the_yes() {
     terminal.send("7f3k92qmxd4t");
     terminal.expect("7F3K-92QM-XD4T");
     terminal.send(ENTER);
-    terminal.expect("now controls mini");
+    terminal.expect("This machine now controls mini");
     terminal.expect("mini/claude  mini/opencode");
     assert_eq!(terminal.exit(), 0, "{}", terminal.text());
     assert!(terminal.cooked());
