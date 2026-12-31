@@ -781,7 +781,10 @@ async fn apply(host: &Host, step: &Step) -> Result<Option<String>, String> {
             ))
         }
         Step::Uninvite => engine("DELETE", "/v1/upstream/invitation").await,
-        Step::Leave => engine("DELETE", "/v1/upstream").await,
+        Step::Leave => {
+            engine("DELETE", "/v1/upstream").await?;
+            Ok(Some(crate::cli::DONE_STAYS_DONE.into()))
+        }
         Step::OpenControl => Ok(None),
     }
 }

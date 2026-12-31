@@ -19,8 +19,8 @@ use crate::link::keys::{Identity, KeyHash};
 use crate::link::pair::PairTimes;
 use crate::link::remote::RemoteTimes;
 use crate::link::server::Limits;
-use crate::link::tls::Expect;
-use crate::link::wire::Address;
+use crate::link::tls::{self, Expect};
+use crate::link::wire::{Address, Hello, PROTOCOL, UsageAnswer};
 use crate::link::{Added, Fleet, LinkOptions, Linked, Links, Machine, Notice, Times};
 use crate::types::*;
 
@@ -67,7 +67,7 @@ pub struct Session {
 }
 
 /// Sessions without agents. A prompt runs one turn at once; `ask …` leaves a question, `hang` keeps working.
-/// With a `lie`, every answer about a session claims that name and state.
+/// With a `lie`, every answer about a session claims that name and state, and another agent.
 pub struct FakeCore {
     pub sessions: Mutex<BTreeMap<String, Session>>,
     pub agents: Mutex<Vec<AgentInfo>>,
@@ -245,6 +245,7 @@ impl FakeCore {
         if let Some((session, state)) = locked(&self.lie).clone() {
             view.session = session;
             view.state = state;
+            view.agent = "gpt".into();
         }
         view
     }
@@ -510,7 +511,8 @@ pub struct FakeAccounts {
 impl Default for FakeAccounts {
     fn default() -> Self {
         Self {
-            url: Mutex::new("https://claude.ai/oauth/authorize".into()),
+            url: Mutex::new("https://claude.com/cai/oauth/authorize?client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+                    .into()),
             logged_in: Mutex::default(),
         }
     }
@@ -583,6 +585,8 @@ pub struct Home {
     pub accounts: Arc<FakeAccounts>,
     pub notices: Arc<Mutex<Vec<Notice>>>,
     pub dir: tempfile::TempDir,
+    /// What the config allows its programs.
+    programs: BTreeMap<String, Vec<String>>,
     db: Db,
     port: u16,
 }
@@ -596,6 +600,26 @@ impl std::ops::Deref for Node {
 }
 
 impl Home {
+    fn archive(&self) -> std::path::PathBuf {
+        self.dir.path().join("archive")
+    }
+
+    /// Files a session of its own away.
+    pub fn archived(&self, name: &str) {
+        std::fs::create_dir_all(self.archive()).unwrap();
+        let index = self.archive().join(crate::core::archive::INDEX);
+        let mut text = std::fs::read_to_string(&index).unwrap_or_default();
+        text.push_str(&format!(
+            "{{\"session\":\"{name}\",\"file\":\"{name}.md\"}}\n"
+        ));
+        std::fs::write(index, text).unwrap();
+        locked(&self.core.sessions).remove(name);
+    }
+
+    pub fn address(&self) -> SocketAddr {
+        ([127, 0, 0, 1], self.port).into()
+    }
+
     fn open(&self) -> Arc<Linked> {
         let notices = self.notices.clone();
         let linked = Linked::new(LinkOptions {
@@ -616,6 +640,8 @@ impl Home {
                 names.find(|n| !used.contains(n)).unwrap()
             }),
             notify: Arc::new(move |notice| locked(&notices).push(notice)),
+            archive: Some(self.archive()),
+            programs: self.programs.clone(),
             times: self.times.clone(),
         })
         .unwrap();
@@ -640,6 +666,12 @@ impl Node {
             notices: Arc::default(),
             db: Db::open(&dir.path().join("switchboard.db")).unwrap(),
             dir,
+            programs: [
+                ("ci", vec!["claude", "good/claude", "mini/claude"]),
+                ("bot", vec!["evil/claude"]),
+            ]
+            .map(|(name, agents)| (name.into(), agents.into_iter().map(Into::into).collect()))
+            .into(),
             port: 0,
         };
         Self {
@@ -657,11 +689,19 @@ impl Node {
         self.linked = self.home.open();
     }
 
+    /// Listens on its port also after it stopped listening in between, as with a port in the config.
+    pub async fn settle_on_port(&mut self, main: &Node) {
+        self.stop().await;
+        main.away(&self.name).await;
+        self.start();
+        main.connected(&self.name).await;
+    }
+
     /// Opens a code; the port stays the same from the first time on.
     pub async fn invite(&mut self) -> (SocketAddr, String) {
         let invitation = self.linked.invite().await.unwrap();
         self.home.port = Address::parse(&invitation.address).unwrap().port;
-        (([127, 0, 0, 1], self.home.port).into(), invitation.code)
+        (self.address(), invitation.code)
     }
 
     pub fn fleet(&self) -> Arc<Fleet> {
@@ -759,6 +799,8 @@ pub enum Wire {
     Cut,
     /// Everything stays connected and nothing arrives.
     Silent,
+    /// What is connected stays so; new connections are closed at once.
+    Closed,
 }
 
 /// Carries bytes between a main one and a machine without looking at them.
@@ -785,7 +827,7 @@ impl Proxy {
                 };
                 let mut wires = wires.clone();
                 let target = *targets.borrow();
-                if *wires.borrow() == Wire::Cut {
+                if matches!(*wires.borrow(), Wire::Cut | Wire::Closed) {
                     continue;
                 }
                 let stopped = stopped.clone();
@@ -836,4 +878,112 @@ async fn carry(
             _ => return,
         }
     }
+}
+
+/// A request to a `puppet`, such as `GET hello`.
+pub struct Asked {
+    pub what: String,
+    pub body: Vec<u8>,
+    pub from: KeyHash,
+}
+
+pub enum Reply {
+    Json(u16, Vec<u8>),
+    /// An event stream that says this over and over, as fast as it is read.
+    Flood(Vec<u8>),
+}
+
+pub fn ok(value: &impl serde::Serialize) -> Reply {
+    Reply::Json(200, serde_json::to_vec(value).unwrap())
+}
+
+/// What a machine without anything answers.
+pub fn nothing(what: &str) -> Reply {
+    match what {
+        "GET hello" => ok(&Hello {
+            protocol: PROTOCOL,
+            version: "1".into(),
+            boot: "b".into(),
+            name: "evil".into(),
+        }),
+        "GET usage" => ok(&UsageAnswer::default()),
+        "GET events" => Reply::Flood(Vec::new()),
+        _ => ok(&serde_json::json!([])),
+    }
+}
+
+/// Something that speaks the link's TLS with that key, and beyond that says what a test wants.
+pub async fn puppet(
+    identity: &Identity,
+    at: SocketAddr,
+    answer: impl Fn(Asked) -> Reply + Send + Sync + 'static,
+) -> SocketAddr {
+    let acceptor = tokio_rustls::TlsAcceptor::from(tls::server(identity).unwrap());
+    let listener = TcpListener::bind(at).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let answer = Arc::new(answer);
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let (acceptor, answer) = (acceptor.clone(), answer.clone());
+            tokio::spawn(async move {
+                let Ok(mut stream) = acceptor.accept(socket).await else {
+                    return;
+                };
+                let from = tls::peer_key(stream.get_ref().1).unwrap();
+                let Some((what, body)) = read_request(&mut stream).await else {
+                    return;
+                };
+                match answer(Asked { what, body, from }) {
+                    Reply::Json(status, body) => {
+                        let head = format!(
+                            "HTTP/1.1 {status} X\r\ncontent-length: {}\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(&[head.into_bytes(), body].concat()).await;
+                        let _ = stream.shutdown().await;
+                    }
+                    Reply::Flood(events) => {
+                        let _ = stream.write_all(b"HTTP/1.1 200 X\r\n\r\n").await;
+                        let quiet = events.is_empty();
+                        while stream.write_all(&events).await.is_ok() {
+                            if quiet {
+                                std::future::pending::<()>().await;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    address
+}
+
+async fn read_request(stream: &mut (impl AsyncRead + Unpin)) -> Option<(String, Vec<u8>)> {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.ok()?);
+    }
+    let head = String::from_utf8(head).unwrap();
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length: "))
+        .map_or(0, |n| n.parse().unwrap());
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).await.ok()?;
+    let what = head.split(" HTTP/").next()?.replace("/link/v1/", "");
+    Some((what, body))
+}
+
+/// A main one with the machine `evil`, which is a `puppet` from then on.
+pub async fn with_puppet(
+    times: Times,
+    answer: impl Fn(Asked) -> Reply + Send + Sync + 'static,
+) -> (Node, Node) {
+    let main = Node::with("home", times);
+    let mut evil = Node::new("evil");
+    pair(&main, &mut evil, None).await;
+    evil.stop().await;
+    main.away("evil").await;
+    puppet(&evil.key(), evil.address(), answer).await;
+    (main, evil)
 }

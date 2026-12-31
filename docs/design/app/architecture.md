@@ -149,7 +149,7 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
   Control goes down only. Progress, questions and answers go up on the same connection. Screens always say who controls whom,
   never just "connect". A machine has at most one main one, and only one level is supported.
 - **The main one dials.** It has to reach the downstream machines; they never need to reach it. There is no second way around.
-- The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
+- The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes. Wrong tries are slowed down, and 1000 end it.
   It listens from then on. On the main one, "Control another machine" in the Mac app or the web dashboard, or
   `switchboard add` in a terminal, asks for both.
 - Then the downstream machine shows who is asking and which switchboard, and nothing happens until someone there allows it. So a

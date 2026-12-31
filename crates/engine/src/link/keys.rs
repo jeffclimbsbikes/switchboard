@@ -4,7 +4,7 @@ use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, bail, ensure};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
@@ -117,23 +117,51 @@ impl Identity {
 /// The identity in `dir`, made the first time something needs it.
 pub struct Keys {
     dir: PathBuf,
-    identity: OnceLock<Arc<Identity>>,
+    identity: Mutex<Option<Arc<Identity>>>,
 }
 
 impl Keys {
     pub fn new(dir: PathBuf) -> Self {
         Self {
             dir,
-            identity: OnceLock::new(),
+            identity: Mutex::default(),
         }
     }
 
+    fn lock(&self) -> MutexGuard<'_, Option<Arc<Identity>>> {
+        self.identity.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn get(&self) -> anyhow::Result<Arc<Identity>> {
-        if let Some(identity) = self.identity.get() {
+        let mut identity = self.lock();
+        if let Some(identity) = &*identity {
             return Ok(identity.clone());
         }
         let made = Arc::new(Identity::load_or_create(&self.dir)?);
-        Ok(self.identity.get_or_init(|| made).clone())
+        *identity = Some(made.clone());
+        Ok(made)
+    }
+
+    /// Forgets the key when `unused` says that nobody needs it any more; the next one asking gets a new one.
+    pub fn renew_if(&self, unused: impl FnOnce() -> bool) -> anyhow::Result<()> {
+        let mut identity = self.lock();
+        if unused() {
+            let file = self.dir.join("key.pem");
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != ErrorKind::NotFound => {
+                    return Err(e).with_context(|| format!("cannot delete {}", file.display()));
+                }
+                _ => *identity = None,
+            }
+        }
+        Ok(())
+    }
+
+    /// Does `work` if the key is still `hash`; it is not renewed in the middle. `work` must not ask for keys.
+    pub fn while_it_is<T>(&self, hash: KeyHash, work: impl FnOnce() -> T) -> Option<T> {
+        let identity = self.lock();
+        let same = identity.as_ref().is_some_and(|i| i.hash() == hash);
+        same.then(work)
     }
 }
 
@@ -238,6 +266,20 @@ mod tests {
         std::fs::set_permissions(&key, PermissionsExt::from_mode(0o600)).unwrap();
         std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o755)).unwrap();
         assert!(Identity::load_or_create(&dir).is_err());
+    }
+
+    #[test]
+    fn a_key_is_renewed_only_when_nobody_needs_it() {
+        let state = tempfile::tempdir().unwrap();
+        let keys = Keys::new(state.path().join("link"));
+        let first = keys.get().unwrap().hash();
+        keys.renew_if(|| false).unwrap();
+        assert_eq!(keys.while_it_is(first, || keys.dir.exists()), Some(true));
+        keys.renew_if(|| true).unwrap();
+        assert!(keys.while_it_is(first, || ()).is_none());
+        let second = keys.get().unwrap().hash();
+        assert_ne!(second, first);
+        assert_eq!(Identity::load_or_create(&keys.dir).unwrap().hash(), second);
     }
 
     #[test]

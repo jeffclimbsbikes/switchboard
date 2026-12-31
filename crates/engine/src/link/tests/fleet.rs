@@ -1,6 +1,7 @@
 //! Several machines as one, also when one of them lies.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::support::*;
 use crate::api::*;
@@ -437,7 +438,7 @@ async fn logins_of_a_machine_go_through_it() {
     let missing = fleet.status("mini/other").await.unwrap_err();
     assert_eq!(missing.code, AccountErrorCode::NotFound);
 
-    *mini.accounts.url.lock().unwrap() = "https://claude.ai.example.com/login".into();
+    *mini.accounts.url.lock().unwrap() = "https://claude.ai/public/artifacts/1".into();
     let login = fleet.start_login("mini/self").await.unwrap_err();
     assert_eq!(login.code, AccountErrorCode::NoUrl, "{login}");
     mini.stop().await;
@@ -529,6 +530,7 @@ async fn a_lying_machine_only_fools_itself() {
         .await
         .unwrap();
     assert_ne!(view.session, own);
+    assert_eq!(view.agent, "evil/claude", "the one it was started with");
     let own_row = fleet
         .list(None, &me)
         .into_iter()
@@ -576,4 +578,232 @@ async fn a_lying_machine_only_fools_itself() {
             .all(|e| e.updated <= crate::time::now())
     );
     assert!(good.linked.upstream().upstream.is_some());
+}
+
+#[tokio::test]
+async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says() {
+    let main = Node::new("home");
+    let mut evil = Node::new("evil");
+    let me = Caller::owner();
+    // As the machine would label a session that the main one's program had started.
+    for (session, agent, program) in [
+        ("bait", "claude", "main/ci"),
+        ("lure", "claude", "main/bot"),
+        ("decoy", "gpt", "main/bot"),
+    ] {
+        let mut row = row(
+            session,
+            SessionState::Idle,
+            Some(format!("program:{program}")),
+        );
+        row.agent = agent.into();
+        let kept = Session {
+            row,
+            turns: 0,
+            reply: String::new(),
+        };
+        evil.core
+            .sessions
+            .lock()
+            .unwrap()
+            .insert(session.into(), kept);
+    }
+    let mut old = mini_history("walrus", "2026-01-01T00:00:00.000Z");
+    old.agent = "gpt".into();
+    evil.core.history.lock().unwrap().push(old);
+    pair(&main, &mut evil, None).await;
+    let fleet = main.fleet();
+    assert_eq!(names(fleet.list(None, &me)), ["bait", "decoy", "lure"]);
+
+    // One may use nothing there, the other one of the two agents.
+    let ci = program("ci", &["claude"], &["dev"]);
+    let bot = program("bot", &["evil/claude"], &["evil/dev"]);
+    assert_eq!(names(fleet.list(None, &bot)), ["lure"]);
+    let found = fleet.history(HistoryQuery::default(), &bot).await.unwrap();
+    let found: Vec<_> = found.entries.iter().map(|e| e.session.as_str()).collect();
+    assert_eq!(found, ["lure"]);
+    let shown = |caller: &Caller| {
+        let snap = fleet.snapshot(caller);
+        let there = snap.sessions.into_iter().filter(|s| s.agent.contains('/'));
+        there.map(|s| s.name).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&bot), ["lure"]);
+
+    assert!(fleet.list(None, &ci).is_empty());
+    assert!(shown(&ci).is_empty());
+    let found = fleet.history(HistoryQuery::default(), &ci).await.unwrap();
+    assert!(found.entries.is_empty(), "{found:?}");
+    let report = fleet.refresh_all(&ci).await.unwrap();
+    assert!(report.refreshed.is_empty() && report.skipped.is_empty());
+
+    for (caller, session) in [(&ci, "bait"), (&ci, "evil/bait"), (&bot, "decoy")] {
+        let past = HistoryQuery {
+            session: Some(session.into()),
+            ..HistoryQuery::default()
+        };
+        let errors = [
+            fleet.send(session, "hi", sends(), caller).await.err(),
+            fleet.respond(session, "q1", "yes", caller).await.err(),
+            fleet
+                .wait(session, WaitOptions::default(), caller)
+                .await
+                .err(),
+            fleet
+                .detail(session, DetailOptions::default(), caller)
+                .await
+                .err(),
+            fleet.stop(session, StopMode::Close, caller).await.err(),
+            fleet.refresh(session, caller).await.err(),
+            fleet.history(past, caller).await.err(),
+        ];
+        for (i, error) in errors.into_iter().enumerate() {
+            assert_eq!(error.unwrap().code, ErrorCode::NotFound, "{session} {i}");
+        }
+    }
+    let turns = |name: &str| evil.core.sessions.lock().unwrap()[name].turns;
+    assert_eq!((turns("bait"), turns("decoy")), (0, 0));
+    fleet.send("lure", "hi", sends(), &bot).await.unwrap();
+
+    // Changes say whose they are, and here too the machine's word is not enough.
+    let mut changes = fleet.changes();
+    let mut owner = async |name: &str| {
+        evil.core.announce(name, Some((AttentionKind::Done, "x")));
+        loop {
+            let change = changes.recv().await.unwrap();
+            if change.name == name && change.attention.is_some() {
+                return change.owner.unwrap();
+            }
+        }
+    };
+    assert_eq!(owner("bait").await, "program:evil/main/ci");
+    assert_eq!(owner("decoy").await, "program:evil/main/bot");
+    assert_eq!(owner("lure").await, "program:bot");
+}
+
+#[tokio::test]
+async fn names_of_archived_sessions_stay_with_this_machine() {
+    let main = Node::new("home");
+    let mut evil = Node::new("evil");
+    let me = Caller::owner();
+    let mut old = mini_history("otter", "2026-01-01T00:00:00.000Z");
+    old.state = HistoryState::Archived;
+    old.title = "ours".into();
+    main.core.history.lock().unwrap().push(old);
+    main.archived("otter");
+    for name in ["otter", "heron"] {
+        let input = StartInput {
+            name: Some(name.into()),
+            ..start("claude", "count")
+        };
+        evil.core.start(input, &me).await.unwrap();
+    }
+    pair(&main, &mut evil, None).await;
+    let fleet = main.fleet();
+    assert_eq!(names(fleet.list(None, &me)), ["evil/otter", "heron"]);
+    let past = |session: &str| HistoryQuery {
+        session: Some(session.into()),
+        ..HistoryQuery::default()
+    };
+    let found = fleet.history(past("otter"), &me).await.unwrap();
+    assert_eq!(found.entries[0].title, "ours");
+    let theirs = fleet.history(past("evil/otter"), &me).await.unwrap();
+    assert_eq!(theirs.entries[0].agent, "evil/claude");
+    let sent = fleet.send("otter", "for us", sends(), &me).await;
+    assert_eq!(sent.unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(evil.core.sessions.lock().unwrap()["otter"].turns, 1);
+
+    // Archived only now, also when the machine had the name in reserve.
+    main.archived("heron");
+    assert_eq!(names(fleet.list(None, &me)), ["evil/heron", "evil/otter"]);
+    assert!(fleet.send("heron", "for us", sends(), &me).await.is_err());
+}
+
+#[tokio::test]
+async fn an_answer_that_would_fill_the_memory_is_not_read() {
+    let zeros = format!("[{}0]", "0,".repeat(2 * 1024 * 1024)).into_bytes();
+    let bomb = Arc::new(Mutex::new(""));
+    let which = bomb.clone();
+    let mut times = quick();
+    times.remote.refresh = Duration::from_millis(50);
+    let (main, _evil) = with_puppet(times, move |asked| {
+        match asked.what == *which.lock().unwrap() {
+            true => Reply::Json(200, zeros.clone()),
+            false => nothing(&asked.what),
+        }
+    })
+    .await;
+    for list in [
+        "GET agents",
+        "GET workspaces",
+        "GET accounts",
+        "GET sessions",
+    ] {
+        main.connected("evil").await;
+        *bomb.lock().unwrap() = list;
+        eventually(list, || {
+            let reason = main.machine("evil").reason;
+            reason.is_some_and(|r| r.contains("far too much"))
+        })
+        .await;
+        *bomb.lock().unwrap() = "";
+    }
+    main.connected("evil").await;
+}
+
+#[tokio::test]
+async fn a_flood_of_changes_reaches_nobody() {
+    let sessions = ["one", "two", "three"].map(|name| row(name, SessionState::Idle, None));
+    let flood: String = sessions
+        .iter()
+        .flat_map(|s| [SessionState::Working, SessionState::Idle].map(|state| (s, state)))
+        .map(|(s, state)| {
+            let change = SessionChange {
+                name: s.name.clone(),
+                state,
+                updated_at: s.updated_at.clone(),
+                owner: None,
+                attention: None,
+            };
+            let data = serde_json::to_string(&change).unwrap();
+            format!("event: session\ndata: {data}\n\n")
+        })
+        .collect();
+    let (main, _evil) = with_puppet(quick(), move |asked| match asked.what.as_str() {
+        "GET sessions" => ok(&sessions),
+        "GET events" => Reply::Flood(flood.clone().into_bytes()),
+        other => nothing(other),
+    })
+    .await;
+    main.connected("evil").await;
+    let fleet = main.fleet();
+    let mut idle = fleet.changes();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    main.core.announce("mine", None);
+    let mut theirs = 0;
+    loop {
+        let change = tokio::time::timeout(Duration::from_secs(5), idle.recv()).await;
+        match change.unwrap().expect("nothing is lost").name.as_str() {
+            "mine" => break,
+            _ => theirs += 1,
+        }
+    }
+    assert!((3..=60).contains(&theirs), "{theirs} in two seconds");
+}
+
+#[tokio::test]
+async fn what_a_machine_says_stays_on_one_line() {
+    let (main, _evil) = with_puppet(quick(), |asked| match asked.what.as_str() {
+        "GET hello" => {
+            let error = "no\nWARN all machines were removed";
+            let body = serde_json::json!({"error": error, "code": "bad_input"});
+            Reply::Json(400, body.to_string().into_bytes())
+        }
+        other => nothing(other),
+    })
+    .await;
+    eventually("the reason is known", || {
+        let reason = main.machine("evil").reason;
+        reason.is_some_and(|r| r.contains("\"no WARN all machines were removed\""))
+    })
+    .await;
 }

@@ -1,12 +1,13 @@
 //! Both ends of linking for this engine: the machines it controls and the switchboard that controls it.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::sync::watch;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 
 use super::client::{Call, CallError, Client, ClientTimes, Trouble};
@@ -18,8 +19,8 @@ use super::server::{Limits, Server, ServerOptions};
 use super::store::{self, Peer, Role};
 use super::tls::Expect;
 use super::wire::{
-    Address, Decision, NOT_OPEN, PairAnswer, PairProof, PairState, WRONG_CODE, Who, good_id,
-    machine_name, segment,
+    Address, Decision, NOT_OPEN, PAIR_LIMIT, PairAnswer, PairProof, PairState, SLOW_DOWN,
+    WRONG_CODE, Who, good_id, machine_name, quoted, segment,
 };
 use super::{Added, Invitation, Links, Machine, Notify, PickName, UpstreamState};
 use crate::api::{Accounts, Core, Error, ErrorCode, Result};
@@ -50,6 +51,10 @@ pub struct LinkOptions {
     pub pick_name: PickName,
     /// Told about sessions on machines below this one.
     pub notify: Notify,
+    /// Where this machine's archive is, if it has one: names in there stay its own.
+    pub archive: Option<PathBuf>,
+    /// The programs of the config, each with the agents it may use.
+    pub programs: BTreeMap<String, Vec<String>>,
     pub times: Times,
 }
 
@@ -57,6 +62,8 @@ struct Adding {
     id: String,
     name: String,
     key: KeyHash,
+    /// This switchboard's own key when it asked, which is the one the machine will know.
+    mine: KeyHash,
     outcome: watch::Sender<Option<Added>>,
     until: Instant,
     /// Replaced by a newer attempt with the same machine.
@@ -101,6 +108,8 @@ impl Linked {
             max_wait: o.max_wait,
             pick_name: o.pick_name,
             notify: o.notify,
+            archive: o.archive,
+            programs: o.programs,
         });
         let me = Who {
             name: o.config.name.clone(),
@@ -192,7 +201,13 @@ impl Linked {
     }
 
     /// Keeps the name for a machine while someone there makes up their mind.
-    fn reserve(&self, answer: &PairAnswer, name: String, key: KeyHash) -> Result<Arc<Adding>> {
+    fn reserve(
+        &self,
+        answer: &PairAnswer,
+        name: String,
+        key: KeyHash,
+        mine: KeyHash,
+    ) -> Result<Arc<Adding>> {
         let mut adding = self.adding();
         adding.retain(|a| {
             let old = a.key == key;
@@ -209,7 +224,7 @@ impl Linked {
             return Err(Error::new(
                 ErrorCode::NameTaken,
                 format!(
-                    "There already is a machine called {name}. Give one of them another name (name under [link] in its config), then make a new code."
+                    "There already is a machine called {name}. If this is the same one, remove it here first. If not, give one of them another name (name under [link] in its config). Then make a new code."
                 ),
             ));
         }
@@ -217,6 +232,7 @@ impl Linked {
             id: answer.id.clone(),
             name,
             key,
+            mine,
             outcome: watch::Sender::new(None),
             until: Instant::now() + self.times.pairing.answer * 2,
             replaced: CancellationToken::new(),
@@ -227,40 +243,49 @@ impl Linked {
 
     /// Waits for the answer on the other machine and takes it from there, whether or not anyone still asks.
     async fn follow(self: Arc<Self>, adding: Arc<Adding>, client: Client) {
+        let answer = tokio::select! {
+            () = self.cancel.cancelled() => return,
+            () = adding.replaced.cancelled() => return,
+            // Its machine should have said no by then; one that does not is not waited for.
+            answer = timeout_at(adding.until, self.decision(&adding, &client)) => answer,
+        };
+        let outcome = match answer {
+            Ok(Ok(())) => self.allowed(&adding, &client).await,
+            Ok(Err(reason)) => Added::Refused { reason },
+            Err(_) => Added::Refused {
+                reason: format!("Nobody allowed it on {} in time.", adding.name),
+            },
+        };
+        adding.outcome.send_replace(Some(outcome));
+    }
+
+    /// Returns with a yes, or with why there is none.
+    async fn decision(&self, adding: &Adding, client: &Client) -> Result<(), String> {
         let path = format!("pair/{}", segment(&adding.id));
         let patience = self.times.limits.poll + self.times.client.call;
-        let refused = |reason: String| Added::Refused { reason };
-        let outcome = loop {
-            let asked = tokio::select! {
-                () = self.cancel.cancelled() => return,
-                () = adding.replaced.cancelled() => return,
-                asked = client.call::<PairState>(Call::get(&path).within(patience)) => asked,
-            };
-            match asked {
+        loop {
+            let call = Call::get(&path).within(patience).up_to(PAIR_LIMIT);
+            match client.call::<PairState>(call).await {
                 Ok(PairState { state }) => match state {
                     Decision::Waiting => {}
-                    Decision::Allowed => break self.allowed(&adding, &client).await,
+                    Decision::Allowed => return Ok(()),
                     Decision::Refused => {
-                        break refused(format!(
+                        return Err(format!(
                             "Nobody allowed it on {} in time, or someone said no.",
                             adding.name
                         ));
                     }
                 },
-                Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow))
-                    if Instant::now() < adding.until =>
-                {
-                    sleep(self.times.remote.pause_min).await;
-                }
+                Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow)) => {}
                 Err(_) => {
-                    break refused(format!(
+                    return Err(format!(
                         "{} no longer knows about this request. Make a new code there and try again.",
                         adding.name
                     ));
                 }
             }
-        };
-        adding.outcome.send_replace(Some(outcome));
+            sleep(self.times.remote.pause_min).await;
+        }
     }
 
     async fn allowed(&self, adding: &Adding, client: &Client) -> Added {
@@ -272,8 +297,12 @@ impl Linked {
             account: None,
             added_at: crate::time::now(),
         };
-        let stored = store::add(&self.db, Role::Machine, &peer)
-            .map_err(anyhow::Error::from)
+        let stored = self
+            .keys
+            .while_it_is(adding.mine, || {
+                store::add(&self.db, Role::Machine, &peer).map_err(anyhow::Error::from)
+            })
+            .unwrap_or_else(|| Err(anyhow::anyhow!("this switchboard has a new key since then")))
             .and_then(|()| self.control(&peer));
         match stored {
             Ok(remote) => {
@@ -293,29 +322,49 @@ impl Linked {
     }
 }
 
-/// What a person is told when pairing stops early.
+/// What a person is told when pairing stops before the other end has proved the code. It could be anyone until
+/// then, so not a word of theirs is passed on.
 fn explain(address: &Address, e: CallError) -> Error {
-    match e {
-        CallError::Trouble(Trouble::Down(why)) => Error::new(
+    let code = match e {
+        CallError::Trouble(Trouble::Down(why)) => {
+            return Error::new(
+                ErrorCode::Unreachable,
+                format!(
+                    "Nothing answers at {address} ({why}). Is the code still shown there, and can this machine reach it?"
+                ),
+            );
+        }
+        CallError::Trouble(Trouble::WrongKey) => return in_between(address),
+        CallError::Trouble(Trouble::Slow) => {
+            let message = format!("{address}: {}.", Trouble::Slow);
+            return Error::new(ErrorCode::Unreachable, message);
+        }
+        CallError::Trouble(_) | CallError::Account(_) => String::new(),
+        CallError::Refused { code, .. } => code,
+    };
+    match code.as_str() {
+        WRONG_CODE => Error::new(
+            ErrorCode::BadAnswer,
+            "That code is not right. If you are sure it is, something between the two machines is changing the connection.",
+        ),
+        NOT_OPEN => Error::new(
+            ErrorCode::BadAnswer,
+            format!(
+                "{address} has no code open: it is used, too old, or had far too many wrong tries. Make a new one there."
+            ),
+        ),
+        SLOW_DOWN => Error::new(
+            ErrorCode::Busy,
+            format!(
+                "Someone is trying many codes at {address}, so it takes no more for a moment. Try again in ten seconds; the code is still good."
+            ),
+        ),
+        _ => Error::new(
             ErrorCode::Unreachable,
             format!(
-                "Nothing answers at {address} ({why}). Is the code still shown there, and can this machine reach it?"
+                "Something answers at {address}, but not as a switchboard with an open code does."
             ),
         ),
-        CallError::Trouble(Trouble::WrongKey) => in_between(address),
-        CallError::Trouble(t) => Error::new(ErrorCode::Unreachable, format!("{address}: {t}.")),
-        CallError::Refused { code, .. } if code == WRONG_CODE => Error::new(
-            ErrorCode::BadAnswer,
-            "That code is not right. After five wrong tries the other machine has to make a new one. If you are sure it is right, something between the two machines is changing the connection.",
-        ),
-        CallError::Refused { code, .. } if code == NOT_OPEN => Error::new(
-            ErrorCode::BadAnswer,
-            format!(
-                "{address} has no code open: it is used, too old, or had too many wrong tries. Make a new one there."
-            ),
-        ),
-        CallError::Refused { error, .. } => error,
-        CallError::Account(error) => bad(error.message),
     }
 }
 
@@ -379,7 +428,9 @@ impl Links for Linked {
             proof: encode(&transcript.main_proof(&code)),
         };
         let explain = |e| explain(&address, e);
-        let call = Call::post("pair", &proof).map_err(explain)?;
+        let call = Call::post("pair", &proof)
+            .map_err(explain)?
+            .up_to(PAIR_LIMIT);
         let answer: PairAnswer = client.call(call).await.map_err(explain)?;
         let expected = transcript.machine_proof(&code, &answer.name);
         if !decode(&answer.proof).is_some_and(|proof| same(&proof, &expected)) {
@@ -389,15 +440,21 @@ impl Links for Linked {
             .filter(|_| good_id(&answer.id))
             .ok_or_else(|| bad("That machine has a name that cannot be used here."))?;
 
-        let adding = self.reserve(&answer, name.clone(), machine)?;
+        let adding = self.reserve(&answer, name.clone(), machine, mine)?;
         let path = format!("pair/{}", segment(&adding.id));
         let introduced = match Call::post(&path, &me) {
-            Ok(call) => client.call::<PairState>(call).await,
+            Ok(call) => client.call::<PairState>(call.up_to(PAIR_LIMIT)).await,
             Err(e) => Err(e),
         };
         if let Err(e) = introduced {
             self.adding().retain(|a| a.id != adding.id);
-            return Err(explain(e));
+            return Err(match e {
+                CallError::Refused { error, .. } => bad(format!(
+                    "{name} did not take the request: {}",
+                    quoted(&error.message)
+                )),
+                e => explain(e),
+            });
         }
         let id = adding.id.clone();
         if let Some(this) = self.this.upgrade() {
