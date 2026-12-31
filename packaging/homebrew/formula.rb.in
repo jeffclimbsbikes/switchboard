@@ -1,0 +1,34 @@
+class Switchboard < Formula
+  desc "MCP control plane for coding-agent sessions"
+  homepage "https://github.com/jeffclimbsbikes/switchboard"
+  version "@VERSION@"
+  license "MIT"
+
+  depends_on :linux
+
+  on_linux do
+    on_arm do
+      url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v#{version}/switchboard-#{version}-linux-arm64.tar.gz"
+      sha256 "@SHA256_LINUX_ARM64@"
+    end
+    on_intel do
+      url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v#{version}/switchboard-#{version}-linux-x86_64.tar.gz"
+      sha256 "@SHA256_LINUX_X86_64@"
+    end
+  end
+
+  def install
+    prefix.install "bin", "lib", "share"
+    # The service block cannot express KillMode=mixed or Restart=always, so brew services gets our own unit.
+    unit = (share/"systemd/user/switchboard.service").read
+    (prefix/"sh.brew.switchboard.service").write unit.sub("%h/.local/bin/switchboard", "#{opt_bin}/switchboard")
+  end
+
+  service do
+    name linux: "sh.brew.switchboard"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/switchboard --version")
+  end
+end

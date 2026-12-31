@@ -1,0 +1,42 @@
+cask "switchboard" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v#{version}/Switchboard-#{version}.dmg"
+  name "Switchboard"
+  desc "MCP control plane for coding-agent sessions"
+  homepage "https://github.com/jeffclimbsbikes/switchboard"
+
+  depends_on arch: :arm64
+  depends_on macos: :sonoma
+
+  app "Switchboard.app"
+  binary "#{appdir}/Switchboard.app/Contents/MacOS/switchboard-engine", target: "switchboard"
+
+  # A set-up machine gets its engine back: the app registers it again when it opens. Homebrew itself only reopens
+  # an app that was running. This is a Ruby block, the one thing `brew style` reports here (a rule for official
+  # taps), because `open` fails inside the sandbox that `postflight_steps` runs in.
+  postflight do
+    if File.exist?(File.expand_path("~/.config/switchboard/config.toml"))
+      system_command "/usr/bin/open", args: ["-g", "-j", "#{appdir}/Switchboard.app"]
+    end
+  end
+
+  # Homebrew does these in this order, on uninstall and on upgrade. `launchctl:` does not wait for the engine to
+  # exit, so the script does (launchd allows it 60 s), before the app is moved away.
+  uninstall launchctl: "io.github.jeffclimbsbikes.switchboard.engine",
+            quit:      "io.github.jeffclimbsbikes.switchboard",
+            script:    {
+              executable: "/bin/sh",
+              args:       ["-c", "i=0; while [ $i -lt 70 ] && /usr/bin/pgrep -qf " \
+                                 "'[S]witchboard[.]app/Contents/.* serve'; do sleep 1; i=$((i+1)); done"],
+            }
+
+  zap trash: [
+    "~/.config/switchboard",
+    "~/.local/state/switchboard",
+    "~/Library/Caches/io.github.jeffclimbsbikes.switchboard",
+    "~/Library/HTTPStorages/io.github.jeffclimbsbikes.switchboard",
+    "~/Library/Preferences/io.github.jeffclimbsbikes.switchboard.plist",
+  ]
+end

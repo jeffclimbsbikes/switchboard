@@ -62,8 +62,12 @@ public final class AppModel {
         await loadPaths()
         refreshRegistration()
         // An upgrade removes the background item; put it back if the person had it on.
-        if paths?.configExists == true, registration == .off, environment.defaults.bool(forKey: Self.wantsEngine) {
-            register()
+        if paths?.configExists == true, environment.defaults.bool(forKey: Self.wantsEngine) {
+            if registration == .on, await !environment.engine.isLoaded {
+                try? await environment.engine.unregister()
+                refreshRegistration()
+            }
+            if registration == .off { register() }
         }
         if let paths, let status = try? await ControlClient(socket: paths.socket).status() {
             apply(status)

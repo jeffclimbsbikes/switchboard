@@ -7,11 +7,13 @@ private final class FakeItem: BackgroundItem {
     var registration: Registration = .off
     var grants: Registration = .on
     var registered = 0
+    var isLoaded = true
     var onRegister: () -> Void = {}
 
     func register() throws {
         registered += 1
         registration = grants
+        isLoaded = true
         onRegister()
         if grants == .needsApproval { throw CocoaError(.featureUnsupported) }
     }
@@ -132,6 +134,27 @@ struct AppModelTests {
         #expect(harness.engine.registered == 2)
         #expect(later.phase == .off)
         #expect(!later.needsSetup)
+    }
+
+    @Test func reloadsAnEngineThatAnUpgradeTookOutOfLaunchd() async throws {
+        let harness = try Harness()
+        try harness.writeConfig()
+        let first = try harness.model()
+        await first.start()
+        first.turnOn()
+        first.stop()
+
+        let relaunched = try harness.model()
+        await relaunched.start()
+        relaunched.stop()
+        #expect(harness.engine.registered == 1)
+
+        harness.engine.isLoaded = false
+        let upgraded = try harness.model()
+        defer { upgraded.stop() }
+        await upgraded.start()
+        #expect(harness.engine.registered == 2)
+        #expect(harness.engine.registration == .on)
     }
 
     @Test func leavesAClosedMenuAloneButKeepsTheIconCurrent() async throws {

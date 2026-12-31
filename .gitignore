@@ -6,3 +6,6 @@ coverage/
 .env
 .DS_Store
 .design-ref/
+packaging/.cache/
+packaging/out/
+out/
