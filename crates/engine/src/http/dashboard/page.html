@@ -1,0 +1,1959 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>switchboard</title>
+<meta name="theme-color" content="#0a2e24">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="switchboard">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex,nofollow">
+<link rel="apple-touch-icon" href="data:image/png;base64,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">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAABLFBMVEUgHiQiIScfHSMREBQtKzMyMDcwLjYvLTUuLTQwLjYxLzYeHSMtKzIREBQyMDcSERUREBQRDxIRDxQPDhIxLzY4NDdHOzNUQS9cRi5lSCZqTCxsVTJXRzRpSBtzTRpyTiJUPSNHNyU2LSc3KRkrIhs9MSdbQiV8YDCqey7LljrUmzi9kDySbC9NQjZ3UxqHWxl5VSQZFhkkHBlJMxlVOhonJSripDndoz3bpULKmkGPYBm3dh3Lgh3XiR3plBz3nB3gjxzCfR2vcR2RXxzRn0H6oyb5qzb6sD/6tUj7vFWmbBxcQRvDiy9VNgtOMQtDLhX7oB/8x2j9znX+2Yn+3pL/45qVYxouIA9FLAq7kED90nu3iDY4JQzDjTL4nyAhHyT7wFwdHCEmGw8aFA+LwGGOAAAAFHRSTlMBFTtzo9Xq2ayOVin+0rjotP7X/QgvMsoAAAflSURBVFjDhZeNW9rIFsZRerWt8QquStGd8JFAkdqkmQRlCRDAEkHWIGCRRVxX9///H/Y9M+Gruveex6fawPvLmZMz75xEIovY2Iy++8/WAcXh24FPtrbff/i4EXkjdqLv18RHP8eSsrX9YfNn+UZ0e6leUSUSb2HA+LCzfvv3B3P9XJj4tB64kpgz6KvbH1f0m+L2h4u7fvqUTCaP1wNXkoQ5Shyf/HqEryvR5f1Jf5hIMlVVUyTG19OZTFbTw9ByuUw6L65/LpwWi8UvZ18hmRM2KP8jUhuGaZrfkumcbllcsx3GcJUxx7E1neNSKZcvFM/Pzy/K5d9ODg5KISEa6kleqRg2tzRmutVa3ZtHvd6oNVsV1dE4z10WBeH7iXKwvRMuQDkUehAg15hb87y27191Ol0Rnc6V77fbIDWq1z0rX/j9gnI4UpR3IgFFOUiQ/iYI+lwza96t3xkMR3c/VuJuNBoOuh2/feuN+f2NcQrCmaKUNqkCADCpv7dY1Wt3BqMf/xJ3o4HvqVYwUQH441BRPuARbilKjgBBoPMK5NMf/zOGbZdPJpMHVOGromxviBUcqVg99NeeP/jxf2LkV/VZMCuUy+UE1vAx8k4A8Phm1tjzp8tkp4MB1Y8qORgMp/OaDNtNDkCYAdawKwEVg7OFfjTsXvltbyXaeCqd7mA6GvqeiRqwoqyB8t/ItqJkc8ys2FqtLfNHodpeveqOTTRRr4dmMiutZrVBHHzicj1gj/IpoAiREgESpsFNryP00yuv7hq2bnGuayJ0zi387ahjt9o0eWZcKFInfYVU2QIgmztKpxy92hYLmPqe66AZM2nRmBSmaeTTGepmDmjqFJ0IwOcSAUohIKnZ9StZZHQKt5OpVDJlQiojlafNiB2WP3s8F/rvn5WSCAHI5PPc8LoEGGCNWgryfDqdZrS5DJWlZeTz+eTlQ/Hi4uK08Guol4B0Po1nKErY8Rwe6jMI0mVyiEz4v0z60/HJ8dFcvgJotYdiBTXN/pZKhXqSZkXkFpHNLtUCUJIAV9QQAJ0AYgXriHkoa3oJyCwAd36dWZpDhLxY9xySe1MtAQr8alGDwZ/1ikZ2RBaWTMEjUMOQIteSTuQTmewqoJSF4aGRZR9hvzZaTBOt05OtYKYWuWTI+dCgLK2sAnLpJHWy3AmjLvq10RwLAwPF7qmGmgyXhG0fEnprgIxhWGjlcMONBh3aSvVatXUJjC45DrpAdFWISCwBpayDzaQ3FwQwpsLApA+6Y8MRa3IMrIcFk0mPCLkVAANYt6teZ83MQh/0QztVbQ7HhX42mznqfBEhANUKLLvp+d1Xfngns/FvscUr2GazgBAMhNJT6ekp8vQEgLC0CdcqdSCGb3kq7LR7BZtwGbcmQTBjeLzZpycBeHrKwlQZLuuWfd2Aa8CX796CTP8Co+lY90GAO6oS8Iwo0bkyodxgBKbbIOsRBvYKczeA3Zj85QYPg2VLC0APBGc2QxIOKtVn16GBEWY4Gq0jyDH6sApWAuBZAJ5z4hQNJsgMz4kemeYYY7fWkH4qslkgpuSrrGI6K4AnR7SoOJ1BCI9j4YOXrWqj7snCLAh1R8cxqoEQAuQiJEJ1bEcE+lVyyE6bVJjOUBaFbMvpEeB5Dngu2Uwiejn4sI0AwRSGymxBYWM6N0fSOOu2TlkuMxAIp4eLJT008z4gPTr0acLAB9zScfTKs6eLKuCSpq8CqBSIxVizxFA2WJCjWfq13PTD22vLJgAHwLIsEuMXHSU/RYiRK2JM02o+LWLadi3bIYAVkVIZBBBH0WuIHYCg2vprwFKdy2M4s7VFkJbyl0sRAK3f8O/EEd2SAGsJSBdOcWIUH745YtX9PkSihoaKB9YXS3Cs8AAdeBUrHN3mgJPTMvTn549n+b5sA9sx5iebIdqi17ec0Pc6HuPrgONymeSnKZ2Lh053DI9Wcbwyeo6c1eT5N/Ibmq2uAjK/AVAsjDPcaFbdS9YXk6ZGj6/XE41tYXh0vXZXtOLgtsWZSa0BwB4BzqB/ZJiSXDFDSB9kTl8+EE1DU7o0/oUTiNgLJqME9iK70OtfyuUiHAU18odwsNAHPQyoFI36+m7qeEigYqpIy9qNxPBv7nu5/DCbzHhTnLDSB/8SA6oIzKyDpdF121XtBZtW1SCNRaJUAgAKAOhVf90PMaAi1nxp1GnXHEtYGgGikU0UIUsZYHrkbpjBv8fwyoOenMdgWMLeZmQjZsU5pr4LFTVQMWm+6adhQsMOpjQb+hsaXKx4PIb3r2g8Hv+GufPUuLnnY5T66tWoLVczpEOzqnIeBD06Im0I6Y1hZz8e175QH/xeyFu962pd2mlHDKgUQ8ysHZo8666qc8ek1wJYKI/H98ULA6WQ+C46sXipcd1mFVf4oHfblnFLj7SG4ZFzcTwK/X2YAAb+GBG+CMJ5sUAGZmEfYkAdX7dcRAszaw+Tp6XPGI1+xlwfC99AaRFx7fMDXqcer1lAMbun8XTNKWZ9XJ8EjNS9PvIPFyBe+4gQx1xjz+7vZ/1+sBIr/+v38fGLDrZF399feX3dif1Cl+K41cvLPSAzYCb4kUr81cclqF+QVlxGbO3ddSO6HxIo3ReEfi9iJn4QOsQvL3P5L/vRn9/Ad6KxvXkafyMw1wjQi/zNobX+DtV7sehO5HXg9T+2G0JkLgRa/J6Ld2PRzZW7/wNBRjVzGOlFhAAAAABJRU5ErkJggg==">
+<style>
+:root{color-scheme:dark;--mask:#0a2e24;--mask-2:#0d382c;--mask-3:#124536;--chip:#121614;--copper:#bc8526;--copper-hi:#e2b45c;--cyan:#2a9cc8;--ind:#818cf8;
+--silk:#eef0e4;--silk-2:#b9cdbf;--silk-3:#7f9c8c;--line:#2b5a49;--good:#7ee08a;--warn:#ffc24a;--bad:#ff6b5e;
+--mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Mono",Menlo,Consolas,monospace;
+--sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--mask);color:var(--silk);-webkit-text-size-adjust:100%}
+body{font:15px/1.4 var(--sans);min-height:100vh;
+padding:max(14px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+background:radial-gradient(circle at 1px 1px,rgba(238,240,228,.05) 1px,transparent 1.4px) 0 0/18px 18px,radial-gradient(1200px 700px at 80% -10%,#10473a 0%,transparent 60%),var(--mask);overflow-x:hidden}
+body.locked{overflow:hidden}
+a{color:var(--copper-hi);text-underline-offset:3px}
+b{font-weight:650}
+code,.mono{font-family:var(--mono)}
+button{font:inherit;color:inherit}
+.traces{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.5}
+.traces path{fill:none;stroke:#1c5a45;stroke-width:2}
+.traces circle{fill:var(--mask);stroke:#2f6e57;stroke-width:2}
+.traces .pulse{stroke:var(--copper);stroke-dasharray:6 400;animation:flow 6s linear infinite;opacity:.8}
+.traces .pulse.b{stroke:var(--ind);animation-duration:9s;animation-delay:-3s}
+@keyframes flow{from{stroke-dashoffset:406}to{stroke-dashoffset:0}}
+.board-head,.board,.board-foot{position:relative;z-index:1;max-width:1240px;margin:0 auto}
+.board-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:end;padding:6px 4px 14px;border-bottom:2px dashed var(--line);margin-bottom:16px}
+.logo{min-width:0}
+.silk-small,.refdes,dt,.hero-label,.facts span,.key,.sublab,.summary span,.lab{font-family:var(--mono);text-transform:uppercase;letter-spacing:.09em;font-size:11px;color:var(--silk-3)}
+h1{font:800 clamp(30px,9vw,76px)/.9 var(--mono);letter-spacing:-.04em;color:var(--silk);margin-top:6px}
+h1 .rev{font-size:clamp(10px,.24em,16px);letter-spacing:.16em;vertical-align:top;margin-left:.7em;padding:2px 5px;border:1.5px solid var(--ind);color:var(--ind);position:relative;top:.5em;white-space:nowrap}
+.leds{display:flex;gap:14px;align-self:start;padding-top:4px}
+.led-wrap{display:grid;justify-items:center;gap:4px;font:10px var(--mono);color:var(--silk-3);letter-spacing:.1em}
+.led{width:12px;height:8px;border-radius:2px;background:#333;display:block}
+.led-pwr{background:var(--ind);box-shadow:0 0 10px #818cf8aa}
+.led-act{background:#1f4d2a;transition:background .1s,box-shadow .1s}
+.led-act.on{background:#57ff6d;box-shadow:0 0 12px #57ff6dcc}
+.led-act.dead{background:#ff3b30;box-shadow:0 0 10px #ff3b30aa}
+.head-facts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 22px;min-width:0}
+.head-facts div{display:flex;gap:8px;align-items:baseline;min-width:0;max-width:100%}
+dd{font:600 15px var(--mono);color:var(--silk);overflow-wrap:anywhere}
+.refresh.paused dd,.refresh.paused .dot{color:var(--warn)}
+.refresh.offline dd,.refresh.denied dd{color:var(--bad)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--silk-3);margin-right:7px;vertical-align:0}
+.refresh.live .dot{background:var(--good);box-shadow:0 0 8px var(--good)}
+.refresh.offline .dot,.refresh.denied .dot{background:var(--bad)}
+.refresh.paused .dot{background:var(--warn)}
+.banner{position:relative;z-index:1;max-width:1240px;margin:0 auto 14px;padding:10px 12px;border-radius:6px;background:rgba(255,107,94,.1);border:1.5px solid var(--bad);color:#ffc7c1;font-size:14px}
+.summary{grid-column:1/-1;list-style:none;display:grid;grid-template-columns:repeat(8,1fr);gap:1.5px;border:1.5px solid var(--line);border-radius:6px;overflow:hidden;background:var(--line)}
+.summary span{overflow-wrap:anywhere}
+.summary li{padding:8px 11px;background:#0b3228;display:grid;gap:1px;align-content:start;min-width:0}
+.summary b{font:650 20px/1.2 var(--mono);color:var(--silk);white-space:nowrap;font-variant-numeric:tabular-nums}
+.summary b small{font-size:13px;color:var(--silk-3);font-weight:500}
+.summary .k-working b,.summary .k-subs b{color:var(--ind)}
+.summary .k-idle b{color:var(--good)}
+.summary .k-failed.on b{color:var(--bad)}
+.summary .k-waiting.hot{background:#3a3414;box-shadow:inset 0 0 0 1.5px var(--warn)}
+.summary .k-waiting.hot b{color:var(--warn);font-size:26px;line-height:1.1}
+.summary .k-waiting.hot span{color:var(--warn)}
+@media(max-width:820px){.summary{grid-template-columns:repeat(6,1fr)}
+.summary li{grid-column:span 2}
+.summary .k-total{grid-column:span 4}
+.summary.hot .k-total{grid-column:span 2}
+.summary.hot .k-waiting{grid-column:span 6;order:-1}}
+.board{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.part{position:relative;background:var(--mask-2);border:1.5px solid var(--line);border-radius:8px;padding:30px 16px 16px;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 6px 18px rgba(0,0,0,.25)}
+.part::before,.part::after{content:"";position:absolute;top:9px;width:9px;height:9px;border-radius:50%;border:2px solid var(--copper);background:var(--mask)}
+.part::before{left:9px}.part::after{right:9px}
+.part.wide{grid-column:1/-1}
+@media(max-width:480px){.part{padding:30px 12px 14px}.now{gap:6px}.now .big{padding:8px 10px}}
+.refdes{position:absolute;top:8px;left:26px;right:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--silk-2)}
+.refdes .count{color:var(--silk-3);margin-left:6px}
+.hero{font:750 54px/1 var(--mono);letter-spacing:-.03em;color:var(--silk);font-variant-numeric:tabular-nums}
+.hero.md{font-size:42px}
+.hero small{font-size:18px;font-weight:600;letter-spacing:0;color:var(--silk-2);margin-left:4px}
+.hero-label{margin-top:4px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.facts div{display:grid;gap:2px;min-width:0}
+.facts b{font:650 16px var(--mono);color:var(--silk);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sublab{display:flex;align-items:center;gap:10px;margin:16px 0 8px;padding-top:12px;border-top:1px dashed var(--line);color:var(--silk-2)}
+.sublab .count{color:var(--silk-3)}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.sub{color:var(--silk-3);font-size:12.5px}
+.note{color:var(--silk-3);font-size:12.5px;margin:10px 0 0}
+.desc{margin:8px 0 0;color:var(--silk-2);font-size:13.5px}
+.badge{display:inline-block;border-radius:3px;padding:0 6px;font:600 10.5px/17px var(--mono);letter-spacing:.07em;text-transform:uppercase;border:1px solid var(--line);color:var(--silk-2);white-space:nowrap}
+.drv-claude{color:#f0a37a;border-color:rgba(240,163,122,.45)}
+.drv-acp{color:#6cc6d9;border-color:rgba(108,198,217,.45)}
+.drv-fake{color:var(--silk-3)}
+.b-default{color:var(--copper-hi);border-color:var(--copper)}
+.b-down{color:#e07a5f;border-color:#e07a5f}
+.b-ro{color:var(--good);border-color:rgba(126,224,138,.4)}
+.b-destr{color:var(--bad);border-color:rgba(255,107,94,.5)}
+.b-req{color:var(--warn);border-color:rgba(255,194,74,.45)}
+.b-exp{color:var(--warn);border-color:rgba(255,194,74,.4)}
+.b-ind{color:var(--ind);border-color:rgba(129,140,248,.5)}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:10px;padding:1px 9px 1px 7px;font:600 10.5px/16px var(--mono);letter-spacing:.08em;border:1px solid currentColor;text-transform:uppercase;white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.s-running{color:var(--ind)}.s-completed{color:var(--good)}.s-stopped{color:var(--silk-2)}
+.s-waiting{color:var(--warn)}.s-working,.s-starting{color:var(--ind)}.s-idle{color:var(--good)}.s-failed{color:var(--bad)}.s-parked{color:var(--silk-2)}.s-closed{color:var(--silk-3)}
+.pill.s-working::before,.pill.s-starting::before,.pill.s-running::before{animation:pulse2 1.6s ease-in-out infinite}
+@keyframes pulse2{0%,100%{opacity:1}50%{opacity:.35}}
+.livedot{width:8px;height:8px;border-radius:50%;background:#3b4a43;flex:none}
+.livedot.on{background:var(--good);box-shadow:0 0 8px var(--good)}
+.agents{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))}
+.ic{--sp:0px;display:flex;padding:9px 0;min-width:0;background:repeating-linear-gradient(90deg,var(--copper) 0 6px,transparent 6px 14px) top/calc(100% - 32px) 9px no-repeat,repeating-linear-gradient(90deg,var(--copper) 0 6px,transparent 6px 14px) bottom/calc(100% - 32px) 9px no-repeat,repeating-linear-gradient(0deg,var(--copper) 0 6px,transparent 6px 14px) left/var(--sp) calc(100% - 32px) no-repeat,repeating-linear-gradient(0deg,var(--copper) 0 6px,transparent 6px 14px) right/var(--sp) calc(100% - 32px) no-repeat}
+@media(min-width:600px){.ic{--sp:9px;padding:9px}}
+.ic-body{flex:1;background:linear-gradient(145deg,#1b201d,var(--chip));border-radius:6px;padding:16px 14px 14px;border:1px solid #2a302c;position:relative;min-width:0}
+.ic-body::before{content:"";position:absolute;left:8px;top:8px;width:7px;height:7px;border-radius:50%;background:#2a302c}
+.ic .refdes2{font:11px var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--silk-3);padding-left:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic-top{display:flex;align-items:flex-start;gap:10px;margin-top:8px;flex-wrap:wrap}
+.ic-name{font:800 26px/1.05 var(--mono);letter-spacing:-.02em;overflow-wrap:anywhere;min-width:0;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.ic-live{margin-left:auto;text-align:right}
+.ic-live b{font:750 38px/1 var(--mono);display:block;font-variant-numeric:tabular-nums;color:var(--silk)}
+.ic-live.on b{color:var(--ind)}
+.ic-live span{font:10.5px var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--silk-3)}
+.ic-spec{font:12px var(--mono);color:var(--silk-2);margin-top:8px;overflow-wrap:anywhere}
+.ic-spec i{font-style:normal;color:var(--silk-3)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:12px;padding:2px 10px;font:12px var(--mono);cursor:pointer;color:var(--silk)}
+.chip.s-waiting{border-color:var(--warn)}.chip.s-working,.chip.s-starting{border-color:var(--ind)}.chip.s-idle{border-color:var(--good)}
+.chip .cs{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px}
+.chip:focus-visible,.scard:focus-visible,.tabs button:focus-visible,.tbtn:focus-visible,.x:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.mdls{margin-top:12px}
+.mdl{padding:9px 0;border-top:1px dashed #33403a}
+.mdl .mh{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:baseline}
+.mdl .ml{font-weight:650;font-size:14px}
+.mdl .mi{font:11.5px var(--mono);color:var(--silk-3);overflow-wrap:anywhere}
+.mdl .mp{font:11.5px var(--mono);color:var(--copper-hi);margin-left:auto;text-align:right}
+.mdl .mp.none{color:var(--silk-3)}
+.mdl .md{font-size:12.5px;color:var(--silk-2);margin-top:3px}
+.mdl .mn{font-size:12px;color:var(--silk-3);margin-top:2px}
+.mdl.def{border-top-color:var(--copper)}
+.mdl .mk{flex:0 0 auto;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--copper);background:transparent;color:var(--copper-hi);font:600 12px var(--mono);cursor:pointer;touch-action:manipulation}
+.mdl .mk:disabled{opacity:.5;cursor:default}
+.mdl .mk:focus-visible,.mreset:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.mdl .mr{font:11px var(--mono);color:var(--silk-2);margin-top:3px}
+.mdl .mr.none{color:var(--silk-3)}
+.mdls.flip{display:grid;perspective:1200px;cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:6px}
+.mdls.flip:focus-visible{outline:2px solid var(--ind);outline-offset:4px}
+.flip-in{display:grid;grid-area:1/1;transform-style:preserve-3d;transition:transform .45s ease}
+.mdls.flipped .flip-in{transform:rotateY(180deg)}
+.face{grid-area:1/1;min-width:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:visibility 0s .225s}
+.face.back{transform:rotateY(180deg)}
+.mdls.flipped .face.front,.mdls:not(.flipped) .face.back{visibility:hidden}
+.bc-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font:11px var(--mono);color:var(--silk-2);margin:2px 0 8px}
+.bc-leg i{display:inline-block;width:10px;height:5px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.bc-row{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:0 10px;align-items:center;padding:7px 0;border-top:1px dashed #33403a}
+.bc-name{font-weight:650;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-bars{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bc-line{display:flex;align-items:center;gap:6px;height:8px;font:9px/8px var(--mono);color:var(--silk-2)}
+.bc-track{flex:1;min-width:0;display:flex;align-items:center}
+.bc-bar{height:4px;border-radius:2px}
+.bc-rk{flex:0 0 30px;text-align:right}
+.bc-tps{flex:0 0 54px;text-align:right;color:var(--silk-3)}
+.bc-line.none{color:var(--silk-3)}
+.c-coding{background:#e2b45c}.c-terminal{background:#a594f9}.c-reasoning{background:#56b4e9}.c-intelligence{background:#cc79a7}.c-speed{background:#d55e00}.c-value{background:#3ccf9a}
+.bc-note{font-size:11.5px;color:var(--silk-3);margin:8px 0 0}
+.bc-note a{color:var(--copper-hi)}
+.mreset{margin-top:8px;min-height:36px;padding:0;border:0;background:none;color:var(--copper-hi);font:12px var(--mono);text-decoration:underline;cursor:pointer;text-align:left;touch-action:manipulation}
+.mreset:disabled{opacity:.5;cursor:default}
+.merr{font:12px var(--mono);color:#ffc7c1;margin-top:6px}
+.wsrow{display:flex;flex-wrap:wrap;gap:8px}
+.wchip{flex:1 1 230px;min-width:0;display:grid;grid-template-columns:14px 1fr;gap:1px 10px;padding:8px 10px 8px 8px;border-radius:5px;background:rgba(0,0,0,.16);border:1px solid #1d4a3b}
+.pin{width:14px;height:14px;border-radius:3px;border:2px solid var(--copper);display:grid;place-items:center;grid-row:span 3;margin-top:2px}
+.pin::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--good);box-shadow:0 0 8px var(--good)}
+.wchip .wn{font:600 14px var(--mono);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wchip .wp{font:11.5px var(--mono);color:var(--silk-3);overflow-wrap:anywhere}
+.wchip .wd{font-size:12.5px;color:var(--silk-2)}
+.win{margin-top:16px}
+.win:first-of-type{margin-top:14px}
+.win .wh{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+.win .pctn{font:750 40px/1 var(--mono);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.win .pctn small{font-size:16px;color:var(--silk-2)}
+.gs{font:700 11px var(--mono);text-transform:uppercase;letter-spacing:.09em}
+.gs.allowed{color:var(--good)}.gs.warning{color:var(--warn)}.gs.rejected{color:var(--bad)}
+.segs{display:flex;gap:2px;height:22px;margin-top:8px;border-radius:4px;overflow:hidden;background:var(--mask)}
+.segs i{flex:1;background:var(--mask-3);display:block}
+.segs i.on{background:var(--copper)}
+.segs.warning i.on{background:var(--warn)}
+.segs.rejected i.on{background:var(--bad)}
+.segs.allowed i.on:last-of-type{border-right:2px solid #ffd98a}
+.wmeta{display:flex;justify-content:space-between;gap:10px;margin-top:5px;font:11px var(--mono);color:var(--silk-3);flex-wrap:wrap}
+.bars{display:flex;align-items:flex-end;gap:6px;height:116px;margin-top:14px;padding-bottom:0;border-bottom:1px solid var(--line)}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+.bar i{display:block;width:100%;background:linear-gradient(0deg,var(--copper),var(--copper-hi));border-top:2px solid #ffd98a;border-radius:2px 2px 0 0;min-height:2px}
+.bar i.z{background:var(--mask-3);border-top:0}
+.bar b{font:600 11px var(--mono);margin-bottom:3px;color:var(--silk-2)}
+.barlab{display:flex;gap:6px;margin-top:4px}
+.barlab span{flex:1;text-align:center;font:10px var(--mono);color:var(--silk-3)}
+.row-line{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+.row-line b{font:600 14px var(--mono);text-align:right}
+table.plain{width:100%;border-collapse:collapse;font-size:13px}
+table.plain th{text-align:left;font:500 10.5px var(--mono);color:var(--silk-3);text-transform:uppercase;letter-spacing:.08em;padding:0 6px 6px}
+table.plain td{padding:7px 6px;border-top:1px solid var(--line);overflow-wrap:anywhere;vertical-align:top;font-family:var(--mono)}
+table.plain td b{color:var(--silk)}
+.searchbar{display:flex;gap:8px;margin:8px 0}
+.searchbar input{flex:1;min-width:0;font:13px var(--mono);color:var(--silk);background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+tr.pick{cursor:pointer}
+tr.pick:hover td{background:rgba(255,255,255,.03)}
+.empty{color:var(--silk-3);font-size:13px;padding:14px;border:1px dashed var(--line);border-radius:6px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+.gh2{display:flex;align-items:center;gap:10px;margin:22px 0 8px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em}
+.gh2:first-child{margin-top:2px}
+.gh2 .count{border:1px solid currentColor;border-radius:10px;padding:0 8px;font-size:11px}
+.sgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 14px;align-items:start}
+.board-group.g-waiting{grid-column:1/-1}
+.sgroups>details,.sgroups>.inactive,.sgroups>.more{grid-column:1/-1}
+.sgroups.inactive{margin:0}
+.more{justify-self:stretch;margin:12px 0 4px;padding:10px 14px;min-height:44px;background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:6px;color:var(--silk-2);font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em;cursor:pointer}
+.more:hover{background:rgba(0,0,0,.3);color:var(--silk)}
+.more:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.board-group.g-waiting .gh2{color:var(--warn)}
+.board-group.g-waiting .gh2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.scard{background:rgba(0,0,0,.2);border-left:3px solid var(--line);border-radius:4px;padding:10px 12px;min-width:0;cursor:pointer;display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+.scard:hover{background:rgba(0,0,0,.3)}
+.scard.st-waiting{border-left-color:var(--warn);background:rgba(255,194,74,.06)}
+.scard.st-working,.scard.st-starting{border-left-color:var(--ind)}
+.scard.st-idle{border-left-color:var(--good)}
+.scard.st-failed{border-left-color:var(--bad)}
+.scard .name{font:650 15px var(--mono)}
+.b-subs{color:var(--ind);border-color:rgba(129,140,248,.5)}
+.stree{flex:1 1 100%;display:grid;justify-items:start;gap:5px;margin:8px 0 2px 6px;padding-left:16px}
+.sbr{position:relative;min-width:0}
+.sbr::before{content:"";position:absolute;left:-16px;top:-5px;bottom:-5px;border-left:1px solid rgba(129,140,248,.55)}
+.sbr:first-child::before{top:-8px}
+.sbr:last-child::before{bottom:50%}
+.sbr::after{content:"";position:absolute;left:-16px;top:50%;width:12px;border-top:1px solid rgba(129,140,248,.55)}
+.sbox{width:fit-content;min-width:200px;max-width:min(100%,520px);background:rgba(129,140,248,.07);border:1px solid rgba(129,140,248,.3);border-left:2px solid var(--ind);border-radius:3px;padding:4px 8px}
+.sbox .sb-d{font:600 12.5px var(--sans);color:var(--silk);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbox .sb-m{font:11px var(--mono);color:var(--silk-3);display:flex;flex-wrap:wrap;gap:0 10px}
+.smore{font:11px var(--mono);color:var(--silk-3);padding:2px 0}
+.b-queued{color:var(--warn);border-color:rgba(255,194,74,.5)}
+.queue{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.q-row{background:rgba(0,0,0,.2);border-left:3px solid var(--warn);border-radius:4px;padding:8px 10px;display:grid;gap:3px;overflow-wrap:anywhere;white-space:pre-wrap}
+.q-row .qm{font:11.5px var(--mono);color:var(--silk-3)}
+.drainnote{margin-top:12px;padding:8px 12px;border:1.5px solid var(--warn);border-radius:6px;background:rgba(255,194,74,.08);font-size:14px}
+.now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.now .big{background:rgba(0,0,0,.22);border:1.5px solid var(--line);border-radius:6px;padding:10px 14px;display:grid;gap:2px;min-width:0}
+.now .big b{font:800 clamp(30px,8vw,46px)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--silk-3)}
+.now .big span{font:11px var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--silk-3)}
+.now .big.on{border-color:var(--ind)}.now .big.on b{color:var(--ind)}
+.now .big.hot{border-color:var(--warn);background:rgba(255,194,74,.08)}.now .big.hot b{color:var(--warn)}
+.nowlist{display:grid;gap:6px;margin-top:12px}
+.nrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;background:rgba(0,0,0,.2);border-left:3px solid var(--ind);border-radius:4px;padding:8px 12px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.nrow:hover{background:rgba(0,0,0,.3)}
+.nrow.st-waiting{border-left-color:var(--warn)}
+.nrow .name{font:650 15px var(--mono)}
+.nrow .sub{flex:1 1 100%;font:13px var(--sans);color:var(--silk-2)}
+.nrow .act{flex:1 1 100%;margin:0}
+.nrow:focus-visible{outline:2px solid var(--ind);outline-offset:2px}
+.subs{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.sub-row{background:rgba(0,0,0,.2);border-left:3px solid var(--line);border-radius:4px;padding:8px 10px;display:grid;gap:3px;overflow-wrap:anywhere}
+.sub-row.run{border-left-color:var(--ind)}.sub-row.completed{border-left-color:var(--good)}.sub-row.failed{border-left-color:var(--bad)}
+.sub-row .sd{font-weight:600}
+.sub-row .sm{font:11.5px var(--mono);color:var(--silk-3);display:flex;flex-wrap:wrap;gap:2px 12px}
+.age{color:var(--silk-3);font:11.5px var(--mono);font-variant-numeric:tabular-nums}
+.title{margin:6px 0 2px;font-weight:600}
+.act{font:12px var(--mono);color:var(--silk-3);margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+div.pending{margin-top:8px;border:1px solid rgba(255,194,74,.55);background:rgba(255,194,74,.08);border-radius:5px;padding:8px 10px}
+.pending-h{color:var(--warn);font:700 10.5px var(--mono);text-transform:uppercase;letter-spacing:.09em}
+.pending-q{margin-top:3px;white-space:pre-wrap}
+.scard .pending-q{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.opt{border:1px solid rgba(255,194,74,.5);border-radius:10px;padding:0 9px;font:11.5px var(--mono);color:#ffd58a}
+.optlist{margin:6px 0 0;padding:0;list-style:none}
+.optlist li{padding:5px 0;border-top:1px solid rgba(255,194,74,.2)}
+.optlist li small{display:block;color:var(--silk-3)}
+.answers{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.answers button{min-height:44px;padding:10px 14px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(255,194,74,.12);color:#ffd58a;font:600 15px var(--mono);text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,194,74,.3)}
+.answers button.k-reject_once,.answers button.k-reject_always{border-color:rgba(255,107,94,.7);background:rgba(255,107,94,.1);color:#ffc7c1}
+.answers button:disabled{opacity:.5;cursor:default}
+.answers button.armed{background:rgba(255,194,74,.35);color:#fff}
+.answers button.armed.k-reject_once,.answers button.armed.k-reject_always{background:rgba(255,107,94,.35)}
+.answers .ans-msg{font:12px var(--mono);color:var(--silk-3)}
+.answers .ans-msg.err{color:#ffc7c1}
+.answers .ans-msg:empty{display:none}
+.answers .ans-row{display:flex;gap:8px}
+.answers .ans-text{flex:1;min-width:0;min-height:44px;padding:10px 12px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(0,0,0,.25);color:inherit;font:16px var(--mono)}
+.answers .ans-send{flex:none}
+.jump,.kbtn{cursor:pointer;touch-action:manipulation;font:inherit;color:inherit;text-align:left}
+.now button.big{width:100%}
+.summary .kbtn{all:unset;display:grid;gap:1px;align-content:start;margin:-8px -11px;padding:8px 11px;cursor:pointer;touch-action:manipulation}
+details.closed>summary,details.fold>summary{cursor:pointer;color:var(--silk-2);margin:16px 0 8px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em}
+details.fold>summary{margin:12px 0 6px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--silk-2);background:transparent;border:1px solid var(--line);border-radius:12px;padding:6px 13px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--copper);border-color:var(--copper);color:#1a1203}
+.tbtn{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;background:transparent;border:1px solid var(--line);border-radius:12px;padding:5px 12px;cursor:pointer;color:var(--silk-2)}
+.tbtn[aria-pressed=true]{background:var(--ind);border-color:var(--ind);color:#0d1033}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+.kv dd{font:13px var(--mono);overflow-wrap:anywhere;font-weight:500}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12.5px}
+pre.box{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:6px;padding:12px;max-height:60vh;overflow:auto;color:var(--silk-2)}
+.tool{border-top:1px dashed var(--line);padding:14px 0}
+.tool-h{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline}
+.tool-h .name{font:700 15px var(--mono);color:var(--copper-hi)}
+.tool-h .tt{color:var(--silk-3)}
+table.schema{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+table.schema th{text-align:left;font:500 10.5px var(--mono);color:var(--silk-3);text-transform:uppercase;letter-spacing:.08em;padding:4px 8px;border-bottom:1px solid var(--line)}
+table.schema td{padding:6px 8px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+table.schema td.p{font:600 13px var(--mono)}
+.cons{display:flex;flex-wrap:wrap;gap:4px}
+.cons span{font:11.5px var(--mono);background:rgba(0,0,0,.3);border-radius:3px;padding:0 6px}
+@media(max-width:719px){
+table.schema thead,table.plain.stack thead{display:none}
+table.schema,table.schema tbody,table.schema tr,table.schema td,table.plain.stack,table.plain.stack tbody,table.plain.stack tr,table.plain.stack td{display:block;width:100%}
+table.schema tr,table.plain.stack tr{padding:8px 0;border-bottom:1px solid var(--line)}
+table.schema td,table.plain.stack td{border:0;padding:2px 0}
+table.schema td[data-l]::before,table.plain.stack td[data-l]::before{content:attr(data-l) " ";color:var(--silk-3);font-size:10px;text-transform:uppercase;letter-spacing:.08em;margin-right:6px}
+table.schema td.p::before{content:none}}
+a.ext{color:var(--copper-hi)}
+.board-foot{margin-top:22px;text-align:center;font:11px var(--mono);color:var(--silk-3);letter-spacing:.05em}
+#scrim{position:fixed;inset:0;background:rgba(2,14,10,.65);z-index:20;opacity:0;pointer-events:none;transition:opacity .2s}
+#scrim.open{opacity:1;pointer-events:auto}
+#drawer{position:fixed;z-index:21;background:var(--mask-2);border:1.5px solid var(--line);display:flex;flex-direction:column;transition:transform .22s ease;left:0;right:0;bottom:0;height:90vh;height:90dvh;border-radius:14px 14px 0 0;transform:translateY(105%);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -10px 40px rgba(0,0,0,.5)}
+#drawer.open{transform:none}
+@media(min-width:900px){#drawer{left:auto;top:0;height:100vh;width:min(580px,100vw);border-radius:0;transform:translateX(105%);padding-right:env(safe-area-inset-right)}}
+.dh{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:2px dashed var(--line);padding-top:max(14px,env(safe-area-inset-top))}
+.dh .name{font:800 20px var(--mono);letter-spacing:-.02em;overflow-wrap:anywhere;min-width:0}
+.dh .x{background:transparent;border:1.5px solid var(--copper);border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:1.1rem;line-height:1;color:var(--copper-hi);flex:none}
+.db{overflow-y:auto;overflow-x:hidden;padding:12px 16px 24px;flex:1;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.dtitle{font-size:17px;font-weight:600;margin:2px 0 12px}
+.tl{margin:12px 0 0;padding:0 0 0 14px;border-left:2px solid var(--line);list-style:none}
+.ev{position:relative;margin:0 0 10px;padding:0 0 0 4px;min-width:0}
+.ev::before{content:"";position:absolute;left:-20px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--line)}
+.ev .eh{display:flex;gap:8px;align-items:baseline;font:11px var(--mono);color:var(--silk-3)}
+.ev .eh .k{color:var(--silk-2);text-transform:uppercase;letter-spacing:.08em}
+.ev .eb{margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ev.e-prompt::before{background:var(--ind)}
+.ev.e-prompt .eb{background:rgba(129,140,248,.12);border:1px solid rgba(129,140,248,.4);border-radius:6px;padding:8px 10px}
+.ev.e-text::before{background:var(--silk-2)}
+.ev.e-tool .eb{font:12.5px var(--mono)}
+.ev.e-tool.t-done::before{background:var(--good)}.ev.e-tool.t-failed::before{background:var(--bad)}.ev.e-tool.t-running::before{background:var(--ind)}
+.ev.e-request::before{background:var(--warn)}
+.ev.e-error::before{background:var(--bad)}.ev.e-error .eb{color:#ffc7c1}
+.ev.e-turn_end::before{background:var(--copper)}
+.ev.e-note .eb,.ev.e-session .eb{color:var(--silk-3);font-style:italic}
+.more{background:none;border:0;color:var(--copper-hi);cursor:pointer;padding:2px 0;font:12px var(--mono)}
+.plan{margin:2px 0 0;padding:0;list-style:none;font-size:13.5px}
+.plan li::before{content:"○ ";color:var(--silk-3)}.plan li.completed::before{content:"● ";color:var(--good)}.plan li.in_progress::before{content:"◐ ";color:var(--ind)}
+@media(max-width:480px){h1 .rev{display:block;width:fit-content;margin:8px 0 0;top:0}.hero{font-size:46px}.ic-name{font-size:23px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.lg-list{display:grid;gap:12px}
+.lg-acct{display:grid;gap:8px;padding:10px 0;border-top:1px dashed var(--line)}
+.lg-acct:first-child{border-top:0;padding-top:0}
+.lg-top{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+.lg-name{font:650 17px var(--mono);color:var(--silk)}
+.lg-btn{min-height:44px;padding:0 18px;border-radius:6px;border:1.5px solid var(--copper);background:transparent;color:var(--copper-hi);font:650 14px var(--mono);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.lg-btn.primary{background:var(--copper);color:#1a1208}
+.lg-btn[disabled]{opacity:.5;cursor:default}
+.lg-steps{display:grid;gap:10px;padding:12px;border:1.5px solid var(--line);border-radius:6px;background:#0b3228}
+.lg-steps p{font-size:14px;color:var(--silk-2)}
+.lg-steps form{display:flex;gap:8px;flex-wrap:wrap}
+.lg-steps input{flex:1 1 200px;min-width:0;min-height:44px;padding:0 12px;border-radius:6px;border:1.5px solid var(--line);background:var(--mask);color:var(--silk);font:16px var(--mono)}
+.lg-msg{font-size:13.5px}
+.lg-msg.ok{color:var(--good)}
+.lg-msg.err{color:var(--bad)}
+
+</style>
+</head>
+<body>
+<svg class="traces" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+<path d="M-20 150H230L270 190H560L600 150H940L980 110H1460"/><circle cx="230" cy="150" r="5"/><circle cx="940" cy="150" r="5"/>
+<path d="M-20 420H120L170 470H430L470 430H700L740 470H1100L1140 430H1460"/><circle cx="430" cy="470" r="5"/><circle cx="1100" cy="470" r="5"/>
+<path d="M-20 700H300L340 660H780L820 700H1200L1240 740H1460"/><circle cx="300" cy="700" r="5"/><circle cx="1200" cy="700" r="5"/>
+<path d="M360 -20V120L400 160V520L360 560V920"/><circle cx="400" cy="340" r="5"/>
+<path d="M1020 -20V240L1060 280V620L1020 660V920"/><circle cx="1060" cy="450" r="5"/>
+<path class="pulse" d="M-20 150H230L270 190H560L600 150H940L980 110H1460"/>
+<path class="pulse b" d="M-20 700H300L340 660H780L820 700H1200L1240 740H1460"/>
+</svg>
+<header class="board-head">
+<div class="logo">
+<div class="silk-small">MCP control plane · agent sessions</div>
+<h1>SWITCHBOARD<span class="rev" id="ver">v</span></h1>
+</div>
+<div class="leds">
+<div class="led-wrap"><i class="led led-pwr"></i><span>PWR</span></div>
+<div class="led-wrap"><i class="led led-act" id="led"></i><span>ACT</span></div>
+</div>
+<dl class="head-facts">
+<div><dt>uptime</dt><dd id="uptime">–</dd></div>
+<div><dt>auth</dt><dd id="auth">–</dd></div>
+<div class="refresh" id="refresh"><dt>feed</dt><dd><i class="dot"></i><span id="refreshText">connecting</span></dd></div>
+</dl>
+<ul class="summary" id="kpis" aria-label="Summary"></ul>
+</header>
+<div id="banner" class="banner" hidden></div>
+<section class="board" id="claudeLogin" style="margin-bottom:16px" hidden>
+<div class="part wide">
+<div class="refdes">J0 · claude login</div>
+<div class="lg-list" id="lgList"></div>
+</div>
+</section>
+<section class="board" id="machines" style="margin-bottom:16px" hidden>
+<div class="part wide">
+<div class="refdes">J5 · machines</div>
+<div class="lg-list" id="mcList"></div>
+<div class="lg-steps" style="margin-top:12px">
+<p>Add a machine: paste the address and code it shows.</p>
+<form id="mcForm"><input name="address" placeholder="Address" aria-label="Machine address" autocomplete="off" autocapitalize="off" spellcheck="false" required><input name="code" placeholder="Code" aria-label="Code" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="lg-btn primary" type="submit">Add</button></form>
+<p class="lg-msg" id="mcMsg" role="status"></p>
+</div>
+</div>
+</section>
+<main class="board" id="main"><div class="empty" style="grid-column:1/-1">Loading…</div></main>
+<section class="board" style="margin-top:16px">
+<div class="part wide">
+<div class="refdes">J4 · tools &amp; connections</div>
+<nav class="tabs" id="tabs" role="tablist" aria-label="Sections"></nav>
+<div id="tabbody"></div>
+</div>
+</section>
+<footer class="board-foot">switchboard · polling every 3 s · paused while hidden</footer>
+<div id="scrim"></div>
+<aside id="drawer" role="dialog" aria-modal="true" aria-label="Session detail">
+<div class="dh" id="dhead"></div>
+<div class="db" id="dbody">
+<div id="dmeta"></div>
+<div id="dpending"></div>
+<div id="dsubs"></div>
+<div id="dqueue"></div>
+<div class="sublab">Timeline</div>
+<div class="note" id="dnote"></div>
+<ol class="tl" id="timeline"></ol>
+</div>
+</aside>
+<script>
+(function () {
+  "use strict";
+  var POLL_MS = 3000;
+  var INACTIVE_KEY = "switchboard.inactiveOpen";
+  var INACTIVE_LIMIT = 5;
+  var LIVE_GROUPS = ["waiting", "working"];
+  var CLOSED_NOTE = "Showing the 100 most recent closed sessions.";
+  var GROUPS = [
+    { id: "waiting", label: "Waiting on you", states: ["waiting"] },
+    { id: "working", label: "Working", states: ["working", "starting"] },
+    { id: "idle", label: "Idle", states: ["idle"] },
+    { id: "parked", label: "Parked", states: ["parked"] },
+    { id: "failed", label: "Failed", states: ["failed"] },
+    { id: "closed", label: "Closed", states: ["closed"] }
+  ];
+  var TABS = [["tools", "Tools"], ["connections", "Connections"]];
+  function tabList() { return state && state.archive ? TABS.concat([["archive", "Archive"]]) : TABS; }
+  var archUi = { q: "", results: null, viewing: null, summary: null, error: null };
+
+  var state = null;
+  var mcp = null;
+  var mcpError = null;
+  var skew = 0;
+  var tab = "tools";
+  var rawTools = false;
+  var closedOpen = false;
+  var inactiveOpen = readInactiveOpen();
+  var costOpen = false;
+  var lastKey = "";
+  var timer = null;
+  var busy = false;
+  var drawer = { name: null, lastSeq: 0, seen: {}, tools: {}, loaded: false, truncated: false, missing: false };
+
+  function $(id) { return document.getElementById(id); }
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v === null || v === undefined || v === false) return;
+        if (k === "class") el.className = v;
+        else if (k === "text") el.textContent = v;
+        else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+        else el.setAttribute(k, v === true ? "" : String(v));
+      });
+    }
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) c.forEach(function (x) { add(el, x); });
+    else if (typeof c === "string" || typeof c === "number") el.appendChild(document.createTextNode(String(c)));
+    else el.appendChild(c);
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+
+  function nowMs() { return Date.now() + skew; }
+  function dur(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return s + "s";
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + "m";
+    var hh = Math.floor(m / 60);
+    if (hh < 48) return hh + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+    return Math.floor(hh / 24) + "d " + (hh % 24) + "h";
+  }
+  function ago(iso) { return dur(nowMs() - Date.parse(iso)) + " ago"; }
+  function until(iso) {
+    var d = Date.parse(iso) - nowMs();
+    return d <= 0 ? "expired" : "in " + dur(d);
+  }
+  function clock(iso) { return new Date(iso).toLocaleTimeString([], { hour12: false }); }
+  function fullTime(iso) { return new Date(iso).toLocaleString(); }
+  function hostOf(id) {
+    try { return new URL(id).host; } catch (e) { return id; }
+  }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+
+  function driverOf(agentId) {
+    var a = state && state.agents.filter(function (x) { return x.id === agentId; })[0];
+    return a ? a.driver : "";
+  }
+  function agentBadge(id) {
+    var d = driverOf(id);
+    return h("span", { class: "badge drv-" + d, title: d ? "driver: " + d : "" }, id);
+  }
+  function pill(st, down) { return h("span", { class: "pill s-" + st, title: down ? "its machine is not answering; last known state" : null }, down ? st + " · unreachable" : st); }
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) {
+          var e = new Error(j.message || "HTTP " + res.status);
+          e.status = res.status;
+          throw e;
+        }
+        return j;
+      });
+    });
+  }
+
+  var answerState = {};
+
+  function answerUi(session, p) {
+    var st = answerState[p.id] || (answerState[p.id] = {});
+    var choices = answerChoices(p);
+    var msg = h("div", { class: "ans-msg" + (st.err ? " err" : "") });
+    var buttons = [];
+    var input = null;
+    var sendText = null;
+    function controls() { return buttons.concat(sendText ? [sendText] : []); }
+    function paint() {
+      var armed = st.armed !== undefined && Date.now() < st.until ? st.armed : undefined;
+      buttons.forEach(function (b, i) {
+        var on = armed === i;
+        b.textContent = on ? "Tap again to confirm: " + choices[i].label : choices[i].label;
+        b.classList.toggle("armed", on);
+      });
+      controls().forEach(function (b) { b.disabled = !!(st.sending || st.sent); });
+      if (input) input.disabled = !!(st.sending || st.sent);
+      msg.className = "ans-msg" + (st.err ? " err" : "");
+      msg.textContent = st.sending ? "Sending…" : st.sent ? "Sent: " + st.sent : st.err ? "Not sent: " + st.err : "";
+    }
+    function send(answer, label) {
+      st.armed = undefined;
+      st.sending = true;
+      st.err = null;
+      paint();
+      postJson("/dashboard/api/sessions/" + encodeURIComponent(session) + "/respond", { request: p.id, answer: answer })
+        .then(function () {
+          st.sending = false;
+          st.sent = label;
+          paint();
+          if (drawer.name === session) { drawer.pendingKey = null; fetchDetail().catch(function () {}); }
+          lastKey = "";
+          tick();
+        }, function (err) {
+          st.sending = false;
+          st.err = err.message;
+          paint();
+        });
+    }
+    if (choices) {
+      buttons = choices.map(function (c, i) {
+        return h("button", {
+          type: "button", class: "ans-btn" + (c.kind ? " k-" + c.kind : ""),
+          onclick: function () {
+            if (st.sending || st.sent) return;
+            if (st.armed !== i || Date.now() >= st.until) {
+              st.armed = i;
+              st.until = Date.now() + 6000;
+              paint();
+              setTimeout(paint, 6050);
+              return;
+            }
+            send(c.answer, c.label);
+          }
+        }, c.label);
+      });
+    }
+    if (p.kind === "question") {
+      input = h("input", {
+        type: "text", class: "ans-text", "aria-label": "Type an answer",
+        placeholder: p.questions.length > 1 ? "Type answers, separated by ;" : "Type an answer",
+        oninput: function (e) { st.draft = e.target.value; },
+        onkeydown: function (e) { if (e.key === "Enter") { e.preventDefault(); sendText.click(); } }
+      });
+      input.value = st.draft || "";
+      sendText = h("button", {
+        type: "button", class: "ans-btn ans-send",
+        onclick: function () {
+          var t = (input.value || "").trim();
+          if (!t || st.sending || st.sent) return;
+          send(t, t);
+        }
+      }, "Send answer");
+    }
+    paint();
+    return h("div", {
+      class: "answers", "data-answers": p.id,
+      onclick: function (e) { e.stopPropagation(); },
+      onkeydown: function (e) { e.stopPropagation(); }
+    }, buttons, input ? h("div", { class: "ans-row" }, input, sendText) : null, msg);
+  }
+
+  function answerChoices(p) {
+    if (p.kind === "approval") {
+      return p.options.map(function (o) { return { label: o.label, answer: o.id, kind: o.kind }; });
+    }
+    var q = p.questions[0];
+    if (p.questions.length !== 1 || q.multiSelect || !q.options.length) return null;
+    return q.options.map(function (o) { return { label: o.label, answer: o.label }; });
+  }
+
+  function syncTimelineAnswers() {
+    var cur = drawer.detail && drawer.detail.state === "waiting" ? drawer.detail.pending : null;
+    Array.prototype.forEach.call($("timeline").querySelectorAll("[data-req]"), function (el) {
+      var live = cur && el.getAttribute("data-req") === cur.id;
+      var existing = el.querySelector(".answers");
+      if (!live) { if (existing) existing.remove(); return; }
+      if (existing) return;
+      var box = el.querySelector(".pending");
+      if (box) box.insertBefore(answerUi(drawer.name, cur), box.querySelector("details.fold"));
+    });
+  }
+
+  function pendingBlock(p, compact, session) {
+    var box = h("div", { class: "pending", "data-req-id": p.id });
+    if (p.kind === "approval") {
+      box.appendChild(h("div", { class: "pending-h" }, "Approval needed · ", h("code", null, p.tool)));
+      box.appendChild(h("div", { class: "pending-q", text: p.summary }));
+      if (!compact) {
+        box.appendChild(h("ul", { class: "optlist" }, p.options.map(function (o) {
+          return h("li", null, o.label, h("small", null, o.kind + " · id " + o.id));
+        })));
+      }
+      if (session) box.appendChild(answerUi(session, p));
+      if (!compact && p.input !== undefined) {
+        box.appendChild(h("details", { class: "fold" }, h("summary", null, "tool input"), h("pre", { class: "box", text: JSON.stringify(p.input, null, 2) })));
+      }
+      return box;
+    }
+    var qs = compact ? p.questions.slice(0, 1) : p.questions;
+    box.appendChild(h("div", { class: "pending-h" }, "Question" + (p.questions.length > 1 ? "s" : "") + " for you"));
+    qs.forEach(function (q) {
+      box.appendChild(h("div", { class: "pending-q" }, q.header ? h("b", null, q.header + " — ") : null, q.question));
+      if (q.multiSelect) box.appendChild(h("div", { class: "sub" }, "more than one allowed"));
+      if (!compact || !answerChoices(p)) {
+        box.appendChild(h("ul", { class: "optlist" }, q.options.map(function (o, i) {
+          return h("li", null, (i + 1) + ". " + o.label, o.description ? h("small", null, o.description) : null);
+        })));
+      }
+    });
+    if (compact && p.questions.length > 1) box.appendChild(h("div", { class: "sub" }, "+" + (p.questions.length - 1) + " more; open the session to read them all"));
+    if (session) box.appendChild(answerUi(session, p));
+    return box;
+  }
+
+  function jumpToWaiting() {
+    var g = document.querySelector(".board-group.g-waiting");
+    if (g) g.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function sessionByName(name) {
+    return state && state.sessions.filter(function (s) { return s.name === name; })[0];
+  }
+
+  function part(ref, cls, children) {
+    var el = h("section", { class: "part " + (cls || "") }, h("div", { class: "refdes" }, ref));
+    add(el, children);
+    return el;
+  }
+  function sublab(text, count) {
+    return h("div", { class: "sublab" }, text, count !== undefined ? h("span", { class: "count" }, count) : null);
+  }
+  function openSession(n) { location.hash = "#session/" + encodeURIComponent(n); }
+
+  function subsBadge(s) {
+    var n = s.subagents ? s.subagents.running : 0;
+    return n > 0 ? h("span", { class: "badge b-subs", title: "subagents running now" }, plural(n, "subagent") + " running") : null;
+  }
+
+  function subTree(s) {
+    var list = s.runningSubagents || [];
+    if (!list.length) return null;
+    var more = (s.subagents ? s.subagents.running : 0) - list.length;
+    var items = list.map(function (a) {
+      var meta = [a.agentType, a.model].filter(Boolean).join(" · ");
+      return h("div", { class: "sbr" },
+        h("div", { class: "sbox", title: (a.description || "subagent") + " · started " + fullTime(a.startedAt) },
+          h("div", { class: "sb-d" }, a.description || "subagent"),
+          h("div", { class: "sb-m" },
+            meta ? h("span", null, meta) : null,
+            h("span", null, "running " + dur(Math.max(0, nowMs() - Date.parse(a.startedAt)))))));
+    });
+    if (more > 0) items.push(h("div", { class: "sbr" }, h("div", { class: "smore" }, "+" + more + " more")));
+    return h("div", { class: "stree", role: "list", "aria-label": "running subagents" }, items);
+  }
+
+  function queuedBadge(s) {
+    return s.queued > 0 ? h("span", { class: "badge b-queued", title: "messages waiting for the next turn" }, s.queued + " queued") : null;
+  }
+
+  function isExecuting(s) {
+    return s.state === "working" || s.state === "starting" || (s.subagents && s.subagents.running > 0 && s.state !== "closed");
+  }
+
+  function nowRow(s) {
+    var last = s.activity.length ? s.activity[s.activity.length - 1] : s.lastActivity;
+    return h("div", {
+      class: "nrow st-" + s.state, role: "button", tabindex: "0",
+      "aria-label": "Open session " + s.name,
+      onclick: function () { openSession(s.name); },
+      onkeydown: function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSession(s.name); }
+      }
+    },
+      h("span", { class: "livedot" + (s.live ? " on" : "") }),
+      h("span", { class: "name" }, s.name),
+      agentBadge(s.agent),
+      pill(s.state, s.unreachable),
+      subsBadge(s),
+      queuedBadge(s),
+      h("span", { class: "sp" }),
+      h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt))),
+      h("div", { class: "sub" }, s.title),
+      last ? h("div", { class: "act" }, last) : null,
+      subTree(s),
+      s.state === "waiting" && s.pending ? pendingBlock(s.pending, true, s.name) : null);
+  }
+
+  function waitingCounter(cls, waiting, children) {
+    if (!(waiting > 0)) return h("div", { class: cls }, children);
+    return h("button", {
+      type: "button", class: cls + " jump", "aria-label": "Show the sessions waiting on you",
+      onclick: jumpToWaiting
+    }, children);
+  }
+
+  function renderNow(root) {
+    var c = state.counts;
+    var waiting = c.byState.waiting;
+    var busy = state.sessions.filter(function (s) { return isExecuting(s) || s.state === "waiting"; })
+      .sort(function (a, b) {
+        var wa = a.state === "waiting" ? 0 : 1, wb = b.state === "waiting" ? 0 : 1;
+        if (wa !== wb) return wa - wb;
+        var d = (b.subagents ? b.subagents.running : 0) - (a.subagents ? a.subagents.running : 0);
+        return d !== 0 ? d : Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      });
+    var kids = [h("div", { class: "now" },
+      h("div", { class: "big" + (c.executing > 0 ? " on" : "") }, h("b", null, c.executing), h("span", null, c.executing === 1 ? "session working now" : "sessions working now")),
+      h("div", { class: "big" + (c.subagentsRunning > 0 ? " on" : "") }, h("b", null, c.subagentsRunning), h("span", null, c.subagentsRunning === 1 ? "subagent running" : "subagents running")),
+      waitingCounter("big" + (waiting > 0 ? " hot" : ""), waiting, [h("b", null, waiting), h("span", null, "waiting on you")]))];
+    kids.push(busy.length
+      ? h("div", { class: "nowlist" }, busy.map(nowRow))
+      : h("div", { class: "empty", style: "margin-top:12px" }, "Nothing is executing right now."));
+    if (state.draining) kids.unshift(h("div", { class: "drainnote" }, "switchboard is restarting: running turns are finishing, new messages are queued and new sessions are refused until it is back."));
+    root.appendChild(part("LIVE · executing now", "wide", kids));
+  }
+
+  function sessionCard(s) {
+    var last = s.activity.length ? s.activity[s.activity.length - 1] : s.lastActivity;
+    return h("div", {
+      class: "scard st-" + s.state, role: "button", tabindex: "0",
+      "aria-label": "Open session " + s.name,
+      onclick: function () { openSession(s.name); },
+      onkeydown: function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSession(s.name); }
+      }
+    },
+      h("div", { class: "row" },
+        h("span", { class: "livedot" + (s.live ? " on" : ""), title: s.live ? "process running" : "no process" }),
+        h("span", { class: "name" }, s.name),
+        agentBadge(s.agent),
+        pill(s.state, s.unreachable),
+        subsBadge(s),
+        queuedBadge(s),
+        h("span", { class: "sp" }),
+        h("span", { class: "age", title: "updated " + fullTime(s.updatedAt) }, dur(nowMs() - Date.parse(s.updatedAt)))),
+      h("div", { class: "title" }, s.title),
+      h("div", { class: "sub mono" }, s.workspace + (s.model ? " · " + s.model : "") + (s.owner ? " · " + s.owner : "")),
+      last ? h("div", { class: "act" }, last) : null,
+      subTree(s),
+      s.state === "waiting" && s.pending ? pendingBlock(s.pending, true, s.name) : null);
+  }
+
+  function renderHeader() {
+    $("ver").textContent = "v" + state.version;
+    $("uptime").textContent = dur(state.uptimeSeconds * 1000);
+    $("auth").textContent = state.config.auth.login + (state.viewer.email ? " · " + state.viewer.email : "");
+  }
+
+  function kpi(cls, n, label, extra, onclick) {
+    var body = [h("span", null, label), h("b", null, n, extra || null)];
+    if (!onclick) return h("li", { class: cls }, body);
+    return h("li", { class: cls }, h("button", { type: "button", class: "kbtn", "aria-label": n + " " + label + ": show them", onclick: onclick }, body));
+  }
+
+  function renderKpis() {
+    var c = state.counts, b = c.byState;
+    var waiting = b.waiting;
+    var kp = $("kpis");
+    kp.className = "summary" + (waiting > 0 ? " hot" : "");
+    clear(kp);
+    add(kp, [
+      kpi("k-live", c.live, "live agents", h("small", null, " / " + c.maxLive)),
+      kpi("k-working", c.executing, "working"),
+      kpi("k-subs", c.subagentsRunning, "subagents"),
+      kpi("k-waiting" + (waiting > 0 ? " hot" : ""), waiting, "waiting on you", null, waiting > 0 ? jumpToWaiting : null),
+      kpi("k-idle", b.idle, "idle"),
+      kpi("k-parked", b.parked, "parked"),
+      kpi("k-failed" + (b.failed > 0 ? " on" : ""), b.failed, "failed"),
+      kpi("k-total", c.total, "total sessions")
+    ]);
+    document.title = (waiting > 0 ? "(" + waiting + ") " : "") + "switchboard";
+  }
+
+  function priceText(m) {
+    if (m.inputPrice === undefined && m.outputPrice === undefined) return "no published price";
+    var f = function (n) { return n === undefined ? "?" : "$" + (n >= 0.01 ? n.toFixed(2) : String(Number(n.toFixed(4)))); };
+    return f(m.inputPrice) + " in / " + f(m.outputPrice) + " out per M tokens";
+  }
+
+  var modelUi = {};
+  var flipped = {};
+
+  var TAG_AXES = [
+    { key: "coding", tag: "webdev" },
+    { key: "terminal", tag: "terminal" },
+    { key: "reasoning", tag: "reasoning" },
+    { key: "intelligence", tag: "intel" },
+    { key: "speed", tag: "speed" }
+  ];
+
+  function boardAxes() {
+    var seen = {};
+    ((state.benchmarks && state.benchmarks.boards) || []).forEach(function (b) {
+      (b.axes || [b.axis]).forEach(function (x) { seen[x] = true; });
+    });
+    return seen;
+  }
+
+  function rankText(m) {
+    var r = m.ranks || {};
+    var present = boardAxes();
+    if (!TAG_AXES.some(function (a) { return r[a.key]; })) return "";
+    var parts = [];
+    TAG_AXES.forEach(function (a) {
+      if (r[a.key]) parts.push("#" + r[a.key] + " " + a.tag);
+      else if (present[a.key]) parts.push(a.tag + ": no data");
+    });
+    if (r.value) parts.push("#" + r.value + " value");
+    return parts.join(" · ");
+  }
+
+  function terminalText(t) {
+    return t.accuracy.toFixed(1) + "% (" + t.agent + (t.effort ? ", " + t.effort : "") + ")";
+  }
+
+  function rankTitle(m) {
+    var b = m.bench || {};
+    var parts = [];
+    if (b.coding) parts.push("Coding, LMArena WebDev " + Math.round(b.coding.rating) + " (" + b.coding.arenaName + ")");
+    if (b.terminal) parts.push("Coding, Terminal-Bench " + terminalText(b.terminal));
+    if (b.intelligence) parts.push("Intelligence Index " + b.intelligence.score + " (" + b.intelligence.name + ")");
+    if (b.speed) parts.push(b.speed.tokensPerSecond.toFixed(0) + " tok/s");
+    return parts.join(" · ");
+  }
+
+  function setDefaultModel(agentId, model) {
+    modelUi[agentId] = { busy: model === null ? "reset" : model };
+    lastKey = "";
+    render();
+    postJson("/dashboard/api/agents/" + encodeURIComponent(agentId) + "/default-model", { model: model })
+      .then(function () {
+        delete modelUi[agentId];
+        lastKey = "";
+        return fetchState();
+      }, function (err) {
+        modelUi[agentId] = { err: err.message };
+        lastKey = "";
+        render();
+      });
+  }
+
+  function modelRow(m, a) {
+    var none = m.inputPrice === undefined && m.outputPrice === undefined;
+    var ui = modelUi[a.id] || {};
+    var canEdit = state.viewer && !state.viewer.restricted;
+    var title = m.priceSource === "config" ? "price from config" : m.priceSource ? "price from " + m.priceSource + (m.pricedAt ? ", fetched " + fullTime(m.pricedAt) : "") : "";
+    return h("div", { class: "mdl" + (m.default ? " def" : "") },
+      h("div", { class: "mh" },
+        m.label ? h("span", { class: "ml" }, m.label) : null,
+        h("code", { class: "mi" }, m.id),
+        m.default ? h("span", { class: "badge b-default" }, "★ default") : null,
+        h("span", { class: "mp" + (none ? " none" : ""), title: title }, priceText(m)),
+        canEdit && !m.default ? h("button", {
+          class: "mk", type: "button", disabled: !!ui.busy,
+          "aria-label": "Make " + m.id + " the default model for " + a.id,
+          onclick: function (e) { e.stopPropagation(); setDefaultModel(a.id, m.id); }
+        }, ui.busy === m.id ? "Saving…" : "Make default") : null),
+      state.benchmarks ? h("div", { class: "mr" + (rankText(m) ? "" : " none"), title: rankTitle(m) }, rankText(m) || "no benchmark data") : null,
+      m.description ? h("div", { class: "md" }, m.description) : null,
+      m.notes ? h("div", { class: "mn" }, m.notes) : null);
+  }
+
+  var AXES = [
+    { key: "coding", name: "WebDev", score: function (m) { return m.bench && m.bench.coding ? m.bench.coding.rating : undefined; } },
+    { key: "terminal", name: "Terminal", score: function (m) { return m.bench && m.bench.terminal ? m.bench.terminal.accuracy : undefined; } },
+    { key: "reasoning", name: "Reasoning", score: function (m) { return m.bench && m.bench.reasoning ? m.bench.reasoning.rating : undefined; } },
+    { key: "intelligence", name: "Intelligence", score: function (m) { return m.bench && m.bench.intelligence ? m.bench.intelligence.score : undefined; } },
+    { key: "speed", name: "Speed", score: function (m) { return m.bench && m.bench.speed ? m.bench.speed.tokensPerSecond : undefined; } },
+    { key: "value", name: "Value", score: function (m) { return m.valueScore; } }
+  ];
+  var LEADERBOARD = "https://lmarena.ai/leaderboard";
+  var AA_SITE = "https://artificialanalysis.ai";
+
+  function axisPct(models, axis) {
+    var vals = models.map(axis.score).filter(function (v) { return v !== undefined; });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    return function (m) {
+      var v = axis.score(m);
+      if (v === undefined) return null;
+      return hi === lo ? 100 : 12 + 88 * (v - lo) / (hi - lo);
+    };
+  }
+
+  function chartRow(m, pcts, axes) {
+    return h("div", { class: "bc-row" },
+      h("div", { class: "bc-name", title: m.id }, m.label || m.id),
+      h("div", { class: "bc-bars" }, axes.map(function (axis) {
+        var pct = pcts[axis.key](m);
+        var rank = m.ranks && m.ranks[axis.key];
+        if (pct === null) return h("div", { class: "bc-line none" }, "no data");
+        var tps = axis.key === "speed" ? Math.round(m.bench.speed.tokensPerSecond) + " tok/s"
+          : axis.key === "terminal" ? Math.round(m.bench.terminal.accuracy) + "%" : "";
+        var tip = axis.key === "terminal" ? terminalText(m.bench.terminal) : tps;
+        return h("div", { class: "bc-line", title: axis.name + (rank ? " #" + rank : "") + (tip ? " · " + tip : "") },
+          h("div", { class: "bc-track" }, h("div", { class: "bc-bar c-" + axis.key, style: "width:" + pct.toFixed(1) + "%" })),
+          tps ? h("span", { class: "bc-tps" }, tps) : null,
+          h("span", { class: "bc-rk" }, rank ? "#" + rank : ""));
+      })));
+  }
+
+  function benchChart(models) {
+    var boards = state.benchmarks.boards;
+    if (!boards.length) return h("p", { class: "note", style: "margin:4px 0 0" }, "Benchmark data not loaded yet.");
+    var has = function (axis) { return boards.some(function (b) { return b.axes.indexOf(axis) >= 0; }); };
+    var axes = AXES.filter(function (axis) { return axis.key === "value" ? has("coding") || has("reasoning") : has(axis.key); });
+    var pcts = {};
+    axes.forEach(function (axis) { pcts[axis.key] = axisPct(models, axis); });
+    var asOf = function (axis) {
+      var b = boards.filter(function (x) { return (x.axes || [x.axis]).indexOf(axis) >= 0; })[0];
+      return b && b.published ? " (" + b.published + ")" : "";
+    };
+    var link = function (href, text) {
+      return h("a", { href: href, target: "_blank", rel: "noopener", onclick: function (e) { e.stopPropagation(); } }, text);
+    };
+    var sources = [];
+    var addSource = function (parts) { if (sources.length) sources.push(" · "); sources.push(parts); };
+    if (has("coding")) addSource(["WebDev coding: ", link(LEADERBOARD, "LMArena"), " WebDev" + asOf("coding")]);
+    var tb = boards.filter(function (b) { return b.axes.indexOf("terminal") >= 0; })[0];
+    if (tb) addSource(["Terminal coding: ", link(tb.url, tb.label), asOf("terminal") + ", best agent run of the exact model"]);
+    if (has("reasoning")) addSource(["Reasoning: ", link(LEADERBOARD, "LMArena"), " Text, Hard Prompts" + asOf("reasoning")]);
+    if (has("intelligence")) addSource(["Intelligence & speed: ", link(AA_SITE, "Artificial Analysis"), asOf("intelligence")]);
+    var fetched = boards.map(function (b) { return b.fetchedAt; }).sort().pop();
+    return [
+      h("div", { class: "bc-leg" }, axes.map(function (axis) { return h("span", null, h("i", { class: "c-" + axis.key }), axis.name); })),
+      models.map(function (m) { return chartRow(m, pcts, axes); }),
+      h("p", { class: "bc-note" },
+        sources,
+        (sources.length ? ". " : "") + "Value: rating above 1000 per blended $ (3:1 in:out). Ranks are within this list. Fetched " + fullTime(fetched) + ".")
+    ];
+  }
+
+  function toggleFlip(a, el) {
+    flipped[a.id] = !flipped[a.id];
+    el.classList.toggle("flipped", flipped[a.id]);
+    el.setAttribute("aria-pressed", flipped[a.id] ? "true" : "false");
+    lastKey = renderKey();
+  }
+
+  function modelList(a, models) {
+    var ui = modelUi[a.id] || {};
+    var configModel = a.configDefault ? models.filter(function (m) { return m.id === a.configDefault; })[0] : null;
+    var canEdit = state.viewer && !state.viewer.restricted;
+    var front = [
+      h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length + (state.benchmarks ? " · tap to compare" : "")),
+      models.map(function (m) { return modelRow(m, a); }),
+      canEdit && a.defaultOverridden ? h("button", {
+        class: "mreset", type: "button", disabled: !!ui.busy,
+        onclick: function (e) { e.stopPropagation(); setDefaultModel(a.id, null); }
+      }, ui.busy === "reset" ? "Resetting…" : "Reset to config default (" + ((configModel && configModel.label) || a.configDefault || "none") + ")") : null,
+      ui.err ? h("div", { class: "merr", role: "alert" }, "Not changed: " + ui.err) : null
+    ];
+    if (!state.benchmarks) return h("div", { class: "mdls" }, front);
+    var on = !!flipped[a.id];
+    var el = h("div", {
+      class: "mdls flip" + (on ? " flipped" : ""), role: "button", tabindex: "0", "aria-pressed": on ? "true" : "false",
+      onclick: function () { toggleFlip(a, el); },
+      onkeydown: function (e) {
+        if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        toggleFlip(a, el);
+      }
+    },
+      h("div", { class: "flip-in" },
+        h("div", { class: "face front" }, front),
+        h("div", { class: "face back" },
+          h("div", { class: "lab", style: "margin-bottom:4px" }, "models · " + models.length + " · tap to flip back"),
+          benchChart(models))));
+    return el;
+  }
+
+  function agentChip(a, i) {
+    var models = state.catalog[a.id] || [];
+    var chips = a.liveSessions.map(function (n) {
+      var s = sessionByName(n);
+      return h("button", {
+        class: "chip s-" + (s ? s.state : "idle"), type: "button",
+        onclick: function () { openSession(n); }
+      }, h("span", { class: "cs" }), n);
+    });
+    return h("article", { class: "ic" },
+      h("div", { class: "ic-body" },
+        h("div", { class: "refdes2" }, "U" + (i + 1) + " · " + a.driver + " · " + a.id),
+        h("div", { class: "ic-top" },
+          h("div", { class: "ic-name" }, a.id, a.default ? h("span", { class: "badge b-default" }, "default") : null, a.unreachable ? h("span", { class: "badge b-down" }, "unreachable") : null),
+          h("div", { class: "ic-live" + (a.live > 0 ? " on" : "") }, h("b", null, a.live), h("span", null, a.live === 1 ? "live session" : "live sessions"))),
+        h("div", { class: "ic-spec" }, h("i", null, "driver "), a.driver, h("i", null, " · "), a.model || "model: agent default",
+          a.host ? [h("i", null, " · host "), a.host] : null),
+        a.description ? h("p", { class: "desc" }, a.description) : null,
+        chips.length ? h("div", { class: "chips" }, chips) : null,
+        models.length ? modelList(a, models) : null));
+  }
+
+  function renderAgents(root) {
+    var kids = [h("div", { class: "agents" }, state.agents.map(agentChip))];
+    if (!Object.keys(state.catalog).length) {
+      kids.push(h("p", { class: "note" }, "No model catalogs configured. Add [[agents.<id>.models]] entries to choose models per agent."));
+    } else {
+      var fetched = [];
+      Object.keys(state.catalog).forEach(function (id) {
+        state.catalog[id].forEach(function (m) { if (m.pricedAt) fetched.push(m.pricedAt); });
+      });
+      fetched.sort();
+      kids.push(h("p", { class: "note" }, "Prices are list prices per million tokens from the providers' pricing pages, for comparison only" +
+        (fetched.length ? " (latest fetch " + fullTime(fetched[fetched.length - 1]) + ")." : ".")));
+    }
+    kids.push(sublab("Workspaces", state.workspaces.length));
+    kids.push(h("div", { class: "wsrow" }, state.workspaces.map(function (w) {
+      return h("div", { class: "wchip" }, h("i", { class: "pin" }),
+        h("div", { class: "wn" }, w.id, w.default ? h("span", { class: "badge b-default" }, "default") : null, w.unreachable ? h("span", { class: "badge b-down" }, "unreachable") : null),
+        h("div", { class: "wp" }, (w.host ? w.host + ":" : "") + w.path),
+        w.description ? h("div", { class: "wd" }, w.description) : null);
+    })));
+    root.appendChild(part("J1 · available agents", "wide", kids));
+    root.lastChild.firstChild.appendChild(h("span", { class: "count" }, state.agents.length + " ready"));
+  }
+
+  function groupOf(s) {
+    if (s.state === "idle" && isExecuting(s)) return "working";
+    for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].states.indexOf(s.state) >= 0) return GROUPS[i].id;
+    return "idle";
+  }
+
+  function readInactiveOpen() {
+    try { return localStorage.getItem(INACTIVE_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function writeInactiveOpen(v) {
+    try { localStorage.setItem(INACTIVE_KEY, v ? "1" : "0"); } catch (e) {}
+  }
+
+  function toggleInactive() {
+    inactiveOpen = !inactiveOpen;
+    writeInactiveOpen(inactiveOpen);
+    var y = window.scrollY;
+    lastKey = "";
+    render();
+    window.scrollTo(0, y);
+  }
+
+  function renderSessions(root) {
+    var sessions = state.sessions.slice().sort(function (a, b) {
+      var d = (b.subagents ? b.subagents.running : 0) - (a.subagents ? a.subagents.running : 0);
+      return d !== 0 ? d : Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+    });
+    var total = state.counts.byState;
+    var inactive = sessions.filter(function (s) { return LIVE_GROUPS.indexOf(groupOf(s)) < 0; })
+      .sort(function (a, b) { return Date.parse(b.updatedAt) - Date.parse(a.updatedAt); });
+    var collapsed = inactive.length > INACTIVE_LIMIT && !inactiveOpen;
+    var shown = {};
+    inactive.slice(0, INACTIVE_LIMIT).forEach(function (s) { shown[s.name] = true; });
+    var live = [];
+    var rest = [];
+    GROUPS.forEach(function (g) {
+      var all = sessions.filter(function (s) { return groupOf(s) === g.id; });
+      if (!all.length) return;
+      var isLive = LIVE_GROUPS.indexOf(g.id) >= 0;
+      var list = collapsed && !isLive ? all.filter(function (s) { return shown[s.name]; }) : all;
+      if (!list.length) return;
+      var count = g.id === "closed" ? total.closed : all.length;
+      var grid = h("div", { class: "grid" }, list.map(sessionCard));
+      var node;
+      if (g.id === "closed" && !collapsed) {
+        node = h("details", { class: "closed", ontoggle: function (e) { closedOpen = e.target.open; } },
+          h("summary", null, "Closed (" + count + ")"), grid);
+        if (closedOpen) node.open = true;
+        if (count > list.length) node.appendChild(h("p", { class: "note" }, CLOSED_NOTE));
+      } else {
+        node = h("div", { class: "board-group g-" + g.id },
+          h("div", { class: "gh2 s-" + g.states[0] }, g.label, h("span", { class: "count" }, count)), grid);
+      }
+      (isLive ? live : rest).push(node);
+    });
+    var kids = live.slice();
+    if (rest.length) {
+      kids.push(h("div", { class: "sgroups inactive", id: "inactive-groups" }, rest));
+      if (inactive.length > INACTIVE_LIMIT) {
+        kids.push(h("button", {
+          type: "button", class: "more", id: "inactive-toggle",
+          "aria-expanded": inactiveOpen ? "true" : "false", "aria-controls": "inactive-groups",
+          onclick: toggleInactive
+        }, inactiveOpen ? "Show less" : "Show " + (inactive.length - INACTIVE_LIMIT) + " more"));
+      }
+    }
+    if (!kids.length) kids.push(h("div", { class: "empty" }, "No sessions yet. They appear here when a client calls start."));
+    var p = part("J3 · session board", "wide", kids.length && !kids[0].classList.contains("empty") ? h("div", { class: "sgroups" }, kids) : kids);
+    p.firstChild.appendChild(h("span", { class: "count" }, plural(state.counts.total, "session")));
+    root.appendChild(p);
+  }
+
+  function typeOf(s) {
+    if (!s || typeof s !== "object") return "any";
+    if (s.enum) return "enum";
+    if (s.const !== undefined) return "const";
+    if (Array.isArray(s.type)) return s.type.join(" | ");
+    if (s.type === "array") return "array<" + typeOf(s.items) + ">";
+    var alt = s.anyOf || s.oneOf;
+    if (alt) return alt.map(typeOf).join(" | ");
+    return s.type || "any";
+  }
+  function constraintsOf(s) {
+    var c = [];
+    if (!s || typeof s !== "object") return c;
+    if (s.enum) s.enum.forEach(function (v) { c.push(String(v)); });
+    if (s.const !== undefined) c.push("= " + JSON.stringify(s.const));
+    if (s.minimum !== undefined) c.push("min " + s.minimum);
+    if (s.exclusiveMinimum !== undefined) c.push("> " + s.exclusiveMinimum);
+    if (s.maximum !== undefined) c.push("max " + s.maximum);
+    if (s.exclusiveMaximum !== undefined) c.push("< " + s.exclusiveMaximum);
+    if (s.minLength !== undefined) c.push("minLength " + s.minLength);
+    if (s.maxLength !== undefined) c.push("maxLength " + s.maxLength);
+    if (s.minItems !== undefined) c.push("minItems " + s.minItems);
+    if (s.maxItems !== undefined) c.push("maxItems " + s.maxItems);
+    if (s.pattern) c.push("pattern " + s.pattern);
+    if (s.format) c.push("format " + s.format);
+    if (s.default !== undefined) c.push("default " + JSON.stringify(s.default));
+    return c;
+  }
+
+  function schemaTable(schema) {
+    var props = schema && schema.properties ? Object.keys(schema.properties) : [];
+    if (!props.length) return h("p", { class: "sub" }, "No parameters.");
+    var required = (schema && schema.required) || [];
+    var body = h("tbody");
+    props.forEach(function (name) {
+      var p = schema.properties[name];
+      var req = required.indexOf(name) >= 0;
+      body.appendChild(h("tr", null,
+        h("td", { class: "p" }, name),
+        h("td", { "data-l": "type", class: "mono" }, typeOf(p)),
+        h("td", { "data-l": "required" }, h("span", { class: "badge " + (req ? "b-req" : "") }, req ? "required" : "optional")),
+        h("td", { "data-l": "constraints" }, h("div", { class: "cons" }, constraintsOf(p).map(function (x) { return h("span", null, x); }))),
+        h("td", { "data-l": "about" }, p.description || "")));
+    });
+    return h("table", { class: "schema" },
+      h("thead", null, h("tr", null, ["Param", "Type", "Required", "Constraints", "Description"].map(function (x) { return h("th", null, x); }))), body);
+  }
+
+  function money(n) {
+    if (!n) return "$0";
+    return "$" + (n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n.toFixed(3));
+  }
+  function compact(n) {
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+    return String(n);
+  }
+  function pct(u) { return Math.round(u * 100) + "%"; }
+  function tokenLine(t) {
+    return t.input || t.output ? compact(t.input) + " in / " + compact(t.output) + " out" : "";
+  }
+  function totalsCell(label, t) {
+    var tokens = tokenLine(t);
+    return h("td", { "data-l": label },
+      t.costUsd > 0 ? h("b", null, money(t.costUsd)) : (t.turns > 0 || tokens ? "—" : "·"),
+      tokens ? h("div", { class: "sub mono" }, tokens) : null);
+  }
+
+  function segGauge(u, status, label) {
+    var n = 24, on = u === undefined ? 0 : Math.max(u > 0 ? 1 : 0, Math.round(Math.min(1, u) * n));
+    var cells = [];
+    for (var i = 0; i < n; i++) cells.push(h("i", { class: i < on ? "on" : "" }));
+    return h("div", { class: "segs " + status, role: "img", "aria-label": label + " " + (u === undefined ? "unknown" : pct(u)) }, cells);
+  }
+
+  function gauge(w) {
+    var u = w.utilization;
+    return h("div", { class: "win" },
+      h("div", { class: "lab" }, w.label),
+      h("div", { class: "wh" },
+        h("span", { class: "pctn" }, u === undefined ? "—" : String(Math.round(u * 100)), u === undefined ? null : h("small", null, "%")),
+        h("span", { class: "gs " + w.status }, w.status),
+        h("span", { class: "sp" }),
+        w.resetsAt ? h("span", { class: "sub mono", title: fullTime(w.resetsAt) }, "resets " + until(w.resetsAt)) : null),
+      segGauge(u, w.status, w.label));
+  }
+
+  function renderClaudePlan(root, c) {
+    var exp = c.source === "probe" || c.probe;
+    var kids = [h("div", { class: "row" },
+      c.subscriptionType ? h("span", { class: "badge drv-claude" }, c.subscriptionType) : h("span", { class: "sub" }, "plan type unknown"),
+      exp ? h("span", { class: "badge b-exp", title: "uses an experimental SDK call" }, "experimental") : null)];
+    if (c.windows.length) c.windows.forEach(function (w) { kids.push(gauge(w)); });
+    else {
+      kids.push(h("p", { class: "desc" }, c.unavailable
+        ? "Plan limits do not apply to this account (API key or third-party provider)."
+        : "No plan data yet. It appears once a Claude session reports its limits" +
+          (c.probe ? ", or when the experimental probe next runs." : "; set [usage.claude] probe = true to fetch it on demand (experimental).")));
+    }
+    if (c.lastSeenAt) {
+      kids.push(h("div", { class: "row-line" }, h("span", { class: "lab" }, "source"),
+        h("b", { title: fullTime(c.lastSeenAt) }, (c.source === "probe" ? "probe (experimental)" : "live session") + " · " + ago(c.lastSeenAt))));
+    }
+    root.appendChild(part("U2 · claude · plan windows", "", kids));
+  }
+
+  function renderCost(root, u) {
+    var sum = function (k) { return u.agents.reduce(function (n, a) { return n + a[k].costUsd; }, 0); };
+    var hasClaude = u.agents.some(function (a) { return a.driver === "claude"; });
+    var head = function (cols) { return h("thead", null, h("tr", null, cols.map(function (x) { return h("th", null, x); }))); };
+    var body = h("tbody");
+    u.agents.forEach(function (a) {
+      body.appendChild(h("tr", null,
+        h("td", { "data-l": "agent" }, agentBadge(a.agent)),
+        totalsCell("today", a.today), totalsCell("7 days", a.week), totalsCell("all time", a.total)));
+    });
+    var kids = [
+      h("div", { class: "hero" }, money(sum("today"))),
+      h("div", { class: "hero-label" }, "today · all agents"),
+      h("div", { class: "facts", style: "grid-template-columns:1fr 1fr" },
+        h("div", null, h("b", null, money(sum("week"))), h("span", null, "7 days")),
+        h("div", null, h("b", null, money(sum("total"))), h("span", null, "all time"))),
+      hasClaude ? h("p", { class: "note" }, "API-equivalent cost (subscription usage, not a bill). Other agents show the cost they report, if any.") : null,
+      h("div", { style: "margin-top:12px" }, h("table", { class: "plain stack" }, head(["Agent", "Today", "7 days", "All time"]), body))
+    ];
+    root.appendChild(part("U3 · cost · api-equivalent", "", kids));
+    if (!u.sessions.length) return;
+    var sb = h("tbody");
+    u.sessions.forEach(function (s) {
+      sb.appendChild(h("tr", null,
+        h("td", { "data-l": "session" },
+          h("a", { class: "ext", href: "#session/" + encodeURIComponent(s.name) }, s.name),
+          h("div", { class: "sub" }, s.title)),
+        h("td", { "data-l": "agent" }, agentBadge(s.agent)),
+        totalsCell("today", s.today), totalsCell("7 days", s.week), totalsCell("all time", s.total)));
+    });
+    var det = h("details", { class: "fold", ontoggle: function (e) { costOpen = e.target.open; } },
+      h("summary", null, "Cost by session (" + u.sessions.length + ")"),
+      h("table", { class: "plain stack" }, head(["Session", "Agent", "Today", "7 days", "All time"]), sb));
+    if (costOpen) det.open = true;
+    root.lastChild.appendChild(det);
+  }
+
+  function renderOllama(root, o) {
+    var kids = [
+      h("div", { class: "row" },
+        o.plan ? h("span", { class: "badge drv-acp" }, o.plan) : h("span", { class: "sub" }, "plan unknown"),
+        h("span", { class: "badge b-exp", title: "ollama.com/api/me and /api/usage are undocumented and may change" }, "undocumented API")),
+      o.totalRequests !== undefined
+        ? [h("div", { class: "hero", style: "margin-top:12px" }, String(o.totalRequests), h("small", null, "req")), h("div", { class: "hero-label" }, "requests · last 7 days (UTC)")]
+        : null];
+    if (o.days.length) {
+      var max = Math.max.apply(null, o.days.map(function (d) { return d.requests; }).concat([1]));
+      kids.push(h("div", { class: "bars" }, o.days.map(function (d) {
+        return h("div", { class: "bar", title: d.date + " (UTC): " + d.requests + " requests" },
+          h("b", null, d.requests), h("i", { class: d.requests ? "" : "z", style: "height:" + Math.max(2, Math.round(d.requests / max * 74)) + "px" }));
+      })));
+      kids.push(h("div", { class: "barlab" }, o.days.map(function (d) { return h("span", null, d.date.slice(5)); })));
+    }
+    kids.push(h("div", { class: "row-line" }, h("span", { class: "lab" }, "status"),
+      o.fetchedAt ? h("b", { title: fullTime(o.fetchedAt) }, "fetched " + ago(o.fetchedAt)) : h("b", null, "not fetched yet")));
+    if (o.error) kids.push(h("p", { class: "note" }, "Could not refresh: " + o.error));
+    kids.push(h("p", { class: "note" }, "Quota percentage is not available via the API. ",
+      h("a", { class: "ext", href: "https://ollama.com/settings", target: "_blank", rel: "noopener noreferrer" }, "Open ollama.com/settings")));
+    root.appendChild(part("U4 · ollama · requests", "", kids));
+  }
+
+  function renderUsage(root) {
+    var u = state.usage;
+    if (u.claude) renderClaudePlan(root, u.claude);
+    renderCost(root, u);
+    if (u.ollama) renderOllama(root, u.ollama);
+  }
+
+  function renderTools(root) {
+    if (!mcp) {
+      root.appendChild(h("div", { class: "empty", style: "margin-top:12px" }, mcpError ? "Could not read the tool contract: " + mcpError : "Loading the tool contract…"));
+      return;
+    }
+    root.appendChild(h("div", { class: "row", style: "margin-top:14px" },
+      h("span", { class: "sub" }, plural(mcp.tools.length, "tool") + " exactly as an MCP client lists them"),
+      h("span", { class: "sp" }),
+      h("button", {
+        class: "tbtn", type: "button", "aria-pressed": rawTools ? "true" : "false",
+        onclick: function () { rawTools = !rawTools; lastKey = ""; render(); }
+      }, "Raw JSON")));
+    root.appendChild(sublab("Server instructions", mcp.instructions.length + " chars"));
+    root.appendChild(h("pre", { class: "box", text: mcp.instructions }));
+    root.appendChild(sublab("Tools", mcp.tools.length));
+    mcp.tools.forEach(function (t) {
+      var a = t.annotations || {};
+      var head = h("div", { class: "tool-h" },
+        h("span", { class: "name" }, t.name),
+        t.title ? h("span", { class: "tt" }, t.title) : null,
+        a.readOnlyHint ? h("span", { class: "badge b-ro" }, "read-only") : null,
+        a.destructiveHint ? h("span", { class: "badge b-destr" }, "destructive") : null,
+        a.idempotentHint ? h("span", { class: "badge" }, "idempotent") : null,
+        a.openWorldHint ? h("span", { class: "badge" }, "open-world") : null);
+      var body = rawTools
+        ? h("pre", { class: "box", style: "margin-top:10px", text: JSON.stringify(t, null, 2) })
+        : h("div", null, t.description ? h("p", { class: "desc", style: "color:var(--silk)" }, t.description) : null,
+          h("div", { class: "lab", style: "margin-top:12px" }, "Input"), schemaTable(t.inputSchema));
+      root.appendChild(h("div", { class: "tool" }, head, body));
+    });
+  }
+
+  function renderConnections(root) {
+    root.appendChild(sublab("Connected clients", state.grants.length));
+    if (!state.grants.length) {
+      var why = state.viewer.restricted ? "Not shown for restricted users."
+        : state.config.auth.login === "none" ? "Auth is off, so there are no OAuth clients." : "No active grants.";
+      root.appendChild(h("div", { class: "empty" }, why));
+    } else {
+      var body = h("tbody");
+      state.grants.forEach(function (g) {
+        body.appendChild(h("tr", null,
+          h("td", { "data-l": "client" }, h("b", null, g.clientName || hostOf(g.clientId)), h("div", { class: "sub mono" }, hostOf(g.clientId))),
+          h("td", { "data-l": "user" }, g.email),
+          h("td", { "data-l": "connected", title: fullTime(g.createdAt) }, ago(g.createdAt)),
+          h("td", { "data-l": "expires", title: fullTime(g.expiresAt) }, until(g.expiresAt))));
+      });
+      root.appendChild(h("table", { class: "plain stack" },
+        h("thead", null, h("tr", null, ["Client", "Signed in as", "Connected", "Expires"].map(function (x) { return h("th", null, x); }))), body));
+    }
+    var c = state.config;
+    root.appendChild(sublab("Configuration"));
+    var rows = [
+      ["listen", c.listen],
+      ["public_url", c.publicUrl || "—"],
+      ["max_wait", dur(c.maxWaitMs)],
+      ["idle_park_after", dur(c.idleParkAfterMs)],
+      ["max_live_sessions", String(c.maxLiveSessions)],
+      ["auth", c.auth.login + (c.auth.team ? " · team " + c.auth.team : "") + (c.auth.allowed ? " · " + plural(c.auth.allowed, "allowed email") : "") + (c.auth.email ? " · " + c.auth.email : "")],
+      ["notify", (c.notify.channels.length ? c.notify.channels.join(", ") : "none") + " · nag after " + dur(c.notify.nagAfterMs)]
+    ];
+    var kv = h("dl", { class: "kv" });
+    rows.forEach(function (r) { kv.appendChild(h("dt", null, r[0])); kv.appendChild(h("dd", null, r[1])); });
+    root.appendChild(kv);
+  }
+
+  function runSearch() {
+    if (!archUi.q) { archUi.results = null; archUi.error = null; lastKey = ""; render(); return; }
+    getJson("/dashboard/api/history?q=" + encodeURIComponent(archUi.q)).then(function (r) {
+      archUi.results = r.entries; archUi.error = null;
+    }, function (err) { archUi.error = err.message; }).then(function () { lastKey = ""; render(); });
+  }
+
+  function viewPast(e) {
+    if (e.state === "live") { openSession(e.session); return; }
+    getJson("/dashboard/api/history?session=" + encodeURIComponent(e.id)).then(function (r) {
+      archUi.viewing = e.id; archUi.summary = r.summary; archUi.error = null;
+    }, function (err) { archUi.error = err.message; }).then(function () { lastKey = ""; render(); });
+  }
+
+  function renderArchive(root) {
+    var input = h("input", { type: "search", value: archUi.q, placeholder: "Search past sessions", "aria-label": "Search past sessions" });
+    root.appendChild(sublab("Archive", state.archive.count));
+    root.appendChild(h("form", {
+      class: "searchbar",
+      onsubmit: function (e) { e.preventDefault(); archUi.q = input.value.trim(); runSearch(); }
+    }, input, h("button", { class: "tbtn", type: "submit" }, "Search")));
+    if (archUi.error) root.appendChild(h("p", { class: "note" }, archUi.error));
+    var list = archUi.results || state.archive.recent;
+    root.appendChild(sublab(archUi.results ? "Results" : "Newest", list.length));
+    if (!list.length) {
+      root.appendChild(h("div", { class: "empty" }, archUi.results ? "Nothing matches." : "Nothing archived yet."));
+    } else {
+      var body = h("tbody");
+      list.forEach(function (e) {
+        body.appendChild(h("tr", {
+          class: "pick", tabindex: "0", role: "button",
+          onclick: function () { viewPast(e); },
+          onkeydown: function (ev) { if (ev.key === "Enter") viewPast(e); }
+        },
+          h("td", { "data-l": "date", title: fullTime(e.created) }, e.created.slice(0, 10)),
+          h("td", { "data-l": "agent" }, agentBadge(e.agent)),
+          h("td", { "data-l": "session" }, e.session + (e.state === "live" ? " (live)" : "")),
+          h("td", { "data-l": "title" }, h("b", null, e.title), e.abstract ? h("div", { class: "sub" }, e.abstract) : null)));
+      });
+      root.appendChild(h("table", { class: "plain stack" },
+        h("thead", null, h("tr", null, ["Date", "Agent", "Session", "Title"].map(function (x) { return h("th", null, x); }))), body));
+    }
+    if (archUi.viewing) {
+      root.appendChild(sublab("Summary", archUi.viewing));
+      root.appendChild(h("pre", { class: "box", text: archUi.summary }));
+    }
+  }
+
+  function renderTabs() {
+    var nav = clear($("tabs"));
+    tabList().forEach(function (t) {
+      nav.appendChild(h("button", {
+        type: "button", role: "tab", "aria-selected": tab === t[0] ? "true" : "false",
+        onclick: function () { tab = t[0]; lastKey = ""; render(); }
+      }, t[1]));
+    });
+  }
+
+  function renderKey() {
+    return JSON.stringify([state.sessions, state.agents, state.workspaces, state.counts, state.draining, state.grants, state.archive, state.config, state.version, state.usage, state.catalog, state.benchmarks, modelUi, flipped, tab, rawTools, !!mcp, mcpError]) + Math.floor(nowMs() / 30000);
+  }
+
+  function render() {
+    if (!state) return;
+    var key = renderKey();
+    renderHeader();
+    if (key === lastKey) return;
+    var typing = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ans-text");
+    if (typing && $("main").contains(document.activeElement)) return;
+    lastKey = key;
+    renderTabs();
+    renderKpis();
+    var hadFocus = document.activeElement && document.activeElement.id === "inactive-toggle";
+    var main = clear($("main"));
+    renderNow(main);
+    renderSessions(main);
+    renderAgents(main);
+    renderUsage(main);
+    if (hadFocus && $("inactive-toggle")) $("inactive-toggle").focus({ preventScroll: true });
+    var tb = clear($("tabbody"));
+    if (tab === "tools") renderTools(tb);
+    else if (tab === "archive" && state.archive) renderArchive(tb);
+    else renderConnections(tb);
+  }
+
+  function tl(el, name) { return el.querySelector(name); }
+
+  function setStatus(kind, detail) {
+    var r = $("refresh");
+    r.className = "refresh " + kind;
+    $("led").className = "led led-act" + (kind === "live" ? " on" : kind === "paused" ? "" : " dead");
+    $("refreshText").textContent = kind === "live" ? "live · 3s" : kind === "paused" ? "paused" : kind === "denied" ? "access denied" : "offline";
+    var b = $("banner");
+    if (kind === "denied") { b.hidden = false; b.textContent = "Access denied. Open this page through Cloudflare Access and reload."; }
+    else if (kind === "offline") { b.hidden = false; b.textContent = "Cannot reach switchboard" + (detail ? " (" + detail + ")" : "") + ". Retrying every 3 s."; }
+    else b.hidden = true;
+  }
+
+  function getJson(url) {
+    return fetch(url, { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } }).then(function (res) {
+      if (!res.ok) {
+        var e = new Error("HTTP " + res.status);
+        e.status = res.status;
+        throw e;
+      }
+      return res.json();
+    });
+  }
+
+  function fetchState() {
+    return getJson("/dashboard/api/state" + (mcp ? "?tools=0" : "")).then(function (s) {
+      skew = Date.parse(s.now) - Date.now();
+      if (s.mcp) { mcp = s.mcp; mcpError = null; }
+      else if (s.mcpError) mcpError = s.mcpError;
+      state = s;
+      render();
+      if (drawer.name) updateDrawerHead();
+    });
+  }
+
+  function evRow(e) {
+    var ev = e.event;
+    var kind = ev.type;
+    if (kind === "tool" && drawer.tools[ev.id]) {
+      var row = drawer.tools[ev.id];
+      row.className = "ev e-tool t-" + ev.status;
+      tl(row, ".st").textContent = ev.status;
+      tl(row, ".tm").textContent = clock(e.at);
+      return null;
+    }
+    var head = h("div", { class: "eh" }, h("span", { class: "k" }, kind === "turn_end" ? "turn end" : kind),
+      h("span", { class: "tm", title: fullTime(e.at) }, clock(e.at)), h("span", null, "#" + e.seq),
+      kind === "tool" ? h("span", { class: "st" }, ev.status) : null);
+    var body;
+    switch (kind) {
+      case "prompt": body = textBody(ev.text); break;
+      case "text": body = textBody(ev.text); break;
+      case "tool": body = h("div", { class: "eb" }, ev.title); break;
+      case "plan":
+        body = h("ul", { class: "plan eb" }, ev.entries.map(function (p) { return h("li", { class: p.status }, p.content); }));
+        break;
+      case "request": body = h("div", { class: "eb", "data-req": ev.request.id }, pendingBlock(ev.request, false)); break;
+      case "turn_end":
+        body = h("div", { class: "eb" }, ev.stopReason +
+          (ev.costUsd !== undefined ? " · " + money(ev.costUsd) : "") +
+          (ev.tokens ? " · " + tokenLine(ev.tokens) : ""));
+        break;
+      case "error": body = h("div", { class: "eb" }, (ev.fatal ? "fatal: " : "") + ev.message); break;
+      case "session": body = h("div", { class: "eb mono" }, "agent session " + ev.agentSessionId); break;
+      default: body = h("div", { class: "eb" }, ev.text || JSON.stringify(ev));
+    }
+    var li = h("li", { class: "ev e-" + kind + (kind === "tool" ? " t-" + ev.status : "") }, head, body);
+    if (kind === "tool") drawer.tools[ev.id] = li;
+    return li;
+  }
+
+  function textBody(text) {
+    var LIMIT = 700;
+    var body = h("div", { class: "eb" });
+    if (text.length <= LIMIT) { body.textContent = text; return body; }
+    var short = true;
+    body.textContent = text.slice(0, LIMIT) + "…";
+    var btn = h("button", { class: "more", type: "button" }, "Show more (" + text.length + " chars)");
+    var wrap = h("div", null, body, btn);
+    btn.addEventListener("click", function () {
+      short = !short;
+      body.textContent = short ? text.slice(0, LIMIT) + "…" : text;
+      btn.textContent = short ? "Show more (" + text.length + " chars)" : "Show less";
+    });
+    var holder = h("div", { class: "eb", style: "white-space:normal" }, wrap);
+    return holder;
+  }
+
+  function updateDrawerHead() {
+    var s = sessionByName(drawer.name);
+    if (!s || !drawer.detail) return;
+    drawerMeta(drawer.detail);
+  }
+
+  function drawerMeta(s) {
+    var head = clear($("dhead"));
+    head.appendChild(h("span", { class: "livedot" + (s.live ? " on" : ""), title: s.live ? "process running" : "no process" }));
+    head.appendChild(h("span", { class: "name" }, s.name));
+    head.appendChild(pill(s.state, s.unreachable));
+    head.appendChild(h("span", { class: "sp" }));
+    head.appendChild(h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeDrawer }, "×"));
+    var meta = clear($("dmeta"));
+    meta.appendChild(h("div", { class: "dtitle" }, s.title));
+    var kv = h("dl", { class: "kv" });
+    [["agent", s.agent + (driverOf(s.agent) ? " (" + driverOf(s.agent) + ")" : "")],
+      ["workspace", s.workspace], ["cwd", s.cwd], ["model", s.model || "agent default"],
+      ["owner", s.owner || null],
+      ["created", fullTime(s.createdAt) + " (" + ago(s.createdAt) + ")"],
+      ["updated", fullTime(s.updatedAt) + " (" + ago(s.updatedAt) + ")"],
+      ["process", s.live ? "running" : "none"]].forEach(function (r) {
+      if (r[1] === null) return;
+      kv.appendChild(h("dt", null, r[0]));
+      kv.appendChild(h("dd", null, r[1]));
+    });
+    meta.appendChild(kv);
+    var pendingKey = s.pending ? s.pending.id : "";
+    if (drawer.pendingKey === pendingKey) return;
+    drawer.pendingKey = pendingKey;
+    var pend = clear($("dpending"));
+    if (s.pending) {
+      pend.appendChild(pendingBlock(s.pending, false, s.name));
+      pend.appendChild(h("div", { class: "sub mono", style: "margin-top:4px" }, "request id " + s.pending.id));
+    }
+  }
+
+  function subRow(a) {
+    var running = a.status === "running";
+    var end = a.endedAt ? Date.parse(a.endedAt) : nowMs();
+    var meta = [a.agentType, a.model].filter(Boolean).join(" · ");
+    return h("li", { class: "sub-row " + (running ? "run" : a.status) },
+      h("div", { class: "sd" }, a.description || "subagent"),
+      h("div", { class: "sm" },
+        h("span", { class: "pill s-" + a.status }, a.status),
+        meta ? h("span", null, meta) : null,
+        h("span", { title: fullTime(a.startedAt) }, "started " + clock(a.startedAt)),
+        h("span", null, (running ? "running " : "took ") + dur(Math.max(0, end - Date.parse(a.startedAt))))));
+  }
+
+  function renderSubagents(list) {
+    var box = clear($("dsubs"));
+    if (!list || !list.length) return;
+    var running = list.filter(function (a) { return a.status === "running"; }).length;
+    box.appendChild(sublab("Subagents", running + " running · " + list.length + " shown"));
+    box.appendChild(h("ul", { class: "subs" }, list.map(subRow)));
+  }
+
+  function renderQueue(list) {
+    var box = clear($("dqueue"));
+    if (!list || !list.length) return;
+    box.appendChild(sublab("Queued messages", list.length + " waiting for the next turn"));
+    box.appendChild(h("ul", { class: "queue" }, list.map(function (q, i) {
+      return h("li", { class: "q-row" },
+        h("div", { class: "qm" }, "#" + (i + 1) + " · queued " + clock(q.at)),
+        h("div", null, q.text));
+    })));
+  }
+
+  function fetchDetail() {
+    var d = drawer;
+    var name = d.name;
+    var url = "/dashboard/api/sessions/" + encodeURIComponent(name) + (d.lastSeq > 0 ? "?since=" + d.lastSeq : "");
+    return getJson(url).then(function (res) {
+      if (d.name !== name) return;
+      d.detail = res.session;
+      d.missing = false;
+      drawerMeta(res.session);
+      renderSubagents(res.subagents);
+      renderQueue(res.queue);
+      var body = $("dbody");
+      var stick = !d.loaded || body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+      var list = $("timeline");
+      if (res.truncated && !d.truncated) {
+        d.truncated = true;
+        $("dnote").textContent = "Earlier events are not shown (latest " + res.events.length + " of " + res.lastSeq + ").";
+      }
+      res.events.forEach(function (e) {
+        if (d.seen[e.seq]) return;
+        d.seen[e.seq] = true;
+        var row = evRow(e);
+        if (row) list.appendChild(row);
+        d.lastSeq = Math.max(d.lastSeq, e.seq);
+      });
+      syncTimelineAnswers();
+      if (!res.events.length && !d.loaded) $("dnote").textContent = "No events yet.";
+      else if (res.events.length && !res.truncated && !d.truncated) $("dnote").textContent = "";
+      d.loaded = true;
+      if (stick) body.scrollTop = body.scrollHeight;
+      if (res.hasMore) return fetchDetail();
+    }).catch(function (err) {
+      if (d.name !== name) return;
+      if (err.status === 404) {
+        d.missing = true;
+        $("dnote").textContent = "This session no longer exists or is not visible to you.";
+      } else throw err;
+    });
+  }
+
+  function openDrawer(name) {
+    if (drawer.name === name) return;
+    drawer = { name: name, lastSeq: 0, seen: {}, tools: {}, loaded: false, truncated: false, missing: false, detail: null, pendingKey: null };
+    clear($("timeline"));
+    $("dnote").textContent = "Loading…";
+    var s = sessionByName(name);
+    clear($("dhead")).appendChild(h("span", { class: "name" }, name));
+    $("dhead").appendChild(h("span", { class: "sp" }));
+    $("dhead").appendChild(h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeDrawer }, "×"));
+    clear($("dmeta"));
+    clear($("dpending"));
+    clear($("dsubs"));
+    clear($("dqueue"));
+    if (s) drawer.detail = s;
+    $("scrim").classList.add("open");
+    $("drawer").classList.add("open");
+    $("drawer").removeAttribute("inert");
+    document.body.classList.add("locked");
+    fetchDetail().then(function () { $("drawer").querySelector(".x").focus(); }).catch(function () {});
+  }
+
+  function closeDrawer() {
+    if (location.hash.indexOf("#session/") === 0) location.hash = "#" + tab;
+    else hideDrawer();
+  }
+
+  function hideDrawer() {
+    if (!drawer.name) return;
+    drawer.name = null;
+    $("scrim").classList.remove("open");
+    $("drawer").classList.remove("open");
+    $("drawer").setAttribute("inert", "");
+    document.body.classList.remove("locked");
+  }
+
+  function route() {
+    var hash = location.hash;
+    if (hash.indexOf("#session/") === 0) {
+      openDrawer(decodeURIComponent(hash.slice(9)));
+      return;
+    }
+    hideDrawer();
+    var t = hash.slice(1);
+    if (tabList().some(function (x) { return x[0] === t; }) && t !== tab) { tab = t; lastKey = ""; render(); }
+  }
+
+  function tick() {
+    if (busy) return;
+    busy = true;
+    var p = fetchState();
+    if (drawer.name) p = p.then(fetchDetail);
+    p.then(function () { setStatus("live"); }, function (err) {
+      setStatus(err.status === 403 ? "denied" : "offline", err.message);
+    }).then(function () { busy = false; schedule(); });
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (document.hidden) { setStatus("paused"); return; }
+    timer = setTimeout(tick, POLL_MS);
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { clearTimeout(timer); setStatus("paused"); }
+    else { clearTimeout(timer); tick(); }
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && drawer.name) closeDrawer(); });
+  $("scrim").addEventListener("click", closeDrawer);
+  window.addEventListener("hashchange", route);
+
+  $("drawer").setAttribute("inert", "");
+  var first = location.hash.slice(1);
+  if (TABS.some(function (x) { return x[0] === first; })) tab = first;
+  tick();
+  route();
+})();
+(function () {
+  var root = document.getElementById("claudeLogin");
+  var list = document.getElementById("lgList");
+  if (!root || !list) return;
+  var LABEL = { logged_in: "logged in", expiring: "expiring", expired_refreshable: "expired", logged_out: "logged out", unknown: "unknown" };
+  var CLS = { logged_in: "s-idle", expiring: "s-waiting", expired_refreshable: "s-failed", logged_out: "s-failed", unknown: "s-closed" };
+  var accounts = [];
+  var flows = {};
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c === null || c === undefined || c === false) continue;
+      el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return el;
+  }
+
+  function api(method, path, body) {
+    var opts = { method: method, cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } };
+    if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
+    return fetch(path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) { var e = new Error(data.message || ("HTTP " + res.status)); e.status = res.status; throw e; }
+        return data;
+      });
+    });
+  }
+
+  function expiryText(a) {
+    if (!a.expiresAt) return "";
+    var ms = Date.parse(a.expiresAt) - Date.now();
+    var days = Math.round(Math.abs(ms) / 86400000);
+    var d = new Date(a.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" });
+    if (ms < 0) return "expired " + d;
+    return "sign-in ends " + d + (days <= 7 ? " (" + (days < 1 ? "<1 day" : days + " d") + ")" : "");
+  }
+
+  function path(a) { return "/dashboard/api/accounts/" + encodeURIComponent(a.account) + "/login"; }
+
+  function setFlow(a, f) { if (f) flows[a.account] = f; else delete flows[a.account]; draw(); }
+
+  function start(a) {
+    setFlow(a, { step: "starting" });
+    api("POST", path(a), {}).then(function (r) {
+      setFlow(a, { step: "code", url: r.url, loginId: r.loginId });
+    }, function (e) { setFlow(a, { step: "error", message: e.message }); });
+  }
+
+  function submit(a, f, input) {
+    var code = input.value.trim();
+    if (!code) return;
+    f.busy = true; f.message = ""; draw();
+    api("POST", path(a) + "/" + encodeURIComponent(f.loginId), { code: code }).then(function () {
+      setFlow(a, { step: "done" });
+      load();
+    }, function (e) {
+      if (e.status === 409 || e.status === 422) setFlow(a, { step: "error", message: e.message });
+      else { f.busy = false; f.message = e.message; draw(); }
+    });
+  }
+
+  function flowView(a, f) {
+    if (f.step === "starting") return h("p", { class: "lg-msg" }, "Starting login…");
+    if (f.step === "done") return h("p", { class: "lg-msg ok" }, "Logged in. Agents on this account can run again.");
+    if (f.step === "error") {
+      return h("div", { class: "lg-steps" },
+        h("p", { class: "lg-msg err" }, f.message || "Login failed."),
+        h("div", null, h("button", { class: "lg-btn", type: "button", onclick: function () { start(a); } }, "Try again")));
+    }
+    var input = h("input", { type: "text", inputmode: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "Paste the code here", "aria-label": "Login code" });
+    if (f.draft) input.value = f.draft;
+    input.addEventListener("input", function () { f.draft = input.value; });
+    return h("div", { class: "lg-steps" },
+      h("p", null, "1. Sign in with Claude in a new tab, then copy the code it shows."),
+      h("div", null, h("a", { class: "lg-btn primary", href: f.url, target: "_blank", rel: "noopener noreferrer" }, "Open Claude sign-in")),
+      h("p", null, "2. Paste the code here."),
+      h("form", { onsubmit: function (ev) { ev.preventDefault(); submit(a, f, input); } },
+        input,
+        h("button", { class: "lg-btn primary", type: "submit", disabled: !!f.busy }, f.busy ? "Checking…" : "Finish login")),
+      f.message ? h("p", { class: "lg-msg err" }, f.message) : null,
+      h("div", null, h("button", { class: "lg-btn", type: "button", onclick: function () { setFlow(a, null); } }, "Cancel")));
+  }
+
+  function draw() {
+    var active = document.activeElement;
+    var keep = active && active.tagName === "INPUT" && list.contains(active);
+    var caret = keep ? active.selectionStart : 0;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    accounts.forEach(function (a) {
+      var f = flows[a.account];
+      var exp = expiryText(a);
+      var needs = a.status !== "logged_in";
+      list.appendChild(h("div", { class: "lg-acct" },
+        h("div", { class: "lg-top" },
+          h("span", { class: "lg-name" }, a.account),
+          h("span", { class: "pill " + (CLS[a.status] || "s-closed") }, LABEL[a.status] || a.status),
+          a.subscriptionType ? h("span", { class: "badge" }, a.subscriptionType) : null,
+          h("span", { class: "sp" }),
+          !f ? h("button", { class: "lg-btn" + (needs ? " primary" : ""), type: "button", onclick: function () { start(a); } }, needs ? "Log in" : "Re-login") : null),
+        h("div", { class: "sub" }, (a.agents.length > 1 ? "agents " : "agent ") + a.agents.join(", ") + (exp ? " · " + exp : "")),
+        f ? flowView(a, f) : null));
+    });
+    if (keep) {
+      var again = list.querySelector("input");
+      if (again) { again.focus(); try { again.setSelectionRange(caret, caret); } catch (e) {} }
+    }
+  }
+
+  function load() {
+    return api("GET", "/dashboard/api/accounts").then(function (r) {
+      accounts = r;
+      root.hidden = r.length === 0;
+      draw();
+    }, function () {});
+  }
+
+  function busyFlow() { return Object.keys(flows).some(function (k) { return flows[k].step === "code" || flows[k].step === "starting"; }); }
+  setInterval(function () { if (!document.hidden && !busyFlow()) load(); }, 60000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && !busyFlow()) load(); });
+  load();
+})();
+(function () {
+  var URL_BASE = "/dashboard/api/machines";
+  var root = document.getElementById("machines");
+  var list = document.getElementById("mcList");
+  var form = document.getElementById("mcForm");
+  var msg = document.getElementById("mcMsg");
+
+  function api(method, path, body) {
+    var opts = { method: method, cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } };
+    if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
+    return fetch(URL_BASE + path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.message || "HTTP " + res.status);
+        return data;
+      });
+    });
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function say(text, cls) { msg.textContent = text; msg.className = "lg-msg " + (cls || ""); }
+  function failed(err) { say(err.message, "err"); }
+
+  function row(m) {
+    var top = el("div", "lg-top");
+    var remove = el("button", "lg-btn", "Remove");
+    remove.type = "button";
+    remove.addEventListener("click", function () {
+      if (remove.textContent === "Remove") { remove.textContent = "Tap again to remove"; return; }
+      api("POST", "/" + encodeURIComponent(m.name) + "/remove", {}).then(load, failed);
+    });
+    [el("span", "lg-name", m.name), el("span", "pill " + (m.reachable ? "s-idle" : "s-failed"), m.reachable ? "connected" : "not answering"), el("span", "sp"), remove]
+      .forEach(function (c) { top.appendChild(c); });
+    var box = el("div", "lg-acct");
+    box.appendChild(top);
+    box.appendChild(el("div", "sub", [m.address, m.version, m.reason, m.agents.join(", ")].filter(Boolean).join(" · ")));
+    return box;
+  }
+
+  function load() {
+    return api("GET", "").then(function (machines) {
+      root.hidden = false;
+      list.textContent = "";
+      machines.forEach(function (m) { list.appendChild(row(m)); });
+    }, function () {});
+  }
+
+  function follow(added) {
+    if (added.state === "connected") { say("Connected to " + added.machine.name + ".", "ok"); form.reset(); load(); }
+    else if (added.state === "refused") say(added.reason, "err");
+    else {
+      say("Now allow it on " + added.name + "…");
+      api("GET", "/added/" + encodeURIComponent(added.id)).then(follow, failed);
+    }
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    say("Connecting…");
+    api("POST", "", { address: form.elements.address.value.trim(), code: form.elements.code.value.trim() }).then(follow, failed);
+  });
+  setInterval(function () { if (!document.hidden && !list.contains(document.activeElement)) load(); }, 30000);
+  load();
+})();
+</script>
+</body>
+</html>
