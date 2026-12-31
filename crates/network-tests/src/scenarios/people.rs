@@ -380,10 +380,12 @@ pub async fn door(lab: Lab) -> Result<Notes> {
     let removed = async {
         tokio::time::sleep(Duration::from_secs(2)).await;
         door.write("cloudflare-access", &["alex"]).await?;
+        // Before the signal: the stream can be cut before `docker exec` has returned.
+        let at = Instant::now();
         door.account
             .ok("kill -HUP \"$(cat \"$HOME/serve.pid\")\"")
             .await?;
-        Ok::<_, anyhow::Error>(Instant::now())
+        Ok::<_, anyhow::Error>(at)
     };
     let (stream, at) = tokio::join!(
         async { waiting.await.map(|o| (o, Instant::now())) },
