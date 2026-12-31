@@ -45,15 +45,18 @@ pub enum Trouble {
 impl std::fmt::Display for Trouble {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Down(why) => write!(f, "not answering ({why})"),
-            Self::Slow => f.write_str("not answering in time"),
+            Self::Down(why) => {
+                // "Connection refused (os error 61)": the number helps nobody.
+                f.write_str(why.split(" (os error").next().unwrap_or(why))
+            }
+            Self::Slow => f.write_str("no answer in time"),
             Self::WrongKey => f.write_str(
                 "its key has changed; if it was set up again, remove it here and pair again",
             ),
             Self::NotPaired => f.write_str(
                 "it no longer lets this switchboard control it; remove it here and pair again if that is not intended",
             ),
-            Self::Garbled(what) => write!(f, "sent something unexpected ({what})"),
+            Self::Garbled(what) => write!(f, "it sent something unexpected: {what}"),
         }
     }
 }

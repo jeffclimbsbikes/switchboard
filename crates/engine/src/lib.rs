@@ -8,6 +8,7 @@ pub mod core;
 pub mod db;
 pub mod door;
 pub mod drivers;
+pub mod engine;
 pub mod fetch;
 pub mod http;
 pub mod link;

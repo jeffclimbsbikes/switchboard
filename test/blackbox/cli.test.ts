@@ -1,7 +1,7 @@
 import { describe, expect } from "vitest";
 import { freePort, test } from "./harness.js";
 
-const COMMANDS = ["serve", "stdio", "check", "grants", "archive", "peers import"];
+const COMMANDS = ["serve", "stdio", "check", "setup", "add", "control", "machines", "grants", "archive"];
 const installed = { claude: { driver: "claude", executable: process.execPath } };
 
 describe.concurrent("command line", () => {
@@ -99,5 +99,24 @@ describe.concurrent("command line", () => {
     expect(list).toMatchObject({ code: 0, stdout: "no active grants\n" });
     const revoke = await box.cli(["grants", "--revoke", "--config", config]);
     expect(revoke).toMatchObject({ code: 0, stdout: "revoked 0 token(s)\n" });
+  });
+
+  const machine = { token_file: "/tmp/token", agents: ["claude"], workspaces: ["ws"] };
+  const link = { ca: "ca", cert: "cert", key: "key" };
+  test.for([
+    ["run_as", { agents: { claude: { driver: "claude", run_as: "nobody" } } }],
+    ["host", { agents: { claude: { driver: "claude", host: "build-box" } } }],
+    ["host", { workspaces: { ws: { path: "/srv/code", host: "build-box" } } }],
+    ["users", { users: { "sam@example.com": { agents: ["claude"] } } }],
+    ["peers", { peers: [{ id: "a", url: "https://127.0.0.1:1", ...link }] }],
+    ["peer_server", { peer_server: { listen: "127.0.0.1:1", client_ca: "ca", cert: "c", key: "k" } }],
+    ["user", { machine_clients: { bot: { ...machine, user: "sam@example.com" } } }],
+  ] as const)("a config with the removed setting %s is refused", async ([name, over], { box, expect }) => {
+    const config = box.writeConfig(box.settings(await freePort(), over));
+    for (const command of ["serve", "check"]) {
+      const res = await box.cli([command, "--config", config]);
+      expect(res.code).toBe(1);
+      expect(res.stderr).toContain(name);
+    }
   });
 });

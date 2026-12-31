@@ -570,7 +570,7 @@ impl Fleet {
         local: &HashSet<String>,
     ) -> Result<HistoryResult> {
         if !remote.view().up {
-            return Err(unreachable(&remote.name));
+            return Err(remote.away());
         }
         let who = asking(caller);
         let call = Call::post("history", query)

@@ -35,7 +35,9 @@ export interface Status {
   dashboardUrl: string | null;
   counts: { working: number; needsYou: number; idle: number };
   sessions: Session[];
-  peers: { id: string; reachable: boolean; reason?: string }[];
+  machines: { name: string; reachable: boolean; reason?: string }[];
+  upstream?: { name: string; owner?: string; connected: boolean };
+  request?: { id: string; name: string; account: string; from: string };
 }
 
 export const status = async (socket: string) => (await ask(socket, "/v1/status")).body as unknown as Status;

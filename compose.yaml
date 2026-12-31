@@ -21,6 +21,8 @@ services:
     command: sh -c "npm ci --no-audit --no-fund && npm run build && npm run test:blackbox"
     environment:
       BLACKBOX_SMALL_DISK: /smalldisk
+      # Another engine than dist/: target/release/switchboard
+      SWITCHBOARD_BIN:
     tmpfs:
       - /smalldisk:size=4m,mode=1777
 

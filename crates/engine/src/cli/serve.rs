@@ -16,12 +16,12 @@ use super::{EXIT_STATE_TAKEN, log};
 use crate::api::Core;
 use crate::config::Config;
 use crate::control::{self, status::printable};
+use crate::core::archive::Failed;
+use crate::core::sessions::DRAIN_LIMIT;
 use crate::db::Db;
+use crate::engine;
 use crate::http::auth;
 use crate::link::Links;
-
-/// How long a drain lets running turns finish.
-pub const DRAIN_LIMIT: Duration = Duration::from_secs(600);
 
 /// What the running engine does besides answering as a [`Core`].
 #[async_trait]
@@ -43,11 +43,6 @@ pub struct Parts {
     pub engine: Arc<dyn Engine>,
 }
 
-/// Builds the engine from its parts. Nothing is listening until [`Engine::open`].
-pub fn parts(_config: Arc<Config>) -> anyhow::Result<Parts> {
-    anyhow::bail!("the engine's parts are not wired together yet")
-}
-
 /// One connected client, as `grants` prints it: a line of JSON each.
 fn connected_clients(db: &Db) -> anyhow::Result<Vec<String>> {
     let grants = auth::list_grants(db)?;
@@ -60,26 +55,6 @@ fn connected_clients(db: &Db) -> anyhow::Result<Vec<String>> {
 /// Signs every connected client out and says how many tokens that ended.
 fn revoke_clients(db: &Db) -> anyhow::Result<usize> {
     Ok(auth::revoke_all(db)?)
-}
-
-pub struct ArchivedSession {
-    pub name: String,
-    pub agent: String,
-    pub updated_at: String,
-    pub title: String,
-    pub file: Option<String>,
-}
-
-#[derive(Default)]
-pub struct ArchiveRun {
-    pub sessions: Vec<ArchivedSession>,
-    /// Name and why.
-    pub failed: Vec<(String, String)>,
-}
-
-/// One pass of the archive; `config.archive` is there.
-async fn archive_run(_config: Arc<Config>, _db: Db, _dry_run: bool) -> anyhow::Result<ArchiveRun> {
-    anyhow::bail!("the archive is not wired in yet")
 }
 
 /// Holds the state directory until dropped or the process ends, however it ends. The TypeScript engine
@@ -134,7 +109,7 @@ pub async fn run(config: Arc<Config>, config_path: &Path, service: bool) -> anyh
         }
         Err(e) => return Err(e.into()),
     };
-    let parts = parts(config.clone())?;
+    let parts = engine::listening(config.clone()).await?;
     let code = supervise(config, config_path, service, parts, signals).await?;
     drop(claim);
     // A second signal asks to be gone now, whatever is still running.
@@ -223,8 +198,8 @@ async fn supervise(
 
 /// MCP over stdin and stdout: through the running engine when there is one, else with one of its own.
 pub async fn stdio(config: Arc<Config>) -> anyhow::Result<u8> {
-    let mut signals = signals()?;
     if let Some(running) = control::mcp::Running::find(&config).await {
+        let mut signals = signals()?;
         let input = tokio::io::BufReader::new(tokio::io::stdin());
         tokio::select! {
             served = crate::mcp::stdio(Arc::new(running), input, tokio::io::stdout()) => served?,
@@ -233,12 +208,17 @@ pub async fn stdio(config: Arc<Config>) -> anyhow::Result<u8> {
         }
         return Ok(0);
     }
-    let engine = parts(config)?.engine;
+    // Two engines on one database would both pick up its sessions.
+    let claim = claim_state(&config.state_dir)?;
+    let engine = engine::quiet(config).await?.engine;
+    engine.open().await?;
+    let mut signals = signals()?;
     let served = tokio::select! {
         served = engine.stdio() => served,
         _ = signals.recv() => Ok(()),
     };
     engine.close().await;
+    drop(claim);
     served?;
     Ok(0)
 }
@@ -276,12 +256,18 @@ pub fn grants_command(config: &Config, revoke: bool) -> anyhow::Result<u8> {
 }
 
 pub async fn archive_command(config: Arc<Config>, dry_run: bool) -> anyhow::Result<u8> {
-    if config.archive.is_none() {
+    // Only the running engine knows which sessions are in use. A dry run changes nothing.
+    let claim = if dry_run || config.archive.is_none() {
+        None
+    } else {
+        Some(claim_state(&config.state_dir)?)
+    };
+    let Some(archive) = engine::archive_alone(&config, database(&config)?)? else {
         eprintln!("no [archive] section in the config");
         return Ok(1);
-    }
-    let db = database(&config)?;
-    let run = archive_run(config, db, dry_run).await?;
+    };
+    let run = archive.run(dry_run).await;
+    drop(claim);
     let verb = if dry_run { "would archive" } else { "archived" };
     let colon = if run.sessions.is_empty() { "" } else { ":" };
     println!("{verb} {} session(s){colon}", run.sessions.len());
@@ -299,7 +285,7 @@ pub async fn archive_command(config: Arc<Config>, dry_run: bool) -> anyhow::Resu
             ))
         );
     }
-    for (name, error) in &run.failed {
+    for Failed { name, error } in &run.failed {
         eprintln!("{}", printable(&format!("  failed {name}: {error}")));
     }
     Ok(u8::from(!run.failed.is_empty()))

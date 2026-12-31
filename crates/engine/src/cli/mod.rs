@@ -257,7 +257,13 @@ async fn dispatch(
             workspaces.extend(more);
             Ok(first_config(config, &workspaces, owner.as_deref(), json)?)
         }
-        Command::Setup { args } => setup::run(config, args).await,
+        Command::Setup { mut args } => {
+            // Before `setup`'s own arguments it is read as the command line's.
+            if json {
+                args.push("--json".into());
+            }
+            setup::run(config, args).await
+        }
         Command::Door { args } => door::run(args).await,
         Command::Check => check::run(&*read_config(config)?),
         Command::Grants { revoke } => serve::grants_command(&*read_config(config)?, revoke),
@@ -335,8 +341,8 @@ mod tests {
             Some(Command::Door { args }) if args == typed
         ));
         assert!(matches!(
-            parsed("switchboard setup --yes --workspace x"),
-            Some(Command::Setup { args }) if args == ["--yes", "--workspace", "x"]
+            parsed("switchboard setup --yes --folder x"),
+            Some(Command::Setup { args }) if args == ["--yes", "--folder", "x"]
         ));
     }
 }

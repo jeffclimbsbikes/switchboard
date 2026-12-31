@@ -8,6 +8,9 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 
 use super::EXIT_NOT_RUNNING;
+use super::setup::pairing::{self, Paired};
+use super::setup::ui::{Stopped, Ui, interactive};
+use super::setup::widgets::{Input, Line as Row, Tone, clean, code_shape};
 use crate::control::client::{Reply, request};
 use crate::control::status::{Status, describe, printable};
 use crate::link::{Added, ControlRequest, Invitation, Machine, UpstreamState};
@@ -112,8 +115,20 @@ pub async fn machines(
     if machines.is_empty() {
         println!("No machines yet. Add one with: switchboard add <address>");
     }
-    for m in &machines {
-        println!("{}", machine_line(m));
+    if interactive() {
+        let ui = Ui::open()?;
+        for m in &machines {
+            let line = clean(&machine_line(m));
+            if m.reachable {
+                ui.done(&line, "");
+            } else {
+                ui.failed(&line, "");
+            }
+        }
+    } else {
+        for m in &machines {
+            println!("{}", machine_line(m));
+        }
     }
     Ok(0)
 }
@@ -130,9 +145,110 @@ fn read_line(prompt: &str) -> anyhow::Result<String> {
     Ok(line.trim().to_owned())
 }
 
+/// Ctrl-C at a question is an answer, not a failure.
+fn stopped(ui: &Ui, outcome: anyhow::Result<u8>) -> anyhow::Result<u8> {
+    match outcome {
+        Err(e) if e.is::<Stopped>() => {
+            ui.say(Tone::Plain, "Stopped.");
+            Ok(130)
+        }
+        outcome => outcome,
+    }
+}
+
+/// `add` for a person at a terminal.
+async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::Result<u8> {
+    let here = rustix::system::uname();
+    let here = clean(&here.nodename().to_string_lossy());
+    ui.blank();
+    ui.show(&[Row::new(
+        &[(Tone::Plain, "  ")],
+        Tone::Bold,
+        format!("Control another machine from {here}"),
+    )]);
+    let address = match address {
+        Some(address) => address,
+        None => {
+            let input = Input::new("Address", "")
+                .hint("On that machine, run: switchboard control open")
+                .check(|typed| {
+                    if typed.is_empty() {
+                        Err("Type the address it shows.".into())
+                    } else {
+                        Ok(())
+                    }
+                });
+            ui.input(input).await?
+        }
+    };
+    ui.done("Address", &clean(&address));
+    let input = Input::new("Code", "")
+        .hint("Twelve characters; dashes type themselves.")
+        .shape(code_shape)
+        .check(|typed| {
+            if typed.len() == 14 {
+                Ok(())
+            } else {
+                Err("The code is twelve characters.".into())
+            }
+        });
+    let code = ui.input(input).await?;
+    ui.done("Code", &code);
+    let body = json!({ "address": address, "code": code });
+    let mut added: Added = ui
+        .spin(
+            "Connecting",
+            pairing::api(socket, "POST", "/v1/machines", Some(body)),
+        )
+        .await??
+        .read()?;
+    loop {
+        match added {
+            Added::WaitingForApproval { id, name } => {
+                let path = format!("/v1/machines/added/{}", segment(&id));
+                let label = format!("Waiting for a yes on {}", clean(&name));
+                let wait = async {
+                    pairing::api(socket, "GET", &path, None)
+                        .await?
+                        .read::<Added>()
+                };
+                added = match ui.spin(&label, wait).await {
+                    Ok(added) => added?,
+                    Err(e) => {
+                        ui.say(
+                            Tone::Plain,
+                            "`switchboard machines` shows whether it was allowed after all.",
+                        );
+                        return Err(e);
+                    }
+                };
+            }
+            Added::Connected { machine } => {
+                ui.blank();
+                let name = clean(&machine.name);
+                ui.done(&format!("{here} now controls {name}"), "");
+                ui.show(&[Row::new(
+                    &[(Tone::Plain, "    ")],
+                    Tone::Dim,
+                    clean(&machine.agents.join("  ")),
+                )]);
+                return Ok(0);
+            }
+            Added::Refused { reason } => {
+                ui.failed(&format!("Not added: {}", clean(&reason)), "");
+                return Ok(1);
+            }
+        }
+    }
+}
+
 pub async fn add(socket: &Path, address: Option<String>, json: bool) -> anyhow::Result<u8> {
     // Before asking for anything, so nothing is typed for nothing.
     ask!(socket, "GET", "/v1/status", None, QUICK);
+    if interactive() && !json {
+        let ui = Ui::open()?;
+        return stopped(&ui, guided_add(&ui, socket, address).await);
+    }
     let address = match address {
         Some(address) => address,
         None if std::io::stdin().is_terminal() => read_line("Address of that machine: ")?,
@@ -186,8 +302,8 @@ pub async fn add(socket: &Path, address: Option<String>, json: bool) -> anyhow::
 
 fn who(name: &str, owner: Option<&str>) -> String {
     match owner {
-        Some(owner) => printable(&format!("{name} ({owner})")),
-        None => printable(name),
+        Some(owner) => clean(&format!("{name} ({owner})")),
+        None => clean(name),
     }
 }
 
@@ -240,6 +356,15 @@ pub async fn control(
             } else {
                 println!("{}", describe_upstream(&reply.read()?));
             }
+        }
+        Some(ControlAction::Open) if interactive() && !json => {
+            // Says so if nothing is running.
+            ask!(socket, "GET", "/v1/status", None, QUICK);
+            let ui = Ui::open()?;
+            let outcome = pairing::run(&ui, socket)
+                .await
+                .map(|paired| u8::from(!matches!(paired, Paired::Controlled(_))));
+            return stopped(&ui, outcome);
         }
         Some(ControlAction::Open) => {
             let reply = ask!(socket, "POST", "/v1/upstream/invitation", None, QUICK);

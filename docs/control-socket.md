@@ -108,7 +108,7 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | `switchboard machines [--json]`, `machines remove <name>` | the machines this one controls |
 | `switchboard add [address]` | control another machine; asks for the code, or reads it from stdin |
 | `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one; show a code; answer a request; stop being controlled |
-| `switchboard init --workspace <dir>... [--json]` | writes the first config, and only when there is none (exits 1 otherwise). It looks for Claude Code and OpenCode on the `PATH` described below (always, as it is run from Finder's bare environment), writes their absolute paths, listens on 127.0.0.1, turns nothing else on, and prints what it wrote. Without any agent found it writes nothing and says so |
+| `switchboard init --workspace <dir>... [--json]` | writes the first config, and only when there is none (exits 1 otherwise). It looks for Claude Code and OpenCode on the `PATH` described below (always, as it is run from Finder's bare environment), writes their absolute paths, turns the web listener off (`[http] enabled = false`: no sign-in is set up, and a port is open to every account on the computer), turns nothing else on, and prints what it wrote. Without any agent found it writes nothing and says so |
 
 `init --json` prints the body in `init.json`: `config` (its path), `agents` (`id`, `driver`, `executable`) and
 `workspaces` (`id`, `path`). On failure `init` exits 1, writes one plain sentence to stderr and nothing to stdout.
