@@ -8,7 +8,7 @@
 <meta name="trove:stat" content="Status: 0.1.0 out, next part proposed">
 <meta name="trove:stat" content="Steps: 9">
 <meta name="trove:stat" content="Platforms: Mac and Linux">
-<link rel="stylesheet" href="style.css?v=4682141d">
+<link rel="stylesheet" href="style.css?v=362c7f9f">
 </head>
 <body>
 <header class="top" id="header" data-trove-id="header">
@@ -215,23 +215,44 @@
 </section>
 
 <section id="people" data-trove-id="people" data-trove-label="People">
-<h2><span class="n">7</span>What if several people share these machines?</h2>
+<h2><span class="n">7</span>What if two people share these machines?</h2>
 <ul class="points">
-  <li><b>Everyone signs in as themselves</b> on the main switchboard. Whoever adds a machine is the only one who can use it there.</li>
-  <li><b>One switchboard per computer account.</b> Two people on one Mac each run their own, with their own files and Claude login. The operating system keeps them apart.</li>
-  <li><b>Yours only, unless you share it.</b> The main one shows you your machines. Each machine also checks who is asking against its own list, which starts with just its owner.</li>
-  <li>So both can say <code>mini/claude</code>, and each gets their own.</li>
-  <li><b>One step, no further.</b> A connected machine never passes a request on to another.</li>
+  <li><b>One rule: every person has their own switchboard on every computer</b>, in their own account there. The program is installed once.</li>
+  <li>Everyone uses the same address and signs in as themselves. They land in their own switchboard on the main machine.</li>
+  <li>From there, yours controls your accounts on the other machines, and nobody else's.</li>
 </ul>
-<figure id="fig-people" data-trove-id="fig-people" data-trove-label="People diagram">
-  <a class="full" href="diagrams/08-people.svg?v=151231e0" target="_blank" rel="noopener"><img src="diagrams/08-people.svg?v=151231e0" width="1021" height="463" alt="Alex and Sam sign in to the main switchboard. It reaches Alex's switchboards on two machines only for Alex, and Sam's switchboard on the shared Mac only for Sam."></a>
-  <figcaption><b>Figure 7.</b> Proposed. Dashed lines are paired connections. <a href="diagrams/08-people.svg?v=151231e0" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/08-people.d2?v=d4608cad" download>Edit source</a></figcaption>
+<figure id="fig-machines" data-trove-id="fig-machines" data-trove-label="Machines diagram">
+  <a class="full" href="diagrams/08-machines.svg?v=bcee9855" target="_blank" rel="noopener"><img src="diagrams/08-machines.svg?v=bcee9855" width="1180" height="450" alt="Alex and Sam each reach homeserver with their own Claude account. homeserver controls workstation and mini. All three computers have an account for each of them."></a>
+  <figcaption><b>Figure 7.</b> Proposed. The machines: what connects to what. <a href="diagrams/08-machines.svg?v=bcee9855" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/08-machines.svg?v=bcee9855" download>Edit source</a></figcaption>
 </figure>
+<h3>Who can get to what</h3>
 <ul class="points">
-  <li>This is the usual way to do it: one place signs people in and passes on <b>who is asking</b>, never just "the main switchboard asked" (<a href="https://www.rfc-editor.org/rfc/rfc8693">the standard idea is delegation</a>).</li>
-  <li><b>The limit:</b> machines believe the main one about who is asking. Whoever controls it could act as anyone connected to it, so it belongs on a machine you trust.</li>
-  <li>On a Mac, each person must be logged in to their account for their agents to run. It can be in the background, behind someone else's.</li>
-  <li>A switchboard on Linux can still run one agent as another account, so one is enough there.</li>
+  <li><b>Follow one color.</b> Blue never touches orange after the front door. Both can say <code>mini/claude</code>, and each gets their own.</li>
+  <li>The <b>front door</b> only checks who you are and hands you over. It runs as its own account, with no agents, files or keys.</li>
+  <li><b>Each account keeps its own keys.</b> The keys to Alex's machines are in Alex's account on the main machine, so Sam's switchboard has nothing it could use.</li>
+</ul>
+<figure id="fig-accounts" data-trove-id="fig-accounts" data-trove-label="Accounts diagram">
+  <a class="full" href="diagrams/09-accounts.svg?v=b93cb753" target="_blank" rel="noopener"><img src="diagrams/09-accounts.svg?v=b93cb753" width="1420" height="850" alt="Rows are people, columns are computers. Alex's switchboard on homeserver reaches only Alex's accounts on workstation and mini, and Sam's reaches only Sam's. The operating system keeps the accounts on each computer apart."></a>
+  <figcaption><b>Figure 8.</b> Proposed. The same machines, with the walls between people. <a href="diagrams/09-accounts.svg?v=b93cb753" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/09-accounts.svg?v=b93cb753" download>Edit source</a></figcaption>
+</figure>
+<h3>How the logins relate</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>Login</th><th>What it decides</th><th>Does switchboard use it to know who you are?</th></tr></thead>
+<tbody>
+<tr><td>Email, at the front door</td><td>Who is asking</td><td>Yes. It leads to one account on the main machine.</td></tr>
+<tr><td>Linux or Mac account</td><td>Whose files, and where agents run</td><td>Yes. Pairing links two accounts; the names need not match.</td></tr>
+<tr><td>Claude</td><td>Whose plan pays</td><td>No. Each account signs in to its own, also from the web dashboard, without going to that machine.</td></tr>
+<tr><td>iCloud</td><td>Which Messages and Calendar are there</td><td>No. It lives inside a Mac account.</td></tr>
+</tbody>
+</table>
+</div>
+<h3>Good to know</h3>
+<ul class="points">
+  <li><b>One person only?</b> Then there is no separate front door. Your switchboard signs you in itself.</li>
+  <li>On a Mac, both people must be logged in for their agents to run. One can be in the background.</li>
+  <li>After an update, each copy restarts itself once its agents are done.</li>
+  <li><b>What the walls do not stop:</b> an administrator of a computer can get into every account on it, and whoever controls the front door could pretend to be anyone. Keep the main machine well protected.</li>
 </ul>
 </section>
 
@@ -244,7 +265,7 @@
 </ul>
 <figure id="fig-staying-up" data-trove-id="fig-staying-up" data-trove-label="Staying up diagram">
   <a class="full" href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener"><img src="diagrams/04-staying-up.svg?v=6fadc4a0" width="1301" height="399" alt="Engine states: off, starting, running, finishing up and waiting for approval, with what moves it between them."></a>
-  <figcaption><b>Figure 8.</b> Locking the screen is not a state: the engine keeps running. <a href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=e7eecc7c" download>Edit source</a></figcaption>
+  <figcaption><b>Figure 9.</b> Locking the screen is not a state: the engine keeps running. <a href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=e7eecc7c" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -257,7 +278,7 @@
 </ul>
 <figure id="fig-upgrade" data-trove-id="fig-upgrade" data-trove-label="Upgrade diagram">
   <a class="full" href="diagrams/05-upgrade.svg?v=1a821948" target="_blank" rel="noopener"><img src="diagrams/05-upgrade.svg?v=1a821948" width="1315" height="1321" alt="Sequence of eleven steps from brew upgrade to resumed sessions, between you, Homebrew, the menu bar app, launchd, the engine and agents."></a>
-  <figcaption><b>Figure 9.</b> What happens on a Mac, step by step. <a href="diagrams/05-upgrade.svg?v=1a821948" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=4086cdd6" download>Edit source</a></figcaption>
+  <figcaption><b>Figure 10.</b> What happens on a Mac, step by step. <a href="diagrams/05-upgrade.svg?v=1a821948" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=4086cdd6" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -270,7 +291,7 @@
 </ul>
 <figure id="fig-release" data-trove-id="fig-release" data-trove-label="Release diagram">
   <a class="full" href="diagrams/06-release.svg?v=eb9d32cb" target="_blank" rel="noopener"><img src="diagrams/06-release.svg?v=eb9d32cb" width="1381" height="485" alt="A version tag runs checks, then Mac and Linux builds, a GitHub release and a Homebrew tap that both platforms install from."></a>
-  <figcaption><b>Figure 10.</b> Signing happens only on GitHub-hosted macOS runners. <a href="diagrams/06-release.svg?v=eb9d32cb" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=57efd242" download>Edit source</a></figcaption>
+  <figcaption><b>Figure 11.</b> Signing happens only on GitHub-hosted macOS runners. <a href="diagrams/06-release.svg?v=eb9d32cb" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=57efd242" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -283,7 +304,7 @@
 </ul>
 <figure id="fig-tests" data-trove-id="fig-tests" data-trove-label="Tests diagram">
   <a class="full" href="diagrams/07-tests.svg?v=628e0b12" target="_blank" rel="noopener"><img src="diagrams/07-tests.svg?v=628e0b12" width="747" height="836" alt="Black-box tests drive the engine under test through four outside surfaces. The engine runs real Claude Code and OpenCode on a cheap real model, and keeps state on disk."></a>
-  <figcaption><b>Figure 11.</b> The dashed Rust engine is next. The tests know nothing about its insides. No agent is a scripted stand-in. <a href="diagrams/07-tests.svg?v=628e0b12" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=82afe5f3" download>Edit source</a></figcaption>
+  <figcaption><b>Figure 12.</b> The dashed Rust engine is next. The tests know nothing about its insides. No agent is a scripted stand-in. <a href="diagrams/07-tests.svg?v=628e0b12" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=82afe5f3" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -304,7 +325,7 @@
   <li><b>Why now:</b> pairing and terminal setup would otherwise be written twice.</li>
   <li>First it matches today's engine: it passes the black-box tests, opens an existing database and idles under <b>30 MB</b>. The TypeScript engine uses 83 to 130 MB.</li>
   <li>Then it replaces the old one, and pairing and terminal setup are built in Rust only.</li>
-  <li><b>Not carried over:</b> agents run over SSH, hand-made certificates and moving sessions between machines. Pairing replaces them, so connected machines are updated together.</li>
+  <li><b>Not carried over:</b> agents run over SSH, agents run as another account, hand-made certificates and moving sessions between machines. Pairing and one switchboard per person replace them, so connected machines are updated together.</li>
   <li><b>The Mac app stays in Swift.</b> It is small, and the menu bar and windows are Apple's own interfaces. All the work happens in the engine.</li>
 </ul>
 </section>
@@ -340,7 +361,7 @@
 <tr><td>4 · Rust: Claude Code driver (done)</td><td>Approvals, questions, interrupt and resume work from Rust against a real Claude Code.</td></tr>
 <tr><td>5 · 0.1.0 (done)</td><td>One brew command installs it on a Mac or Linux.</td></tr>
 <tr><td>6 · Rust engine</td><td>The same suite passes. The engine is swapped inside the app and the Linux package. No Node anywhere.</td></tr>
-<tr><td>7 · Setup and pairing</td><td><code>switchboard setup</code> and <code>switchboard add</code> work over SSH, and the Mac window does the same. Tests prove one person cannot reach another's agents or sessions.</td></tr>
+<tr><td>7 · Setup and pairing</td><td><code>switchboard setup</code> and <code>switchboard add</code> work over SSH, and the Mac window does the same. The front door brings each person to their own switchboard, and tests prove nobody reaches another person's agents or sessions.</td></tr>
 <tr><td>8 · Native windows</td><td>Dashboard with the map of machines, and the menu fixes from the first real install.</td></tr>
 <tr><td>9 · Move over</td><td>The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it.</td></tr>
 </tbody>
@@ -369,7 +390,7 @@
 </section>
 
 </main>
-<footer>Figure 3 shows the app itself and figures 4 to 6 are part of this page. The diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
+<footer>Figure 3 shows the app itself, figures 4 to 6 are part of this page, and 7 and 8 are hand-made SVG. The other diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
 <footer style="margin-top:3rem;font-size:.8rem;opacity:.6">Agent-Session: 81352bc2-c411-4aaf-a4af-b51e92b639b8</footer>
 </body>
 </html>

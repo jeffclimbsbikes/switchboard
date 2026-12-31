@@ -83,3 +83,4 @@ tr.pick td { background: var(--wash) !important; }
 .row { padding: 9px 10px; border-radius: 8px; margin-bottom: 4px; } .row.on { background: var(--wash2); } .row b { color: var(--ink); }
 .say { padding: 9px 12px; border-radius: 10px; background: var(--wash); margin: 0 0 10px; } .say.mine { background: var(--wash2); margin-left: 36px; }
 .mock img { display: block; width: 100%; max-width: 480px; height: auto; margin: 0; }
+section > h3 { color: var(--ink); font-size: 16px; margin: 24px 0 8px; }

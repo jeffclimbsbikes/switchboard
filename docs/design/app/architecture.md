@@ -168,35 +168,43 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 
 ## People and access (proposed 2026-12-31)
 
-Question: several people share the main switchboard and some machines. Who may reach what?
+Question: several people share the main machine and the others. Who may reach what?
 
-- **Sign-in happens once, on the main one**, with the sign-in it already has. Every person has an identity there (their email).
-- **A connection belongs to the person who added the machine.** In a terminal on the main one that is its owner. Anyone else signs in to
-  its web dashboard and enters the address and code there.
-- **One switchboard per computer account.** Two people on one Mac pair twice, each from their own account. The operating system
-  separates their files, Claude logins and Full Disk Access. switchboard does not run agents across accounts on a Mac.
-  On Linux `run_as` stays, for an agent that runs as another account.
-- **Two checks, both closed by default.** The main one only offers a person the machines that are theirs or shared with them. Every
-  request carries who is asking, and the machine checks it against its own list, which starts with its owner only. Sharing is done
-  on the machine by its owner. A request without a person is refused. Today an email with no `[users]` entry may use everything, and
-  a peer trusts the front door for everyone; neither carries over to connected machines.
-- **Ids are per person.** Inside, a connection is machine and account. A person sees `mini/claude` for their own. If someone shares
-  theirs too, it shows with the owner's name.
-- **Sessions belong to who started them,** on both sides. The admin of the main one sees that a machine is connected and can disconnect
-  it, but not another person's sessions.
-- **One hop.** A connected machine never forwards.
-- **Limit, stated on the page:** the machine believes the main one about who is asking, so whoever controls the main one can act as
-  anyone connected to it. The machine's own list limits that to people it already allows.
+- **One switchboard per person per computer**, always in that person's own operating system account, on Linux and Mac alike. The
+  program is installed once. An engine only ever acts as the account it runs in, so `run_as` goes away.
+- **Front door.** One public address (MCP, OAuth, web dashboard). It signs a person in, looks up their email in a list only an
+  administrator can write (email to account on this computer), and passes the request to that account's engine over a local Unix
+  socket. It runs as its own unprivileged account and holds no agents, files or keys to other machines. Unknown email: refused.
+  Today an email that is not listed may use everything; that ends.
+- The two ends of that socket check each other by operating system account: the engine accepts only its own account and the front
+  door's, the front door accepts only a socket owned by the account it looked up.
+- One person only: no separate front door, the engine signs its owner in itself.
+- **Upstream and downstream are per person.** Alex's engine on the main machine is paired with Alex's engines elsewhere and holds
+  those keys. Sam's engine has no key that opens them. One hop only: a downstream engine never forwards.
+- `switchboard add` in a terminal acts for the account it runs in. Its owner's email is asked once in setup, so the downstream
+  machine can show who will control it.
+- Programs that connect without a person (`[machine_clients]`) belong to one account and reach only that account's engine.
+- Names resolve inside a person's own switchboard, so everyone can have `mini/claude`.
 - Two engines on one computer must not fight over a port: setup picks a free one, and the address it shows includes the port when
   it is not the usual one.
-- Tests, with two real accounts and two people: each sees and starts only their own; asking by exact name for the other's agent,
-  session, history or attachment fails the same way as one that does not exist; a machine refuses a person it does not know even
-  when the main one asks; removing a person or machine ends access at once.
+- A Mac engine runs while its person is logged in, also in the background. After an app update every engine on that computer notices
+  that its program was replaced and restarts once its turns are done, not only the one of the person who updated.
+- **Limits, stated on the page:** an administrator of a computer can enter every account on it, and whoever controls the front
+  door can act as anyone it knows.
+- Tests, with two real accounts: each person starts and sees only their own; asking for the other's agent, session, history or
+  attachment by exact name fails like one that does not exist; the front door cannot read either account's files; an engine
+  refuses a local connection from the other account; removing a person or a machine ends access at once.
 
-## Diagram 08-people: who reaches what (D2)
+## Diagram 08-machines: the machines (hand-made SVG)
 
-People Alex and Sam -> Main switchboard "signs in". Lane "mini: one Mac, two accounts" with Alex's and Sam's switchboard, both
-`mini/claude`. Lane "workstation" with Alex's. Dashed edges "only for Alex", "only for Sam".
+Left: each person's laptop and phone, with their own Claude account. Middle: homeserver, the main one. Right: workstation (Linux)
+and mini (Mac). Every computer shows an account for each person.
+
+## Diagram 09-accounts: the walls between people (hand-made SVG)
+
+Rows are people, columns are computers. Outer box: a computer. Colored box: one person's account with that person's switchboard,
+Claude login, files, and on the main one the keys to their other machines. A dashed line between accounts: the operating system.
+Lines keep a person's color from their device to their last machine and never cross.
 
 ## Mac windows (proposed 2026-12-31)
 
