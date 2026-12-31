@@ -173,6 +173,14 @@ const abortableDelay = (ms) =>
 
 const waiting = new Map();
 let abortTurn = null;
+let lingerMs = 0;
+
+const controlRequest = (request) =>
+  new Promise((resolve) => {
+    const request_id = randomUUID();
+    waiting.set(request_id, resolve);
+    send({ type: "control_request", request_id, request });
+  });
 
 const askPermission = (tool_name, input, tool_use_id, extra = {}) =>
   new Promise((resolve) => {
@@ -192,6 +200,24 @@ async function runTurn(text) {
   switch (cmd) {
     case "reply":
       return sayAndEnd(rest);
+    case "big":
+      return sayAndEnd(`${rest.length}:${"y".repeat(Number(restWords[0]))}`);
+    case "linger":
+      // Stays after stdin closes; `stubborn` also ignores SIGTERM.
+      lingerMs = Number(restWords[0]);
+      if (restWords[1] === "stubborn") process.on("SIGTERM", () => record("sigterm", {}));
+      return sayAndEnd("lingering");
+    case "unknown": {
+      const reply = await controlRequest({ subtype: "something_new", detail: 1 });
+      return sayAndEnd(reply ? "answered" : "no answer");
+    }
+    case "cancel": {
+      const request_id = randomUUID();
+      const request = { subtype: "can_use_tool", tool_name: "Bash", input: {}, tool_use_id: "toolu_c" };
+      send({ type: "control_request", request_id, request });
+      send({ type: "control_cancel_request", request_id });
+      return sayAndEnd("withdrawn");
+    }
     case "count":
       return sayAndEnd(`turn ${nextCount()}`);
     case "crash":
@@ -362,7 +388,8 @@ rl.on("line", (line) => {
   if (msg.type === "control_response") {
     const resolve = waiting.get(msg.response.request_id);
     waiting.delete(msg.response.request_id);
-    resolve?.(msg.response.response);
+    if (msg.response.subtype === "error") record("control_error", { response: msg.response });
+    resolve?.(msg.response.response ?? msg.response);
     return;
   }
   if (msg.type === "user") {
@@ -371,4 +398,7 @@ rl.on("line", (line) => {
     chain = chain.then(() => runTurn(text));
   }
 });
-rl.on("close", () => process.exit(0));
+rl.on("close", () => {
+  if (lingerMs) setTimeout(() => process.exit(0), lingerMs);
+  else process.exit(0);
+});

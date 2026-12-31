@@ -1,5 +1,13 @@
+FROM rust:1.101.0-slim-bookworm AS rust
+
 FROM node:24-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git openssl procps && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /app/node_modules /app/dist /home/node/.npm && chown -R node:node /app /home/node/.npm
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gcc git libc6-dev openssl procps && rm -rf /var/lib/apt/lists/*
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY rust-toolchain.toml /tmp/toolchain/
+RUN cd /tmp/toolchain && rustup toolchain install && rm -rf /tmp/toolchain
+RUN mkdir -p /app/node_modules /app/dist /app/target /usr/local/cargo/registry /home/node/.npm \
+  && chown -R node:node /app /usr/local/cargo/registry /home/node/.npm
 USER node
 WORKDIR /app

@@ -58,6 +58,15 @@ describe("agents left behind by a server that died", () => {
     expect(alive(pid)).toBe(true);
   });
 
+  it("leaves a grandchild of a running server, as claude is behind its driver", async () => {
+    const driver = spawn("sh", ["-c", "sleep 60 & echo $!; wait"]);
+    children.push(driver);
+    const pid = Number(await new Promise((resolve) => driver.stdout.once("data", resolve)));
+    grandchildren.push(pid);
+    expect(await endLeftovers([launched(pid, process.pid)])).toEqual([]);
+    expect(alive(pid)).toBe(true);
+  });
+
   it("leaves another process that got the same pid later", async () => {
     const pid = child();
     expect(await endLeftovers([launched(pid, 999_999, Date.now() - 60_000)])).toEqual([]);

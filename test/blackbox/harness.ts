@@ -184,6 +184,8 @@ export class Box {
   private readonly procs: Proc[] = [];
   private readonly clients: Client[] = [];
   private configs = 0;
+  /** The PATH of everything this box spawns. */
+  path = process.env.PATH;
 
   constructor() {
     mkdirSync(join(this.root, "home"));
@@ -217,7 +219,7 @@ export class Box {
   }
 
   env(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-    return { PATH: process.env.PATH, HOME: join(this.root, "home"), ...extra };
+    return { PATH: this.path, HOME: join(this.root, "home"), ...extra };
   }
 
   spawn(args: string[], env: NodeJS.ProcessEnv = {}): Proc {

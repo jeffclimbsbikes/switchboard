@@ -168,9 +168,9 @@ TypeScript and the protocol underneath has no official spec. If that piece is no
 |---|---|
 | 1. Permission proof (done) | A tiny signed app starts Claude Code, new and resumed, and it can read Messages. |
 | 2. Black-box tests (done) | The real program is started, killed and restarted by tests, and today's engine passes. Fixed: tasks lost in a crash, two servers on one state, leftover agents. |
-| 3. App version 1 | One brew command on Mac or Linux. Menu bar, first run, automatic signed releases. |
+| 3. App version 1 (done) | One brew command on Mac or Linux. Menu bar, first run, automatic signed releases. |
 | 4. Move over | A Mac that ran switchboard on a bare copy of Node uses the app, and node is off the Full Disk Access list. |
-| 5. Rust: Claude Code driver | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. Go or no-go. |
+| 5. Rust: Claude Code driver (done) | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. Go or no-go. |
 | 6. Rust engine | Same suite passes; the engine is swapped inside the app and the Linux package. No Node anywhere. |
 
 Later: in-app updates, a full settings editor, Intel Macs.

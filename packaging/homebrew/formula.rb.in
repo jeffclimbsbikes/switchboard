@@ -1,19 +1,19 @@
 class Switchboard < Formula
   desc "MCP control plane for coding-agent sessions"
   homepage "https://github.com/jeffclimbsbikes/switchboard"
+  # x86_64 outside the blocks: with a url only inside them the formula does not load on a Mac, and `brew` reports
+  # the tap as broken there. The version is stated because Homebrew reads "64" out of the arm64 file name.
+  url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v@VERSION@/switchboard-@VERSION@-linux-x86_64.tar.gz"
   version "@VERSION@"
+  sha256 "@SHA256_LINUX_X86_64@"
   license "MIT"
 
   depends_on :linux
 
   on_linux do
     on_arm do
-      url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v#{version}/switchboard-#{version}-linux-arm64.tar.gz"
+      url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v@VERSION@/switchboard-@VERSION@-linux-arm64.tar.gz"
       sha256 "@SHA256_LINUX_ARM64@"
-    end
-    on_intel do
-      url "https://github.com/jeffclimbsbikes/switchboard/releases/download/v#{version}/switchboard-#{version}-linux-x86_64.tar.gz"
-      sha256 "@SHA256_LINUX_X86_64@"
     end
   end
 

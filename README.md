@@ -30,7 +30,7 @@ switchboard is the missing control plane: a small MCP server whose tools map to 
 
 **Drivers.** Two drivers behind one small interface, producing the same normalized events:
 
-- `claude` drives Claude Code through the official [Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk), the most direct way to answer its questions and approvals.
+- `claude` drives the Claude Code you installed, through `switchboard-claude`, a small Rust program that speaks its stream-json protocol and can answer its questions and approvals ([docs/claude-driver.md](docs/claude-driver.md)). No Anthropic code is part of switchboard.
 - `acp` drives any [ACP](https://agentclientprotocol.com) agent by command (`opencode acp`, `codex-acp`, `gemini`, ...). Adding one is a config entry.
 
 A `fake` driver exists for tests. Agents can optionally run as another Unix user (`run_as`) or on another machine over SSH (`host`).
@@ -72,22 +72,78 @@ The server's MCP instructions tell the client it is pairing with a live agent, n
 ```sh
 git clone https://github.com/jeffclimbsbikes/switchboard && cd switchboard
 npm ci && npm run build
+cargo build --release      # switchboard-claude, which runs Claude Code
 mkdir -p ~/.config/switchboard && cp switchboard.example.toml ~/.config/switchboard/config.toml
 $EDITOR ~/.config/switchboard/config.toml     # set a workspace
 node dist/cli.js check
 claude mcp add switchboard -- node "$PWD/dist/cli.js" stdio
 ```
 
-Node 22.13+ is required. `switchboard check` confirms the agent executables and workspaces exist. The config path comes from `--config`, `$SWITCHBOARD_CONFIG` or `~/.config/switchboard/config.toml`. Commands: `serve` (HTTP), `stdio`, `check`, `status`, `init`, `paths`, and `grants` (`--revoke` signs every client out).
+Node 22.13+ and Rust ([rustup](https://rustup.rs), which picks the version in `rust-toolchain.toml`) are required. `switchboard check` confirms the agent executables and workspaces exist. The config path comes from `--config`, `$SWITCHBOARD_CONFIG` or `~/.config/switchboard/config.toml`. Commands: `serve` (HTTP), `stdio`, `check`, `status`, `init`, `paths`, and `grants` (`--revoke` signs every client out).
 
 ## Install as an app
 
-There is no public release yet; until there is, use the checkout above or build the app yourself ([macos/README.md](macos/README.md)). The packages bring the engine and its own Node, not Claude Code or OpenCode.
+> There is no public release yet. Until there is, use the checkout above or build the app yourself ([macos/README.md](macos/README.md)).
 
-- **macOS 14+, Apple silicon:** `Switchboard.app`, a menu bar app that sets things up, shows what needs you, and registers the engine as a background item. launchd starts the engine at login and after a crash; quitting the menu bar app leaves it running. Full Disk Access, if agents need it, is granted to Switchboard once and survives updates.
-- **Linux, arm64 and x86_64:** a tarball or Homebrew formula with a systemd user service. Run `loginctl enable-linger` once to start it at boot.
+The packages bring switchboard and its own Node. Claude Code and OpenCode are not included: install and sign in to the ones you use yourself.
 
-On a Mac an update restarts the engine by itself; on Linux restart the service after it. Turns that are running get up to a minute to finish on a Mac and ten on Linux, and sessions carry on afterwards.
+### macOS (14 or later, Apple silicon)
+
+```sh
+brew install --cask jeffclimbsbikes/tap/switchboard
+open -a Switchboard
+```
+
+Or open the disk image from the [releases page](https://github.com/jeffclimbsbikes/switchboard/releases) and drag Switchboard to Applications. The menu bar app sets things up, shows what needs you, and registers the engine as a background item: launchd starts it at login and after a crash, and quitting the menu bar app leaves it running. Full Disk Access, if agents need it, is granted to Switchboard once and survives updates.
+
+### Linux (arm64 and x86_64)
+
+It needs glibc 2.28 or later, which Node does, so Alpine and other musl distributions do not work.
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --formula jeffclimbsbikes/tap/switchboard
+switchboard init --workspace ~/code
+brew services start switchboard
+```
+
+Without it, download the tarball, check it and unpack it into `~/.local` (`~/.local/bin` must be on your `PATH`):
+
+```sh
+version=0.1.0                                             # the release you want
+arch=$(uname -m); [ "$arch" = aarch64 ] && arch=arm64     # arm64 or x86_64
+url=https://github.com/jeffclimbsbikes/switchboard/releases/download/v$version
+curl -fLO "$url/switchboard-$version-linux-$arch.tar.gz" -O "$url/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir -p ~/.local && tar -xzf "switchboard-$version-linux-$arch.tar.gz" -C ~/.local --strip-components=1
+
+switchboard init --workspace ~/code
+systemctl --user daemon-reload
+systemctl --user enable --now switchboard
+```
+
+Either way, `loginctl enable-linger` (once) starts the service at boot and keeps it running after you log out.
+
+### Updating
+
+| Installed with | Update |
+|---|---|
+| Homebrew, macOS | `brew upgrade --cask switchboard`; the engine restarts by itself |
+| Homebrew, Linux | `brew upgrade switchboard && brew services restart switchboard` |
+| Tarball | `systemctl --user stop switchboard`, `rm -rf ~/.local/lib/switchboard`, unpack the new one as above, `systemctl --user daemon-reload && systemctl --user start switchboard` |
+
+Turns that are running get up to a minute to finish on a Mac and ten on Linux, and sessions carry on afterwards.
+
+### Removing
+
+| Installed with | Remove |
+|---|---|
+| Homebrew, macOS | `brew uninstall --cask switchboard`; add `--zap` to delete the config, state and logs too |
+| Homebrew, Linux | `brew services stop switchboard && brew uninstall switchboard` |
+| Tarball | `systemctl --user disable --now switchboard && rm -rf ~/.local/bin/switchboard ~/.local/lib/switchboard ~/.local/share/systemd/user/switchboard.service` |
+
+On Linux the config stays in `~/.config/switchboard` and the sessions in `~/.local/state/switchboard`; delete them if you want them gone.
 
 ## Control socket and running as a service
 
@@ -125,7 +181,7 @@ Under launchd or systemd, set `SWITCHBOARD_SERVICE=1`: `serve` then takes `PATH`
 | `[archive]` | optional: summarize and remove old sessions; see Archive and history |
 | `[notify]` | `telegram = { token_env, chat }`, `ntfy = { url }`, `command`, `nag_after` |
 
-Agent keys: every agent takes `description` (max 300 characters), `models` and `default`. `claude` agents also take `executable` (defaults to the SDK's bundled or PATH `claude`), `model`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`; default `default`), `append_system_prompt`, `run_as` and `host`. `acp` agents take `command` (required), `env`, `model`, `run_as` and `host`. Claude, ACP and fake agents also take `workspace`: the id of the workspace `start` uses when none is named (it must exist and be on the agent's host; a user who may not use it gets the host's default instead). Without `[auth]` the login is `none`.
+Agent keys: every agent takes `description` (max 300 characters), `models` and `default`. `claude` agents also take `executable` (defaults to the `claude` on `PATH`), `model`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`; default `default`), `append_system_prompt`, `run_as` and `host`. `acp` agents take `command` (required), `env`, `model`, `run_as` and `host`. Claude, ACP and fake agents also take `workspace`: the id of the workspace `start` uses when none is named (it must exist and be on the agent's host; a user who may not use it gets the host's default instead). Without `[auth]` the login is `none`.
 
 ### Attachments
 
@@ -348,7 +404,7 @@ api_key_env = "ARTIFICIAL_ANALYSIS_API_KEY"   # the default; the key is read fro
 - The `agents` tool lists each agent's models, one per line, and the structured
   result carries the whole catalog. `start`'s `model` is "model id from the
   agents tool for the chosen agent".
-- Claude Code gets the model as the SDK `model` option. ACP agents get it
+- Claude Code gets the model as `--model`. ACP agents get it
   through the agent's model config option (`session/set_config_option`); if
   the agent does not offer that id, the session records a non-fatal error
   instead of silently running another model.
@@ -382,12 +438,11 @@ change; the UI says so. Ollama's quota percentage is not available through
 the API, so the tab links to ollama.com/settings.
 
 `[usage.claude] probe = true` fills the plan windows when no live
-`rate_limit_event` arrived in the last 15 minutes. It opens a short-lived SDK
-query with the first claude agent that has neither `run_as` nor `host`, calls the SDK's
-experimental usage request and closes it. It never sends a prompt, so it
-spends no tokens. It depends on an SDK method named
-`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`; any error is
-logged and ignored.
+`rate_limit_event` arrived in the last 15 minutes. It runs `switchboard-claude usage`
+with the first claude agent that has neither `run_as` nor `host`, which starts Claude
+Code, asks for the plan windows and stops it. It never sends a prompt, so it spends no
+tokens. The request it uses (`get_usage`) is not a documented one; any error is logged
+and ignored.
 
 The `agents` tool ends with a one-line hint when something is known, for
 example `Usage: Claude plan: 5-hour 34%, 7-day 61% (resets Tue); Ollama: Pro,
@@ -559,7 +614,9 @@ switchboard runs coding agents with whatever permissions you configure; with `by
 ## Development
 
 ```sh
+cargo build --release    # the tests run Claude sessions through it
 npm run check            # biome + tsc + vitest (no network, no secrets)
+cargo test               # the Rust crate; CI also runs cargo fmt --check and clippy
 SWITCHBOARD_LIVE=1 npx vitest run test/live   # real claude (haiku) + opencode handshake
 ```
 

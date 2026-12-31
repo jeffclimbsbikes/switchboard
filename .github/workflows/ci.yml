@@ -9,6 +9,23 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
   check:
     name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest
@@ -22,6 +39,15 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo build --release --locked
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
@@ -42,6 +68,15 @@ jobs:
         with:
           node-version: "24"
           cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-mac-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo build --release --locked
       - run: npm ci
       - run: npm run build
       - run: swift test --package-path macos
@@ -50,7 +85,7 @@ jobs:
       - name: Open every window
         run: swift build --package-path macos && macos/.build/debug/Switchboard --windows
       - run: packaging/engine.sh darwin-arm64 out
-      - run: macos/build.sh --engine out/engine --node out/node --licences out/licences
+      - run: macos/build.sh --engine out/engine --node out/node --claude out/switchboard-claude --licences out/licences
       - name: Black-box tests against the app
         run: npm run test:blackbox
         env:

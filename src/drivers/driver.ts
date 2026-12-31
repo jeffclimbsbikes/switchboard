@@ -2,7 +2,7 @@ import type { Answer, PendingRequest, StopReason, SubagentStatus, TokenUsage } f
 
 /**
  * Everything a driver reports about one live agent session. Drivers translate
- * their agent's native stream (Claude Agent SDK messages, ACP session/update
+ * their agent's native stream (Claude Code messages, ACP session/update
  * notifications, ...) into these.
  */
 export type DriverEvent =
