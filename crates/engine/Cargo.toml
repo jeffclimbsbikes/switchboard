@@ -41,7 +41,7 @@ rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pe
 regex = "1.13.2"
 ring = "0.17.14"
 rmcp = "3.17.1"
-rusqlite = { version = "0.44.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
 rustix = { version = "1.1.7", features = ["process", "net", "fs"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -65,3 +65,4 @@ x509-parser = { version = "0.18.1", default-features = false }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+tokio = { version = "1.55.1", features = ["test-util"] }

@@ -27,6 +27,8 @@ pub enum ErrorCode {
     Closed,
     NameTaken,
     Unreachable,
+    /// Something here broke, such as a full disk; nothing the caller did.
+    Internal,
 }
 
 /// `message` is a sentence a person can be told.

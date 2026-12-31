@@ -93,7 +93,7 @@ pub trait Fetch: Send + Sync {
 /// The TLS provider for everything in the engine.
 #[expect(
     deprecated,
-    reason = "ring builds without a C toolchain; the replacement does not"
+    reason = "deprecated for lacking post-quantum key exchange, which nothing here needs yet"
 )]
 pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
