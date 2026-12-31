@@ -1,0 +1,135 @@
+import Foundation
+import Testing
+@testable import SwitchboardKit
+
+struct ClientTests {
+    @Test func readsTheContractFixtures() async throws {
+        let server = TestServer(handler: Fixture.engine)
+        defer { server.stop() }
+        let client = ControlClient(socket: server.path)
+
+        let status = try await client.status()
+        #expect(status.counts == .init(working: 2, needsYou: 1, idle: 3))
+        #expect(status.sessions.map(\.name) == ["heron", "otter", "finch"])
+        #expect(status.sessions[0].question == "Which database should it use?")
+        #expect(status.sessions[2].host == "build-box")
+        #expect(status.sessions[0].startedAt != nil)
+        #expect(status.peers[1].reason == "connection refused")
+
+        let checks = try await client.checks()
+        #expect(checks.agents[1].executable == nil)
+        #expect(checks.agents[1].signedIn == nil)
+        #expect(checks.diskAccess == .missing)
+
+        let paths = try JSONDecoder().decode(EnginePaths.self, from: Fixture.data("paths"))
+        #expect(paths.configExists)
+
+        try await client.restart()
+        #expect(server.requests.last == "POST /v1/restart HTTP/1.1")
+    }
+
+    @Test func toleratesNewFieldsAndValues() throws {
+        var body = try #require(JSONSerialization.jsonObject(with: Fixture.data("status")) as? [String: Any])
+        body["addedLater"] = ["x": 1]
+        body["state"] = "something-new"
+        let status = try JSONDecoder().decode(EngineStatus.self, from: JSONSerialization.data(withJSONObject: body))
+        #expect(status.state == .running)
+    }
+
+    @Test(arguments: [1, 7, 100])
+    func putsPartialReadsTogether(size: Int) async throws {
+        let server = TestServer { _, connection in connection.trickle(Fixture.response(Fixture.data("status")), by: size) }
+        defer { server.stop() }
+        #expect(try await ControlClient(socket: server.path).status().version == "1.0.0")
+    }
+
+    @Test func followsAChunkedStreamWithEventsSplitAnywhere() async throws {
+        let first = Fixture.line("status")
+        let second = first.replacingOccurrences(of: #""version":"1.0.0""#, with: #""version":"1.0.1""#)
+        let text = Fixture.event(first) + ": keep-alive\n\n" + Fixture.event(second)
+        let middle = text.index(text.startIndex, offsetBy: 40)
+        let wire = Fixture.streamHead + Fixture.chunk(String(text[..<middle])) + Fixture.chunk(String(text[middle...])) + "0\r\n\r\n"
+        let server = TestServer { _, connection in connection.trickle(Data(wire.utf8), by: 11) }
+        defer { server.stop() }
+
+        var versions: [String] = []
+        for try await status in ControlClient(socket: server.path).events() { versions.append(status.version) }
+        #expect(versions == ["1.0.0", "1.0.1"])
+    }
+
+    @Test func reportsARefusal() async {
+        let server = TestServer { _, connection in
+            connection.write(Fixture.response(Data(#"{"error":"busy","message":"Not now."}"#.utf8), status: "409 Conflict"))
+        }
+        defer { server.stop() }
+        await #expect(throws: ControlError.refused(status: 409, code: "busy", message: "Not now.")) {
+            try await ControlClient(socket: server.path).restart()
+        }
+    }
+
+    @Test func reportsAMissingEngine() async {
+        await #expect(throws: ControlError.unreachable("No such file or directory")) {
+            try await ControlClient(socket: TestServer.freshPath()).status()
+        }
+    }
+
+    @Test func rejectsACutOffAnswer() async {
+        let server = TestServer { _, connection in connection.write("HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{") }
+        defer { server.stop() }
+        await #expect(throws: ControlError.badResponse) { try await ControlClient(socket: server.path).status() }
+    }
+
+    @Test func givesUpOnASilentStream() async {
+        let server = TestServer { _, connection in
+            connection.write(Fixture.streamHead)
+            connection.waitForClose()
+        }
+        defer { server.stop() }
+        var client = ControlClient(socket: server.path)
+        client.eventTimeout = 0.2
+        await #expect(throws: ControlError.timeout) {
+            for try await _ in client.events() {}
+        }
+    }
+
+    @Test @MainActor func reconnectsAfterTheEngineGoesAwayAndComesBack() async throws {
+        let path = TestServer.freshPath()
+        var seen: [String] = []
+        let monitor = EventMonitor(backoff: Backoff(first: .milliseconds(20), longest: .milliseconds(50)), client: {
+            ControlClient(socket: path)
+        }, onUpdate: { update in
+            let word = switch update {
+            case .status: "up"
+            case .down: "down"
+            }
+            if seen.last != word { seen.append(word) }
+        })
+        monitor.start()
+        defer { monitor.stop() }
+
+        try await until { seen == ["down"] }
+        let first = TestServer(path: path, handler: Fixture.engine)
+        try await until { seen.last == "up" }
+        first.stop()
+        try await until { seen.last == "down" }
+        let second = TestServer(path: path, handler: Fixture.engine)
+        defer { second.stop() }
+        try await until { seen == ["down", "up", "down", "up"] }
+    }
+
+    @Test func backsOffAndStartsOver() {
+        var backoff = Backoff(first: .seconds(1), longest: .seconds(5))
+        #expect((0..<5).map { _ in backoff.take() } == [.seconds(1), .seconds(2), .seconds(4), .seconds(5), .seconds(5)])
+        backoff.reset()
+        #expect(backoff.take() == .seconds(1))
+    }
+}
+
+@MainActor
+func until(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    for _ in 0..<500 {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(condition(), sourceLocation: sourceLocation)
+}

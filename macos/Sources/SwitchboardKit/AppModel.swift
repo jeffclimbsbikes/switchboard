@@ -1,0 +1,257 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+public final class AppModel {
+    public struct Environment {
+        public var cli: EngineCLI
+        public var engine: any BackgroundItem
+        public var menuBarApp: any BackgroundItem
+        public var log: EngineLog
+        public var defaults: UserDefaults
+        public var backoff = Backoff()
+        public var overdueAfter: Duration = .seconds(30)
+        public init(cli: EngineCLI, engine: any BackgroundItem, menuBarApp: any BackgroundItem, log: EngineLog, defaults: UserDefaults) {
+            (self.cli, self.engine, self.menuBarApp, self.log, self.defaults) = (cli, engine, menuBarApp, log, defaults)
+        }
+    }
+
+    public private(set) var menu: MenuModel
+    public private(set) var needsYou = 0
+    public private(set) var paths: EnginePaths?
+    public private(set) var registration: Registration = .off
+    public private(set) var menuBarAppRegistration: Registration = .off
+    public private(set) var phase: EnginePhase = .starting
+    public private(set) var conflict = false
+    public private(set) var checks: EngineChecks?
+    public private(set) var problem: String?
+    public private(set) var busy = false
+    public private(set) var engineVersion: String?
+    public var folders: [String] = []
+
+    @ObservationIgnored private let environment: Environment
+    @ObservationIgnored private var status: EngineStatus?
+    @ObservationIgnored private var cliFailure: String?
+    @ObservationIgnored private var overdue = false
+    @ObservationIgnored private var overdueTimer: Task<Void, Never>?
+    @ObservationIgnored private var menuClock: Task<Void, Never>?
+    @ObservationIgnored private var monitor: EventMonitor?
+
+    private static let wantsEngine = "runInBackground"
+
+    public init(_ environment: Environment) {
+        self.environment = environment
+        menu = MenuModel(phase: .starting, registration: .off)
+    }
+
+    public var setup: SetupModel {
+        SetupModel(.init(configExists: paths?.configExists ?? false, registration: registration, phase: phase, conflict: conflict, checks: checks))
+    }
+
+    public var needsSetup: Bool {
+        guard let paths else { return false }
+        if status != nil { return false }
+        if !paths.configExists { return true }
+        return registration == .off && environment.defaults.object(forKey: Self.wantsEngine) == nil
+    }
+
+    public func start() async {
+        await loadPaths()
+        refreshRegistration()
+        // An upgrade removes the background item; put it back if the person had it on.
+        if paths?.configExists == true, registration == .off, environment.defaults.bool(forKey: Self.wantsEngine) {
+            register()
+        }
+        if let paths, let status = try? await ControlClient(socket: paths.socket).status() {
+            apply(status)
+        } else {
+            update()
+        }
+        let monitor = EventMonitor(backoff: environment.backoff, client: { [weak self] in
+            guard let self else { return nil }
+            if self.paths == nil { await self.loadPaths() }
+            return self.paths.map { ControlClient(socket: $0.socket) }
+        }, onUpdate: { [weak self] update in
+            guard let self else { return }
+            switch update {
+            case .status(let status): self.apply(status)
+            case .down: self.wentDown()
+            }
+        })
+        self.monitor = monitor
+        monitor.start()
+    }
+
+    public func stop() {
+        monitor?.stop()
+        overdueTimer?.cancel()
+        menuClock?.cancel()
+    }
+
+    public func refresh() async {
+        await loadPaths()
+        refreshRegistration()
+        if status == nil { monitor?.nudge() }
+        update()
+        await loadChecks()
+    }
+
+    public func loadChecks() async {
+        guard status != nil, let paths else { return }
+        if let fresh = try? await ControlClient(socket: paths.socket).checks() { checks = fresh }
+    }
+
+    public func setMenuVisible(_ visible: Bool) {
+        menuClock?.cancel()
+        menuClock = nil
+        guard visible else { return }
+        if status == nil {
+            Task { await refresh() }
+        } else {
+            refreshRegistration()
+            update()
+        }
+        rebuildMenu()
+        menuClock = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                if !Task.isCancelled { self?.rebuildMenu() }
+            }
+        }
+    }
+
+    public func createConfig() async {
+        guard !busy, !folders.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        problem = nil
+        do {
+            try await environment.cli.initialise(workspaces: folders)
+        } catch {
+            await loadPaths()
+            if paths?.configExists != true { problem = error.localizedDescription }
+        }
+        await loadPaths()
+        update()
+    }
+
+    public func turnOn() {
+        problem = nil
+        register()
+        overdue = false
+        overdueTimer?.cancel()
+        overdueTimer = nil
+        if status == nil { wentDown() } else { update() }
+        monitor?.nudge()
+    }
+
+    public func turnOff() async {
+        problem = nil
+        environment.defaults.set(false, forKey: Self.wantsEngine)
+        do { try await environment.engine.unregister() } catch {
+            problem = "Couldn’t turn it off: \(error.localizedDescription)"
+        }
+        refreshRegistration()
+        update()
+    }
+
+    public func setMenuBarAppAtLogin(_ on: Bool) async {
+        problem = nil
+        do {
+            if on { try environment.menuBarApp.register() } else { try await environment.menuBarApp.unregister() }
+        } catch {
+            if environment.menuBarApp.registration != .needsApproval {
+                problem = "Couldn’t change the login item: \(error.localizedDescription)"
+            }
+        }
+        refreshRegistration()
+    }
+
+    public func restart() async {
+        guard let paths else { return }
+        do { try await ControlClient(socket: paths.socket).restart() } catch {
+            problem = "Couldn’t restart the engine."
+        }
+    }
+
+    private func register() {
+        do {
+            try environment.engine.register()
+        } catch {
+            if environment.engine.registration != .needsApproval {
+                problem = "Couldn’t turn on the background item: \(error.localizedDescription)"
+            }
+        }
+        if environment.engine.registration != .off { environment.defaults.set(true, forKey: Self.wantsEngine) }
+        refreshRegistration()
+    }
+
+    private func refreshRegistration() {
+        let engine = environment.engine.registration
+        if engine != registration { registration = engine }
+        let app = environment.menuBarApp.registration
+        if app != menuBarAppRegistration { menuBarAppRegistration = app }
+    }
+
+    private func loadPaths() async {
+        do {
+            let fresh = try await environment.cli.paths()
+            if fresh != paths { paths = fresh }
+            cliFailure = nil
+        } catch {
+            cliFailure = "The engine in this app can’t be run. Reinstall Switchboard."
+        }
+    }
+
+    private func apply(_ fresh: EngineStatus) {
+        let reconnected = status == nil
+        status = fresh
+        overdue = false
+        overdueTimer?.cancel()
+        overdueTimer = nil
+        if reconnected {
+            refreshRegistration()
+            Task { await loadChecks() }
+        }
+        update()
+    }
+
+    private func wentDown() {
+        status = nil
+        checks = nil
+        refreshRegistration()
+        if registration == .on, overdueTimer == nil {
+            overdueTimer = Task { [weak self, after = environment.overdueAfter] in
+                try? await Task.sleep(for: after)
+                guard !Task.isCancelled else { return }
+                self?.overdue = true
+                self?.update()
+            }
+        }
+        update()
+    }
+
+    private func update() {
+        let next = EnginePhase.resolve(.init(
+            configExists: paths?.configExists ?? false,
+            registration: registration,
+            status: status,
+            overdue: overdue,
+            failure: paths == nil ? cliFailure : nil
+        ))
+        if next != phase { phase = next }
+        let clash = registration == .on && environment.log.saysAlreadyRunning()
+        if clash != conflict { conflict = clash }
+        let count = status?.counts.needsYou ?? 0
+        if count != needsYou { needsYou = count }
+        if let version = status?.version, version != engineVersion { engineVersion = version }
+        if status == nil, engineVersion != nil { engineVersion = nil }
+        if menuClock != nil { rebuildMenu() }
+    }
+
+    private func rebuildMenu() {
+        let next = MenuModel(phase: phase, registration: registration, conflict: conflict)
+        if next != menu { menu = next }
+    }
+}
