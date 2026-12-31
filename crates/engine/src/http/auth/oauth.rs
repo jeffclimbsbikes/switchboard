@@ -204,10 +204,10 @@ async fn register(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Bod
             json_response(StatusCode::CREATED, &body, "no-store")
         }
         Err(error) => {
-            let status = if error.code == "temporarily_unavailable" {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::BAD_REQUEST
+            let status = match error.code {
+                "temporarily_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+                "server_error" => StatusCode::INTERNAL_SERVER_ERROR,
+                _ => StatusCode::BAD_REQUEST,
             };
             oauth_error(status, error.code, &error.message)
         }
@@ -470,6 +470,9 @@ async fn token(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Body) 
         }
     }
     if let Err(error) = inner.clients.resolve(client_id).await {
+        if error.code == "server_error" {
+            return internal(error.message);
+        }
         return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", &error.message);
     }
     if let Some(asked) = form.get("resource")
