@@ -1,19 +1,18 @@
 //! The plan windows, read with claude's `get_usage` control request. No prompt is sent, so no tokens
 //! are spent.
 
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::time::{Instant, timeout};
 
-use crate::process::{Claude, Line};
+use crate::process::{Claude, Line, Step};
 use crate::protocol::Start;
 use crate::session::{control_request, initialize_request};
 use crate::wire::{Incoming, parse};
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+const DRAIN: Duration = Duration::from_millis(500);
 const NAMED: [&str; 4] = [
     "five_hour",
     "seven_day",
@@ -85,41 +84,56 @@ pub fn parse_usage(response: &Value) -> Usage {
     }
 }
 
-pub fn probe(start: &Start) -> Result<Usage, String> {
-    let (sink, lines) = mpsc::channel::<Line>();
-    let mut claude = Claude::spawn(start, sink, |line| line)?;
+/// Asks a claude of its own and ends it again.
+pub async fn probe(start: &Start, limit: Duration) -> Result<Usage, String> {
+    let mut claude = Claude::spawn(start)?;
     claude.send(initialize_request(None));
     claude.send(control_request(
         REQUEST,
         json!({"subtype": "get_usage", "skip_behaviors": true}),
     ));
-    let deadline = Instant::now() + start.timeout_ms.map_or(TIMEOUT, Duration::from_millis);
-    let outcome = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match lines.recv_timeout(left) {
-            Ok(Some(line)) => {
-                if let Ok(Incoming::Response {
-                    request_id,
-                    outcome,
-                }) = parse(&line)
-                    && request_id == REQUEST
-                {
-                    break outcome.map(|response| parse_usage(&response));
+    let answer = async {
+        loop {
+            match claude.next().await {
+                Step::Line(Line::Data(line)) => {
+                    if let Some(outcome) = answer_in(&line) {
+                        return Some(outcome);
+                    }
                 }
+                Step::Exited(_) => {
+                    let deadline = Instant::now() + DRAIN;
+                    while let Some(Line::Data(line)) = claude.drain(deadline).await {
+                        if let Some(outcome) = answer_in(&line) {
+                            return Some(outcome);
+                        }
+                    }
+                    return None;
+                }
+                Step::Line(Line::TooLong) | Step::StdoutClosed => return None,
             }
-            Ok(None) | Err(RecvTimeoutError::Disconnected) => {
-                let tail = claude.stderr_tail();
-                break Err(format!("claude exited unexpectedly: {tail}"));
-            }
-            Err(RecvTimeoutError::Timeout) => break Err("usage probe timed out".into()),
         }
     };
+    let outcome = match timeout(limit, answer).await {
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => Err(format!(
+            "claude exited unexpectedly: {}",
+            claude.stderr_tail().await
+        )),
+        Err(_) => Err("usage probe timed out".into()),
+    };
     claude.close();
-    while claude.exited().is_none() {
-        claude.enforce();
-        thread::sleep(Duration::from_millis(20));
-    }
+    while !matches!(claude.next().await, Step::Exited(_)) {}
     outcome
+}
+
+fn answer_in(line: &[u8]) -> Option<Result<Usage, String>> {
+    match parse(line) {
+        Ok(Incoming::Response {
+            request_id,
+            outcome,
+        }) if request_id == REQUEST => Some(outcome.map(|response| parse_usage(&response))),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

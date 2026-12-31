@@ -8,10 +8,13 @@ pub mod core;
 pub mod db;
 pub mod door;
 pub mod drivers;
+pub mod fetch;
 pub mod http;
 pub mod link;
 pub mod mcp;
 pub mod net;
+#[cfg(test)]
+pub mod testing;
 pub mod time;
 pub mod types;
 

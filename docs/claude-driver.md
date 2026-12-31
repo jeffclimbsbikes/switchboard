@@ -1,53 +1,31 @@
 # The Claude Code driver
 
-`switchboard-claude` (`crates/claude-driver`, Rust) runs one Claude Code process and turns its stream into
-switchboard's driver events. The engine starts one per session and talks to it in JSON lines: commands on stdin, events
-on stdout. Nothing from Anthropic is included; the `claude` it runs is the one the user installed.
+`crates/claude-driver` (Rust) runs Claude Code processes and turns their stream into switchboard's driver events. The
+engine uses it as a library, in its own process: no program beside it and no protocol between them. Nothing from
+Anthropic is included; the `claude` it runs is the one the user installed.
 
-It exists so that a release contains no Anthropic code, and it is the first piece of the Rust engine, which will use the
-same crate as a library.
+## The crate
 
-The engine looks for the binary beside the `node` that runs it (where packages put it), then in the source tree's
-`target/release` and `target/debug`. `cargo build --release` builds it; `switchboard-claude --version` prints the
-version.
-
-## Commands (engine to driver)
-
-The first line is `start`. Everything secret (`env`) travels here, never in arguments.
-
-| Command | Fields |
+| Call | What it does |
 |---|---|
-| `start` | `executable` (a name is looked up on `env`'s `PATH`), `cwd`, `env` (the whole environment for Claude Code), `explicitEnv` (the part set by config, for `runAs` and `ssh`), `permissionMode`, optional `model`, `resume`, `priorCostUsd`, `appendSystemPrompt`, `runAs {user, sudoPath?}`, `ssh {host, sshPath?}`, `timeoutMs` (`usage` only, default 30000) |
-| `prompt` | `text` |
-| `respond` | `requestId`, `answer` (`Answer` in `src/types.ts`) |
-| `interrupt` | |
-| `close` | |
+| `driver::start(Start, sink) -> Handle` | Starts `Start.executable` (a name is looked up on `Start.env`'s `PATH`) in `cwd` with exactly `env`, and sends every event to `sink`, in order. |
+| `Handle::prompt`, `interrupt` | Never wait for Claude Code. |
+| `Handle::respond` | `Ok` once the answer was passed on; an error such as `no pending request r1` or `unknown option x` leaves the session as it was. |
+| `Handle::close` | Denies what is pending, ends Claude Code and returns once it is gone. Nothing is reported after it. Dropping the handle does the same without waiting. |
+| `usage::probe(&Start, limit)` | Asks a Claude Code of its own for the plan windows, without a prompt, and ends it. |
 
-Losing stdin means the engine is gone: same as `close`. So do SIGTERM, SIGINT, SIGHUP and a stdout nobody reads.
-`close` denies what is still pending, ends Claude Code and exits 0 once it is gone; nothing is reported after it.
-A line that is not a command is logged and ignored.
+`session.rs`, `wire.rs`, `subagents.rs` and `usage::parse_usage` are pure state machines; `driver.rs` and
+`process.rs` are the only tasks and I/O.
 
-`switchboard-claude usage` reads one `start` line, asks for the plan windows without sending a prompt, prints one JSON
-line and exits: `{"subscriptionType"?, "available", "windows": [{"window", "utilization"?, "resetsAt"?}]}`, or
-`{"error"}` with exit status 1.
+The first event is `Process {pid}`. A fatal `Error` event is the last one: Claude Code could not be started, or it
+ended by itself. The message carries the exit code and the end of its stderr, or else the last error it reported.
 
-## Events (driver to engine)
+Claude Code's output is read a few lines ahead at most, so one that writes faster than it is read waits in its pipe.
+A line longer than 32 MB ends the session. Writing to it has its own task, so a Claude Code that stops reading blocks
+nothing.
 
-The `DriverEvent` union in `src/drivers/driver.ts`, one JSON object per line, plus:
-
-| Event | Meaning |
-|---|---|
-| `{"type":"process","pid":n}` | Claude Code (or the sudo or ssh in front of it) was started. |
-| `{"type":"accepted","requestId"}` | A `respond` was passed on to Claude Code. |
-| `{"type":"refused","command","requestId"?,"message"}` | A command that could not be carried out, such as an answer to a request that is gone. The session goes on. |
-
-Every `respond` gets exactly one `accepted` or `refused`, unless the session ends first. A pending request's `id` is
-Claude Code's own `request_id`.
-
-A fatal `error` event is the last one, and the driver then exits: Claude Code could not be started, or it exited by
-itself. The message carries the exit code and the end of its stderr, or else the last error it reported. Logs go to
-stderr, and so does Claude Code's own stderr under `runAs` and `ssh`. If the driver itself dies, the engine ends the
-Claude Code it named in `process` before reporting the session as failed.
+The engine (`crates/engine/src/drivers/claude.rs`) gives it the engine's environment, plus what the session adds
+(`SWITCHBOARD_SESSION`), without `SWITCHBOARD_SERVICE`.
 
 ## What Claude Code is told (wire protocol)
 
@@ -60,8 +38,7 @@ logged and skipped. An unknown control request is answered with an error so Clau
   --permission-mode=<mode>`, plus `--model=`, `--resume=` and, for `bypassPermissions`,
   `--allow-dangerously-skip-permissions`.
 - Environment: exactly `env`. We do not set `CLAUDE_CODE_ENTRYPOINT` or `CLAUDE_AGENT_SDK_VERSION`, because we are not
-  the SDK. Under `runAs`, `PATH`, `CLAUDE_*`, `ANTHROPIC_*`, `SWITCHBOARD_*` and `explicitEnv` are re-added through
-  `sudo ... env`; under `ssh` the same without the local `PATH`.
+  the SDK.
 - We send no `systemPrompt`, so Claude Code keeps its own; `appendSystemPrompt` adds to it.
 - We send `{"type":"control_request","request_id","request":{"subtype":"initialize","appendSystemPrompt"?}}` first, then
   `{"type":"user","message":{"role":"user","content"},"parent_tool_use_id":null}` per turn. Prompts need not wait for the
