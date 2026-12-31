@@ -5,7 +5,6 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claude_driver::protocol::Start;
 use claude_driver::usage::Usage as Probed;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
@@ -20,6 +19,7 @@ use tokio::sync::oneshot;
 use crate::config::{AgentKind, Config};
 use crate::db::Db;
 use crate::drivers::DriverEvent;
+use crate::drivers::claude::probe_usage;
 use crate::fetch::{Fetch, Request};
 use crate::time;
 use crate::types::{
@@ -256,8 +256,8 @@ pub struct UsageRow {
     pub usage: UsageTotals,
 }
 
-/// Blocks while it asks `claude` for the plan windows.
-pub type Probe = Arc<dyn Fn() -> Result<Probed, String> + Send + Sync>;
+/// Asks `claude` for the plan windows.
+pub type Probe = Arc<dyn Fn() -> BoxFuture<'static, Result<Probed, String>> + Send + Sync>;
 
 /// Reads an environment variable.
 pub type Env = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -286,22 +286,12 @@ fn default_probe(config: &Config) -> Option<Probe> {
         return None;
     }
     let executable = config.agents.iter().find_map(|a| match &a.kind {
-        AgentKind::Claude { executable, .. } => {
-            Some(executable.clone().unwrap_or_else(|| "claude".into()))
-        }
+        AgentKind::Claude { executable, .. } => Some(executable.clone()),
         _ => None,
     })?;
     Some(Arc::new(move || {
-        let env = std::env::vars_os()
-            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-            .collect();
-        claude_driver::usage::probe(&Start {
-            executable: executable.clone(),
-            cwd: std::env::temp_dir().display().to_string(),
-            env,
-            permission_mode: "default".into(),
-            ..Default::default()
-        })
+        let executable = executable.clone();
+        async move { probe_usage(executable.as_deref()).await }.boxed()
     }))
 }
 
@@ -452,10 +442,7 @@ impl Inner {
         let Some(probe) = self.probe.clone() else {
             return;
         };
-        let probed = tokio::task::spawn_blocking(move || probe())
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
-        let probed = match probed {
+        let probed = match probe().await {
             Ok(probed) => probed,
             Err(e) => {
                 tracing::warn!("claude usage probe failed: {e}");
@@ -1196,7 +1183,7 @@ mod tests {
             .map(|(w, u, reset)| (w.to_string(), *u, later(*reset)))
             .collect();
         Arc::new(move || {
-            Ok(Probed {
+            let probed = Probed {
                 subscription_type: Some("max".into()),
                 available,
                 windows: windows
@@ -1207,7 +1194,8 @@ mod tests {
                         resets_at: Some(reset.replace(".000Z", ".127357+00:00")),
                     })
                     .collect(),
-            })
+            };
+            async move { Ok(probed) }.boxed()
         })
     }
 
@@ -1278,7 +1266,7 @@ mod tests {
     async fn a_failed_probe_changes_nothing() {
         let s = setup_with(
             &config(false, true),
-            Some(Arc::new(|| Err("no such method".into()))),
+            Some(Arc::new(|| async { Err("no such method".into()) }.boxed())),
         );
         s.usage.probe_claude().await;
         assert!(s.usage.claude_plan().windows.is_empty());
