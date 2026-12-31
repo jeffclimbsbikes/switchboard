@@ -21,6 +21,8 @@ export function parseDuration(text: string): number {
 
 const path = z.string().transform(expandHome);
 
+export const defaultStateDir = () => join(homedir(), ".local", "state", "switchboard");
+
 const sshHost = z
   .string()
   .regex(
@@ -226,7 +228,7 @@ export const configSchema = z
   .object({
     listen: z.string().default("127.0.0.1:8787"),
     public_url: z.string().url().optional(),
-    state_dir: path.default(join(homedir(), ".local", "state", "switchboard")),
+    state_dir: path.default(defaultStateDir),
     max_wait: duration.default(25_000),
     idle_park_after: duration.default(1_800_000),
     max_live_sessions: z.number().int().positive().default(10),

@@ -30,6 +30,7 @@ import type {
   SessionState,
   SessionSummary,
   SessionView,
+  StatusRow,
   SubagentCounts,
   UsageSnapshot,
   WaitResult,
@@ -123,6 +124,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
   private readonly cacheDir: string | undefined;
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
+  private readonly changeListeners = new Set<() => void>();
 
   constructor(options: FederationOptions) {
     this.config = options.config;
@@ -166,6 +168,36 @@ export class Federation implements SessionManagerApi, DashboardApi {
   async shutdown(): Promise<void> {
     this.halt();
     await this.local.shutdown();
+  }
+
+  /** Calls `listener` whenever what is known of a peer changes. Returns the unsubscribe. */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  private changed(): void {
+    for (const listener of this.changeListeners) listener();
+  }
+
+  /** This machine's open sessions and those of the peers that are answering. */
+  statusRows(): StatusRow[] {
+    const local = this.localNames();
+    const answering = this.peers.filter((p) => p.reachable);
+    const remote = answering.flatMap((peer) =>
+      peer.sessions
+        .filter((s) => s.state !== "closed")
+        .map((s) => ({
+          name: this.displayName(peer, s.name, local),
+          title: s.title,
+          agent: s.agent,
+          state: s.state,
+          since: s.stateSince ?? s.updatedAt,
+          host: peer.id,
+          ...(s.pending && { pending: s.pending }),
+        })),
+    );
+    return [...this.local.statusRows(), ...remote];
   }
 
   /** Peers with whether each is answering; for diagnostics. */
@@ -234,6 +266,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
     peer.reachable = false;
     peer.failure = kind;
     peer.reason = reason;
+    this.changed();
   }
 
   private markUp(peer: PeerState): void {
@@ -252,6 +285,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
         peer.reachable = false;
         peer.failure = "version";
         peer.reason = `speaks peer protocol ${hello.protocol}, this side ${PEER_PROTOCOL}`;
+        this.changed();
         return;
       }
       const [agents, workspaces, sessions, usage, accounts] = await Promise.all([
@@ -271,6 +305,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
       delete peer.failure;
       delete peer.reason;
       this.saveCache(peer);
+      this.changed();
     } catch (err) {
       this.markDown(peer, err);
     }
@@ -280,6 +315,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
     try {
       peer.sessions = await peer.client.call<DashboardSession[]>("GET", "sessions");
       peer.reachable = true;
+      this.changed();
     } catch (err) {
       this.markDown(peer, err);
     }
@@ -344,10 +380,12 @@ export class Federation implements SessionManagerApi, DashboardApi {
     peer.reachable = true;
     const row = peer.sessions.find((s) => s.name === change.name);
     if (row) {
+      if (row.state !== change.state) row.stateSince = change.updatedAt;
       row.state = change.state;
       row.updatedAt = change.updatedAt;
       if (change.owner) row.owner = change.owner;
     }
+    this.changed();
     this.scheduleSessions(peer, change.attention ? 0 : SESSIONS_DEBOUNCE_MS);
     if (change.attention) {
       const owner = change.owner ?? row?.owner;
@@ -626,11 +664,13 @@ export class Federation implements SessionManagerApi, DashboardApi {
   private adopt<T extends SessionView>(peer: PeerState, view: T): T {
     const row = peer.sessions.find((s) => s.name === view.session);
     if (row) {
+      if (row.state !== view.state) row.stateSince = view.updatedAt;
       row.state = view.state;
       row.updatedAt = view.updatedAt;
       row.title = view.title;
       if (view.queued) row.queued = view.queued;
       else delete row.queued;
+      this.changed();
     }
     return { ...view, session: this.displayName(peer, view.session) };
   }
@@ -719,6 +759,7 @@ export class Federation implements SessionManagerApi, DashboardApi {
           subagents: NO_SUBAGENTS,
           ...(email && { owner: email }),
         } as DashboardSession);
+        this.changed();
         return { ...view, session: this.displayName(peer, view.session) };
       } catch (err) {
         if (err instanceof SwitchboardError && err.code === "name_taken") {
@@ -778,7 +819,11 @@ export class Federation implements SessionManagerApi, DashboardApi {
       }),
     );
     const row = t.peer.sessions.find((s) => s.name === t.name);
-    if (row) row.state = result.state;
+    if (row) {
+      if (row.state !== result.state) row.stateSince = new Date().toISOString();
+      row.state = result.state;
+    }
+    this.changed();
     return { ...result, session: this.displayName(t.peer, t.name) };
   }
 

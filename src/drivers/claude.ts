@@ -12,6 +12,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Answer, ApprovalOption, PendingRequest, Question, StopReason, TokenUsage } from "../types.js";
+import { sdkExecutable } from "./claude-executable.js";
 import { SubagentTracker } from "./claude-subagents.js";
 import type { AgentSession, Driver, DriverEvent, DriverStartOptions } from "./driver.js";
 import { spawnClaude, spawnClaudeAs } from "./run-as.js";
@@ -157,6 +158,9 @@ class ClaudeSession implements AgentSession {
     const append = [driver.appendSystemPrompt, opts.appendSystemPrompt].filter(Boolean).join("\n\n");
     const model = opts.model ?? driver.model;
     const env = { ...driver.env, ...opts.env };
+    const executable = driver.host
+      ? (driver.executable ?? "claude")
+      : sdkExecutable(driver.executable, !!driver.runAs);
     const launch = driver.host
       ? spawnClaudeOverSsh(
           { host: driver.host, ...(driver.sshPath ? { sshPath: driver.sshPath } : {}) },
@@ -186,11 +190,7 @@ class ClaudeSession implements AgentSession {
         ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
         ...(model ? { model } : {}),
         ...(opts.resume ? { resume: opts.resume } : {}),
-        ...(driver.host
-          ? { pathToClaudeCodeExecutable: driver.executable ?? "claude" }
-          : driver.executable
-            ? { pathToClaudeCodeExecutable: driver.executable }
-            : {}),
+        ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
         ...(append ? { systemPrompt: { type: "preset", preset: "claude_code", append } } : {}),
         env: { ...process.env, ...env } as Record<string, string>,
         abortController: this.abort,

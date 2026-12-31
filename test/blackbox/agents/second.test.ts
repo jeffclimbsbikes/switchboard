@@ -11,7 +11,7 @@ describe.skipIf(!configured)("a second server on the same state", () => {
 
     const second = box.spawn(["serve", "--config", agent.server.config]);
     const exit = await second.exited();
-    expect(exit.code).toBe(1);
+    expect(exit.code).toBe(4);
 
     expect(await agent.info(session)).toMatchObject({ state: "working" });
     expect((await agent.read(session, before.cursor)).activity).toEqual([]);

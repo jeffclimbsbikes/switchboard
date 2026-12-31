@@ -18,7 +18,7 @@ describe.concurrent("lifecycle", () => {
     const first = await box.server();
     const config = box.writeConfig(box.settings(first.port, { state_dir: box.dir("second-state") }));
     const second = box.spawn(["serve", "--config", config]);
-    const exit = await second.exited(5_000);
+    const exit = await second.exited();
     expect(exit.code).not.toBe(0);
     expect(second.stderr).toContain("EADDRINUSE");
     expect(second.output).not.toContain("listening on");
@@ -30,7 +30,7 @@ describe.concurrent("lifecycle", () => {
     const first = await box.server();
     const config = box.writeConfig(box.settings(await freePort()));
     const second = await box.cli(["serve", "--config", config]);
-    expect(second.code).toBe(1);
+    expect(second.code).toBe(4);
     expect(second.stderr).toContain("already running");
     expect((await call(await first.client(), "sessions")).isError).toBeFalsy();
     await first.kill9();

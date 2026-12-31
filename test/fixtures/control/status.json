@@ -1,0 +1,39 @@
+{
+  "api": 1,
+  "version": "1.0.0",
+  "pid": 4242,
+  "startedAt": "2026-01-05T08:00:00.000Z",
+  "service": true,
+  "state": "running",
+  "dashboardUrl": "http://127.0.0.1:8787/dashboard",
+  "counts": { "working": 2, "needsYou": 1, "idle": 3 },
+  "sessions": [
+    {
+      "name": "heron",
+      "title": "Packing list app",
+      "agent": "claude",
+      "state": "waiting",
+      "since": "2026-01-05T09:10:00.000Z",
+      "question": "Which database should it use?"
+    },
+    {
+      "name": "otter",
+      "title": "Fix login redirect",
+      "agent": "claude",
+      "state": "working",
+      "since": "2026-01-05T09:08:00.000Z"
+    },
+    {
+      "name": "finch",
+      "title": "Update docs",
+      "agent": "opencode",
+      "state": "working",
+      "since": "2026-01-05T09:11:00.000Z",
+      "host": "build-box"
+    }
+  ],
+  "peers": [
+    { "id": "build-box", "reachable": true },
+    { "id": "attic", "reachable": false, "reason": "connection refused" }
+  ]
+}

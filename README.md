@@ -78,7 +78,28 @@ node dist/cli.js check
 claude mcp add switchboard -- node "$PWD/dist/cli.js" stdio
 ```
 
-Node 22.13+ is required. `switchboard check` confirms the agent executables and workspaces exist. The config path comes from `--config`, `$SWITCHBOARD_CONFIG` or `~/.config/switchboard/config.toml`. Commands: `serve` (HTTP), `stdio`, `check`, and `grants` (`--revoke` signs every client out).
+Node 22.13+ is required. `switchboard check` confirms the agent executables and workspaces exist. The config path comes from `--config`, `$SWITCHBOARD_CONFIG` or `~/.config/switchboard/config.toml`. Commands: `serve` (HTTP), `stdio`, `check`, `status`, `init`, `paths`, and `grants` (`--revoke` signs every client out).
+
+## Install as an app
+
+There is no public release yet; until there is, use the checkout above or build the app yourself ([macos/README.md](macos/README.md)). The packages bring the engine and its own Node, not Claude Code or OpenCode.
+
+- **macOS 14+, Apple silicon:** `Switchboard.app`, a menu bar app that sets things up, shows what needs you, and registers the engine as a background item. launchd starts the engine at login and after a crash; quitting the menu bar app leaves it running. Full Disk Access, if agents need it, is granted to Switchboard once and survives updates.
+- **Linux, arm64 and x86_64:** a tarball or Homebrew formula with a systemd user service. Run `loginctl enable-linger` once to start it at boot.
+
+On a Mac an update restarts the engine by itself; on Linux restart the service after it. Turns that are running get up to a minute to finish on a Mac and ten on Linux, and sessions carry on afterwards.
+
+## Control socket and running as a service
+
+`serve` also listens on a Unix socket, `<state_dir>/control.sock`, that only its owner can open (mode 0600): status, a live event stream, health checks and restart, without session content. The protocol is [docs/control-socket.md](docs/control-socket.md).
+
+```sh
+switchboard init --workspace ~/code   # write the first config: finds Claude Code and OpenCode, listens on 127.0.0.1
+switchboard status                    # what the running serve is doing (--json); exits 3 when none is running
+switchboard paths --json              # where the config, state directory and socket are
+```
+
+Under launchd or systemd, set `SWITCHBOARD_SERVICE=1`: `serve` then takes `PATH` from your login shell, so agents find git, node and the like (`init` always does). `serve` exits 4 when another engine already holds the state directory.
 
 ## Configuration
 

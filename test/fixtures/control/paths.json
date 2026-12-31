@@ -1,0 +1,6 @@
+{
+  "config": "/Users/alice/.config/switchboard/config.toml",
+  "configExists": true,
+  "stateDir": "/Users/alice/.local/state/switchboard",
+  "socket": "/Users/alice/.local/state/switchboard/control.sock"
+}
