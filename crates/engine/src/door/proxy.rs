@@ -28,8 +28,9 @@ use tracing::warn;
 
 use super::EMAIL_HEADER;
 use super::people::{Full, Pass, People};
-use super::sign_in::{SignIn, Way};
+use super::sign_in::SignIn;
 use super::wire::Hangup;
+use crate::api::Caller;
 
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 /// Until an engine starts to answer. Longer than any call that waits on purpose.
@@ -71,36 +72,40 @@ const HOP_BY_HOP: [HeaderName; 10] = [
     header::EXPECT,
 ];
 
+/// Decides how the door words its own answers.
+#[derive(Debug, Clone, Copy)]
+enum Way {
+    Mcp,
+    Dashboard,
+}
+
 struct Door {
     people: Arc<People>,
-    sign_in: Arc<dyn SignIn>,
     host: HeaderValue,
 }
 
 /// Everything the front door answers, signing in included.
 pub fn router(
     people: Arc<People>,
-    sign_in: Arc<dyn SignIn>,
+    sign_in: &dyn SignIn,
     public_url: &str,
 ) -> anyhow::Result<Router> {
     let url = public_url.parse::<Uri>()?;
     let host = url.authority().map_or("", |a| a.as_str());
-    let routes = sign_in.routes();
     let door = Arc::new(Door {
         people,
-        sign_in,
         host: HeaderValue::from_str(host)?,
     });
     let mcp = |State(door): State<Arc<Door>>, request: Request| door.pass_on(request, Way::Mcp);
     let dashboard =
         |State(door): State<Arc<Door>>, request: Request| door.pass_on(request, Way::Dashboard);
-    Ok(Router::new()
+    let engines = Router::new()
         .route("/mcp", any(mcp))
         .route("/dashboard", any(dashboard))
         .route("/dashboard/", any(dashboard))
         .route("/dashboard/{*rest}", any(dashboard))
-        .with_state(door)
-        .merge(routes))
+        .with_state(door);
+    Ok(sign_in.protect(engines).merge(sign_in.routes()))
 }
 
 impl Door {
@@ -110,12 +115,16 @@ impl Door {
         if parts.headers.contains_key("service-worker") {
             return StatusCode::FORBIDDEN.into_response();
         }
-        let pass = match self.sign_in.identify(&parts, way).await {
-            Some(email) => self.people.enter(&email),
-            None => None,
+        let pass = match parts.extensions.get::<Caller>() {
+            Some(Caller {
+                email: Some(email),
+                program: None,
+            }) => self.people.enter(email),
+            _ => None,
         };
         match pass {
-            None => self.sign_in.refuse(&parts, way),
+            // Signing in checked the same list, so this is someone who was removed a moment ago.
+            None => StatusCode::UNAUTHORIZED.into_response(),
             Some(Err(Full)) => Trouble::Full.answer(&parts, way),
             Some(Ok(pass)) => {
                 let shown = parts.clone();

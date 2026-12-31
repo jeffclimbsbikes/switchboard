@@ -1,17 +1,18 @@
 //! The front door and the engine's end of it over real sockets. What needs several real accounts is in `test/door`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::Request;
-use axum::response::{IntoResponse, Response};
+use axum::middleware::{Next, from_fn};
+use axum::response::IntoResponse;
 use axum::routing::{any, get};
 use futures_util::StreamExt;
 use http::header::HeaderMap;
-use http::request::Parts;
 use http::{Method, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
@@ -26,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 use super::accept::DoorListener;
 use super::config::own_uid;
 use super::people::{OPEN_REQUESTS, People, Person};
-use super::sign_in::{SignIn, Way};
+use super::sign_in::SignIn;
 use super::{EMAIL_HEADER, proxy, wire};
 use crate::api::Caller;
 use crate::config::DoorSocket;
@@ -37,20 +38,21 @@ const SOON: Duration = Duration::from_secs(10);
 /// `token-alex` is Alex's token, and so on for any name.
 struct Tokens;
 
-#[async_trait::async_trait]
 impl SignIn for Tokens {
-    async fn identify(&self, request: &Parts, _: Way) -> Option<String> {
-        let token = request.headers.get("authorization")?.to_str().ok()?;
-        let name = token.strip_prefix("Bearer token-")?;
-        Some(format!("{name}@example.com"))
-    }
-    fn refuse(&self, _: &Parts, _: Way) -> Response {
-        (
-            StatusCode::UNAUTHORIZED,
-            [("www-authenticate", "Bearer")],
-            "no",
-        )
-            .into_response()
+    fn protect(&self, router: Router) -> Router {
+        router.layer(from_fn(|mut request: Request, next: Next| async move {
+            let token = request.headers().get("authorization");
+            let name = token.and_then(|t| t.to_str().ok()?.strip_prefix("Bearer token-"));
+            let Some(name) = name.filter(|name| *name != "wrong") else {
+                return StatusCode::UNAUTHORIZED.into_response();
+            };
+            let caller = Caller {
+                email: Some(format!("{name}@example.com")),
+                program: None,
+            };
+            request.extensions_mut().insert(caller);
+            next.run(request).await
+        }))
     }
     fn routes(&self) -> Router {
         Router::new().route("/token", get(|| async { "signing in" }))
@@ -85,7 +87,7 @@ impl Computer {
         computer.list(&["alex", "sam"]);
         let app = proxy::router(
             computer.people.clone(),
-            Arc::new(Tokens),
+            &Tokens,
             "https://switchboard.example.com",
         )
         .unwrap();
@@ -299,7 +301,7 @@ async fn trailers_do_not_reach_the_engine() {
 }
 
 #[tokio::test]
-async fn an_email_that_is_not_listed_looks_like_a_wrong_login() {
+async fn someone_who_is_signed_in_but_not_listed_is_refused_like_a_wrong_login() {
     let computer = Computer::new().await;
     let mut wrong = get_as("alex", "/mcp");
     wrong
@@ -408,12 +410,15 @@ async fn removing_someone_ends_their_open_stream_and_nobody_elses() {
 #[tokio::test]
 async fn removing_someone_works_when_their_client_stopped_reading() {
     let computer = Computer::new().await;
-    let endless = Router::new().fallback(any(|| async {
+    let sent = Arc::new(AtomicUsize::new(0));
+    let count = sent.clone();
+    let endless = Router::new().fallback(any(move || async move {
         let block = Bytes::from(vec![b'x'; 64 * 1024]);
-        Body::from_stream(futures_util::stream::repeat(Ok::<
-            _,
-            std::convert::Infallible,
-        >(block)))
+        let blocks = futures_util::stream::repeat_with(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Ok::<_, std::convert::Infallible>(block.clone())
+        });
+        Body::from_stream(blocks)
     }));
     computer.engine("alex", endless);
     let mut client = UnixStream::connect(computer.door()).await.unwrap();
@@ -422,6 +427,12 @@ async fn removing_someone_works_when_their_client_stopped_reading() {
         .await
         .unwrap();
     client.read_u8().await.unwrap();
+    // Until everything between the engine and the client is full.
+    let mut before = 0;
+    while before != sent.load(Ordering::Relaxed) || before == 0 {
+        before = sent.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     computer.list(&["sam"]);
     // It still does not read, so only a closed connection makes writing fail.
     let closed = async { while client.write_all(b"x").await.is_ok() {} };

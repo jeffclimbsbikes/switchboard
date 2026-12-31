@@ -43,7 +43,7 @@ pub struct OpenSocket {
     listener: UnixListener,
     path: PathBuf,
     /// Held as long as this listens, so a socket file found without it is a leftover.
-    _lock: File,
+    lock: File,
 }
 
 impl OpenSocket {
@@ -86,7 +86,7 @@ impl OpenSocket {
         Ok(Self {
             listener,
             path: path.to_owned(),
-            _lock: lock,
+            lock,
         })
     }
 
@@ -98,6 +98,8 @@ impl OpenSocket {
 impl Drop for OpenSocket {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+        // Closing is not enough while a program that is just being started still has a copy of it.
+        let _ = flock(&self.lock, FlockOperation::Unlock);
     }
 }
 

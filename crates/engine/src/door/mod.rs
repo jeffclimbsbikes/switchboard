@@ -29,24 +29,14 @@ use sign_in::{SignIn, SignInSetup};
 /// The header that tells an engine who is asking; it counts only on the engine's own door socket.
 pub const EMAIL_HEADER: &str = "x-switchboard-email";
 
-/// The account the front door runs as, unless setup was told otherwise.
-pub const DOOR_ACCOUNT: &str = if cfg!(target_os = "macos") {
-    "_switchboard-door"
-} else {
-    "switchboard-door"
-};
+/// The account the front door runs as.
+pub const DOOR_ACCOUNT: &str = setup::HERE.door_account();
 
 pub const CONFIG_FILE: &str = "/etc/switchboard/door.toml";
 
-pub(crate) const SOCKETS: &str = if cfg!(target_os = "macos") {
-    "/var/db/switchboard"
-} else {
-    "/run/switchboard"
-};
-
 /// Where the engine of `account` listens for the front door.
 pub fn engine_socket(account: &str) -> PathBuf {
-    Path::new(SOCKETS).join(account).join("engine.sock")
+    setup::HERE.engine_socket(account)
 }
 
 #[derive(Debug, ClapArgs)]
@@ -126,7 +116,7 @@ where
         );
     }
     let listener = wire::Listener::bind(&config.listen).await?;
-    let app = proxy::router(people.clone(), sign_in.clone(), &config.public_url)?;
+    let app = proxy::router(people.clone(), sign_in.as_ref(), &config.public_url)?;
     info!("the front door listens on {}", config.listen);
     wire::tell_service_manager("READY=1");
 

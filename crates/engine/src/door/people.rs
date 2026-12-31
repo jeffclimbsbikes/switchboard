@@ -216,22 +216,15 @@ mod tests {
     use std::sync::Mutex;
 
     use axum::Router;
-    use axum::response::{IntoResponse, Response};
-    use http::request::Parts;
 
-    use super::super::sign_in::Way;
     use super::*;
 
     #[derive(Default)]
     struct Ended(Mutex<Vec<String>>, bool);
 
-    #[async_trait::async_trait]
     impl SignIn for Ended {
-        async fn identify(&self, _: &Parts, _: Way) -> Option<String> {
-            None
-        }
-        fn refuse(&self, _: &Parts, _: Way) -> Response {
-            ().into_response()
+        fn protect(&self, router: Router) -> Router {
+            router
         }
         fn routes(&self) -> Router {
             Router::new()

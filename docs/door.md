@@ -72,6 +72,12 @@ The service runs a copy of the program that belongs to root (`/usr/local/libexec
 `/Library/PrivilegedHelperTools/switchboard-door`). The original often belongs to one of the people, who could otherwise
 replace it and become everyone. After an upgrade, run `door setup` again.
 
+## Tests
+
+`cargo test -p switchboard door::` runs both ends over real sockets in one account. `test/door/run.sh` does the rest on a Linux
+computer with systemd in a container: it runs `door setup` for real and shows that the accounts alex, sam and the door's own
+cannot reach, read or stand in for each other. Setup on a Mac is only tested against a computer in memory.
+
 ## Limits
 
 - Whoever controls the door can act as everyone it knows, and an administrator can enter every account. The door is therefore
