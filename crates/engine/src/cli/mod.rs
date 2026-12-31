@@ -116,6 +116,25 @@ enum Command {
     },
 }
 
+/// The service manager adds the time.
+fn log_to_stderr() {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let ours = Targets::new()
+        .with_target("switchboard", LevelFilter::INFO)
+        .with_default(LevelFilter::WARN);
+    let lines = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .without_time();
+    let _ = tracing_subscriber::registry()
+        .with(lines)
+        .with(ours)
+        .try_init();
+}
+
 pub fn log(line: &str) {
     eprintln!("[switchboard] {line}");
 }
@@ -168,6 +187,7 @@ pub fn run() -> ExitCode {
     };
     let config = cli.config.unwrap_or_else(default_config_path);
     let config = absolute(&config).unwrap_or(config);
+    log_to_stderr();
     let outcome = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -381,16 +381,25 @@ fn sign_in_needs_a_public_url() {
 }
 
 #[test]
+fn a_shared_computer_never_gets_an_open_port_without_a_login() {
+    says(&refused("", "[door]"), "every account on this computer");
+    let me = crate::net::account().unwrap().name;
+    let door = with("", "[door]\n[http]\nenabled = false").unwrap().door;
+    let socket = door.unwrap().socket;
+    assert_eq!(socket, crate::door::engine_socket(&me));
+}
+
+#[test]
 fn reads_owner_door_and_link() {
     let c = with(
         "owner = \"alex@example.com\"",
-        "[door]\nsocket = \"/run/x.sock\"\n[link]\nname = \"mini\"\nlisten = \"127.0.0.1:9\"\naddress = \"mini.local\"\n",
+        "[http]\nenabled = false\n[door]\nsocket = \"/run/x.sock\"\n[link]\nname = \"mini\"\nlisten = \"127.0.0.1:9\"\naddress = \"mini.local\"\n",
     )
     .unwrap();
     assert_eq!(c.owner.as_deref(), Some("alex@example.com"));
     let door = c.door.unwrap();
     assert_eq!(door.socket, PathBuf::from("/run/x.sock"));
-    assert_eq!(door.user, "switchboard-door");
+    assert_eq!(door.user, crate::door::DOOR_ACCOUNT);
     assert_eq!(c.link.name, "mini");
     assert_eq!(c.link.address.as_deref(), Some("mini.local"));
     says(&refused("", "[link]\nname = \"a/b\""), "link.name:");

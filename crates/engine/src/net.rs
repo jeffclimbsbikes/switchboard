@@ -31,18 +31,17 @@ fn login_shell() -> PathBuf {
     if let Some(shell) = std::env::var_os("SHELL").filter(|s| !s.is_empty()) {
         return shell.into();
     }
-    let uid = rustix::process::getuid().as_raw().to_string();
-    std::fs::read_to_string("/etc/passwd")
-        .ok()
-        .and_then(|all| {
-            all.lines().find_map(|line| {
-                let fields: Vec<&str> = line.split(':').collect();
-                (fields.get(2) == Some(&uid.as_str()))
-                    .then(|| fields.get(6).map(PathBuf::from))
-                    .flatten()
-            })
-        })
+    account()
+        .map(|a| a.shell)
+        .filter(|s| !s.as_os_str().is_empty())
         .unwrap_or_else(|| "/bin/sh".into())
+}
+
+/// The account this process runs as, by the system and not by `USER`, which anyone can set.
+pub fn account() -> Option<nix::unistd::User> {
+    nix::unistd::User::from_uid(nix::unistd::Uid::effective())
+        .ok()
+        .flatten()
 }
 
 /// `PATH` as `shell` sets it up, or `None` if it does not say within `limit`.
