@@ -171,7 +171,8 @@ impl Account {
                     format!("/home/{}", self.user)
                 };
                 c.args(["-e", &format!("HOME={home}"), "-w", "/", id]);
-                c.args(["bash", "-c", script]);
+                // `docker exec` starts with whatever umask the daemon has, which may be none at all.
+                c.args(["bash", "-c", &format!("umask 022; {script}")]);
                 c
             }
             Kind::Mac { home, bin } => {

@@ -186,12 +186,7 @@ impl Door {
     async fn write(&self, login: &str, people: &[&str]) -> Result<()> {
         self.account
             .write("/etc/switchboard/door.toml", &door_toml(login, people))
-            .await?;
-        // The door refuses a list that others could have changed.
-        self.account
-            .ok("chmod 644 /etc/switchboard/door.toml")
             .await
-            .map(drop)
     }
 
     /// The key Access would sign with, published as `keys.json`, and one it never heard of.
