@@ -27,12 +27,21 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
         }
     }
 
-    public struct Peer: Decodable, Equatable, Sendable {
-        public var id: String
+    public struct MachineState: Decodable, Equatable, Sendable {
+        public var name: String
         public var reachable: Bool
         public var reason: String?
-        public init(id: String, reachable: Bool, reason: String? = nil) {
-            (self.id, self.reachable, self.reason) = (id, reachable, reason)
+        public init(name: String, reachable: Bool, reason: String? = nil) {
+            (self.name, self.reachable, self.reason) = (name, reachable, reason)
+        }
+    }
+
+    public struct Controller: Decodable, Equatable, Sendable {
+        public var name: String
+        public var owner: String?
+        public var connected: Bool
+        public init(name: String, owner: String? = nil, connected: Bool = true) {
+            (self.name, self.owner, self.connected) = (name, owner, connected)
         }
     }
 
@@ -44,7 +53,11 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
     public var dashboardUrl: String?
     public var counts: Counts
     public var sessions: [Session]
-    public var peers: [Peer]
+    public var machines: [MachineState]
+    /// The switchboard that controls this one.
+    public var upstream: Controller?
+    /// Someone waiting for a yes here.
+    public var request: ControlRequest?
     private var managed: Bool?
 
     /// Whether launchd or systemd started the engine. One that nobody manages is not this app's.
@@ -52,19 +65,32 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
     public var state: State { State(rawValue: rawState) ?? .running }
 
     enum CodingKeys: String, CodingKey {
-        case api, version, pid, startedAt, rawState = "state", dashboardUrl, counts, sessions, peers, managed = "service"
+        case api, version, pid, startedAt, rawState = "state", dashboardUrl, counts, sessions, machines, upstream, request, managed = "service"
     }
 
-    public init(version: String = "1.0.0", state: State = .running, dashboardUrl: String? = nil, counts: Counts = Counts(), sessions: [Session] = [], peers: [Peer] = [], service: Bool = true) {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        api = try values.decode(Int.self, forKey: .api)
+        version = try values.decode(String.self, forKey: .version)
+        pid = try values.decodeIfPresent(Int.self, forKey: .pid) ?? 0
+        startedAt = try values.decodeIfPresent(String.self, forKey: .startedAt) ?? ""
+        rawState = try values.decodeIfPresent(String.self, forKey: .rawState) ?? State.running.rawValue
+        dashboardUrl = try values.decodeIfPresent(String.self, forKey: .dashboardUrl)
+        counts = try values.decode(Counts.self, forKey: .counts)
+        sessions = try values.decode([Session].self, forKey: .sessions)
+        machines = try values.decodeIfPresent([MachineState].self, forKey: .machines) ?? []
+        upstream = try values.decodeIfPresent(Controller.self, forKey: .upstream)
+        request = try values.decodeIfPresent(ControlRequest.self, forKey: .request)
+        managed = try values.decodeIfPresent(Bool.self, forKey: .managed)
+    }
+
+    public init(version: String = "1.0.0", state: State = .running, dashboardUrl: String? = nil, counts: Counts = Counts(), sessions: [Session] = [], machines: [MachineState] = [], upstream: Controller? = nil, request: ControlRequest? = nil, service: Bool = true) {
         managed = service
         (api, self.version, pid, startedAt, rawState) = (1, version, 0, "", state.rawValue)
-        (self.dashboardUrl, self.counts, self.sessions, self.peers) = (dashboardUrl, counts, sessions, peers)
+        (self.dashboardUrl, self.counts, self.sessions, self.machines) = (dashboardUrl, counts, sessions, machines)
+        (self.upstream, self.request) = (upstream, request)
     }
 
-    public var dashboard: URL? {
-        guard let text = dashboardUrl, let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
-        return url
-    }
 }
 
 public struct EngineChecks: Decodable, Equatable, Sendable {

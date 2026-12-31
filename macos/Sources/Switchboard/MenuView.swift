@@ -5,6 +5,7 @@ struct MenuActions {
     var primary: (MenuModel.Primary) -> Void = { _ in }
     var openDashboard: () -> Void = {}
     var restart: () -> Void = {}
+    var review: () -> Void = {}
     var settings: () -> Void = {}
     var quit: () -> Void = {}
 }
@@ -21,20 +22,17 @@ struct MenuView: View {
             header
             if let notice = model.notice { banner(notice) }
             if let problem { banner(problem) }
+            if let request = model.request { asking(request) }
             if !model.rows.isEmpty {
                 separator
                 list
             }
-            if !model.peers.isEmpty {
+            if !model.machines.isEmpty || model.controlledBy != nil {
                 separator
-                ForEach(model.peers, id: \.self) { peer in
-                    Label(peer, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 2)
+                if let controlledBy = model.controlledBy {
+                    footnote(controlledBy, "arrow.down.circle")
                 }
+                ForEach(model.machines, id: \.self) { footnote($0, "exclamationmark.triangle") }
             }
             separator
             commands
@@ -95,6 +93,28 @@ struct MenuView: View {
             .padding(.top, 4)
     }
 
+    private func footnote(_ text: String, _ symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+    }
+
+    private func asking(_ request: ControlRequest) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(request.name) asks to control this Mac").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+            Text("Nothing happens until you allow it.").font(.callout).foregroundStyle(.secondary)
+            Button("Review…", action: actions.review).buttonStyle(.borderedProminent).controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 4)
+        .padding(.top, 4)
+    }
+
     private var separator: some View {
         Divider().padding(.horizontal, 10).padding(.vertical, 5)
     }
@@ -115,28 +135,16 @@ struct MenuView: View {
 
     @ViewBuilder private var commands: some View {
         if let primary = model.primary {
-            MenuItem(title: title(of: primary)) { actions.primary(primary) }
+            MenuItem(title: primary.title) { actions.primary(primary) }
         }
         if model.primary == nil {
             MenuItem(title: "Open Dashboard", action: actions.openDashboard)
-                .disabled(model.dashboard == nil)
             MenuItem(title: "Restart Engine", action: actions.restart)
                 .disabled(!model.canRestart)
         }
-        MenuItem(title: "Settings…", keys: "⌘,", action: actions.settings)
-            .keyboardShortcut(",", modifiers: .command)
+        MenuItem(title: "Settings…", action: actions.settings)
         separator
-        MenuItem(title: "Quit Menu Bar App", keys: "⌘Q", caption: "sessions keep running", action: actions.quit)
-            .keyboardShortcut("q", modifiers: .command)
-    }
-
-    private func title(of primary: MenuModel.Primary) -> String {
-        switch primary {
-        case .setUp: "Set Up Switchboard…"
-        case .turnOn: "Turn On"
-        case .loginItems: "Open Login Items…"
-        case .showLogs: "Show Logs"
-        }
+        MenuItem(title: "Quit Menu Bar App", caption: "sessions keep running", action: actions.quit)
     }
 }
 
@@ -187,7 +195,6 @@ private struct SessionRow: View {
 
 private struct MenuItem: View {
     let title: String
-    var keys: String?
     var caption: String?
     let action: () -> Void
 
@@ -204,9 +211,6 @@ private struct MenuItem: View {
                     }
                 }
                 Spacer()
-                if let keys {
-                    Text(keys).opacity(0.55).accessibilityHidden(true)
-                }
             }
             .foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(enabled ? .primary : .tertiary))
             .padding(.horizontal, 10)

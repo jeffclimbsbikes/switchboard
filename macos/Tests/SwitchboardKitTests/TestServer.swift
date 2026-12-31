@@ -29,8 +29,11 @@ final class TestServer: @unchecked Sendable {
     private let lock = NSLock()
     private var open: Set<Int32> = []
     private var seen: [String] = []
+    private var sent: [String: String] = [:]
 
     var requests: [String] { lock.withLock { seen } }
+    /// The body of the last request with this first line.
+    func body(of line: String) -> String? { lock.withLock { sent[line] } }
 
     init(path: String = TestServer.freshPath(), handler: @escaping Handler) {
         self.path = path
@@ -51,16 +54,33 @@ final class TestServer: @unchecked Sendable {
                 setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                 lock.withLock { _ = open.insert(fd) }
                 Thread.detachNewThread { [self] in
-                    var buffer = [UInt8](repeating: 0, count: 4096)
-                    let count = Darwin.read(fd, &buffer, buffer.count)
-                    if count > 0 {
-                        let line = String(decoding: buffer[0..<count], as: UTF8.self).components(separatedBy: "\r\n")[0]
-                        lock.withLock { seen.append(line) }
+                    if let (line, body) = Self.readRequest(fd) {
+                        lock.withLock {
+                            seen.append(line)
+                            sent[line] = body
+                        }
                         handler(line, Connection(fd: fd))
                     }
                     lock.withLock { if open.remove(fd) != nil { close(fd) } }
                 }
             }
+        }
+    }
+
+    private static func readRequest(_ fd: Int32) -> (line: String, body: String)? {
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = Darwin.read(fd, &buffer, buffer.count)
+            guard count > 0 else { return nil }
+            data.append(contentsOf: buffer[0..<count])
+            guard let end = data.firstRange(of: Data("\r\n\r\n".utf8)) else { continue }
+            let head = String(decoding: data[data.startIndex..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+            let length = head.compactMap { line in
+                line.lowercased().hasPrefix("content-length:") ? Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)) : nil
+            }.first ?? 0
+            let body = data[end.upperBound...]
+            if body.count >= length { return (head[0], String(decoding: body, as: UTF8.self)) }
         }
     }
 

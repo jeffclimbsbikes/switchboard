@@ -80,7 +80,11 @@ struct RealEngineTests {
         #expect(second.terminationStatus == 4)
 
         var events = client.events().makeAsyncIterator()
-        #expect(try await events.next()?.pid == running.pid)
+        guard case .status(let first) = try await events.next() else {
+            Issue.record("the stream does not start with the status")
+            return
+        }
+        #expect(first.pid == running.pid)
         try await client.restart()
         while try await events.next() != nil {}
         try await engine.exited()

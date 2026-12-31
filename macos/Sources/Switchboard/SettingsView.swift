@@ -12,6 +12,8 @@ struct SettingsActions {
 }
 
 struct SettingsView: View {
+    enum Tab: String, CaseIterable { case general = "General", machines = "Machines" }
+
     let background: Registration
     let atLogin: Registration
     let access: DiskAccess
@@ -21,8 +23,31 @@ struct SettingsView: View {
     var engineVersion: String?
     var problem: String?
     var actions = SettingsActions()
+    var machines: MachinesSettings?
+    @State var tab = Tab.general
 
     var body: some View {
+        VStack(spacing: 0) {
+            if machines != nil {
+                Picker("Section", selection: $tab) {
+                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .padding(.top, 12)
+            }
+            if tab == .machines, let machines {
+                machines
+            } else {
+                general
+            }
+        }
+        .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var general: some View {
         Form {
             Section {
                 Toggle(isOn: Binding(get: { background != .off }, set: { actions.setBackground($0) })) {
@@ -83,8 +108,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var accessText: String {

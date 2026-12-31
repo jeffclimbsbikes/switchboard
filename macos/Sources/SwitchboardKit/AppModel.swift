@@ -19,6 +19,8 @@ public final class AppModel {
 
     public private(set) var menu: MenuModel
     public private(set) var needsYou = 0
+    public private(set) var request: ControlRequest?
+    public private(set) var upstream: EngineStatus.Controller?
     public private(set) var paths: EnginePaths?
     public private(set) var registration: Registration = .off
     public private(set) var menuBarAppRegistration: Registration = .off
@@ -83,6 +85,7 @@ public final class AppModel {
             switch update {
             case .status(let status): self.apply(status)
             case .down: self.wentDown()
+            case .session: break
             }
         })
         self.monitor = monitor
@@ -282,6 +285,8 @@ public final class AppModel {
         if next != phase { phase = next }
         let count = status?.counts.needsYou ?? 0
         if count != needsYou { needsYou = count }
+        if status?.request != request { request = status?.request }
+        if status?.upstream != upstream { upstream = status?.upstream }
         if let version = status?.version, version != engineVersion { engineVersion = version }
         if status == nil, engineVersion != nil { engineVersion = nil }
         if menuClock != nil { rebuildMenu() }

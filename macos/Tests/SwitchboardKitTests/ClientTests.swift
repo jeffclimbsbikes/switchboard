@@ -14,7 +14,7 @@ struct ClientTests {
         #expect(status.sessions[0].question == "Which database should it use?")
         #expect(status.sessions[2].host == "build-box")
         #expect(status.sessions[0].startedAt != nil)
-        #expect(status.peers[1].reason == "connection refused")
+        #expect(status.upstream == nil && status.request == nil)
 
         let checks = try await client.checks()
         #expect(checks.agents[1].executable == nil)
@@ -53,7 +53,9 @@ struct ClientTests {
         defer { server.stop() }
 
         var versions: [String] = []
-        for try await status in ControlClient(socket: server.path).events() { versions.append(status.version) }
+        for try await event in ControlClient(socket: server.path).events() {
+            if case .status(let status) = event { versions.append(status.version) }
+        }
         #expect(versions == ["1.0.0", "1.0.1"])
     }
 
@@ -100,6 +102,7 @@ struct ClientTests {
         }, onUpdate: { update in
             let word = switch update {
             case .status: "up"
+            case .session: "session"
             case .down: "down"
             }
             if seen.last != word { seen.append(word) }
