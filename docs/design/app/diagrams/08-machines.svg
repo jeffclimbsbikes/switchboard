@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 450" width="1180" height="450" font-family="-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif"><title>Two people reach one main machine, which reaches a Linux and a Mac machine. Each machine has an account for each person.</title><rect width="1180" height="450" fill="#ffffff"/><defs>
+<marker id="aAlex" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2a6aa8"/></marker>
+<marker id="aSam" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a35a00"/></marker>
+<marker id="aN" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4d6680"/></marker>
+</defs>
+<rect x="20" y="90" width="230" height="100" rx="10" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="1.5"/>
+<text x="38" y="120" font-size="16" fill="#2a6aa8" text-anchor="start" font-weight="650">Alex</text>
+<text x="38" y="144" font-size="14" fill="#23384d" text-anchor="start">laptop and phone</text>
+<text x="38" y="166" font-size="13" fill="#4d6680" text-anchor="start">Alex&#x27;s own Claude account</text>
+<rect x="20" y="250" width="230" height="100" rx="10" fill="#fdf1df" stroke="#a35a00" stroke-width="1.5"/>
+<text x="38" y="280" font-size="16" fill="#a35a00" text-anchor="start" font-weight="650">Sam</text>
+<text x="38" y="304" font-size="14" fill="#23384d" text-anchor="start">laptop and phone</text>
+<text x="38" y="326" font-size="13" fill="#4d6680" text-anchor="start">Sam&#x27;s own Claude account</text>
+<rect x="450" y="110" width="280" height="220" rx="14" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="470" y="142" font-size="17" fill="#0f3557" text-anchor="start" font-weight="650">homeserver</text>
+<text x="710" y="142" font-size="13" fill="#4d6680" text-anchor="end">Linux · main</text>
+<rect x="473" y="170" width="112" height="62" rx="8" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="1.5"/>
+<text x="529" y="197" font-size="15" fill="#2a6aa8" text-anchor="middle" font-weight="650">Alex</text>
+<text x="529" y="217" font-size="12" fill="#4d6680" text-anchor="middle">Linux account</text>
+<rect x="595" y="170" width="112" height="62" rx="8" fill="#fdf1df" stroke="#a35a00" stroke-width="1.5"/>
+<text x="651" y="197" font-size="15" fill="#a35a00" text-anchor="middle" font-weight="650">Sam</text>
+<text x="651" y="217" font-size="12" fill="#4d6680" text-anchor="middle">Linux account</text>
+<text x="473" y="262" font-size="13" fill="#4d6680" text-anchor="start">One address for everyone.</text>
+<text x="473" y="282" font-size="13" fill="#4d6680" text-anchor="start">You sign in and land in your own.</text>
+<rect x="880" y="60" width="280" height="150" rx="14" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="900" y="92" font-size="17" fill="#0f3557" text-anchor="start" font-weight="650">workstation</text>
+<text x="1140" y="92" font-size="13" fill="#4d6680" text-anchor="end">Linux</text>
+<rect x="903" y="115" width="112" height="62" rx="8" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="1.5"/>
+<text x="959" y="142" font-size="15" fill="#2a6aa8" text-anchor="middle" font-weight="650">Alex</text>
+<text x="959" y="162" font-size="12" fill="#4d6680" text-anchor="middle">Linux account</text>
+<rect x="1025" y="115" width="112" height="62" rx="8" fill="#fdf1df" stroke="#a35a00" stroke-width="1.5"/>
+<text x="1081" y="142" font-size="15" fill="#a35a00" text-anchor="middle" font-weight="650">Sam</text>
+<text x="1081" y="162" font-size="12" fill="#4d6680" text-anchor="middle">Linux account</text>
+<rect x="880" y="250" width="280" height="150" rx="14" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="900" y="282" font-size="17" fill="#0f3557" text-anchor="start" font-weight="650">mini</text>
+<text x="1140" y="282" font-size="13" fill="#4d6680" text-anchor="end">Mac</text>
+<rect x="903" y="305" width="112" height="62" rx="8" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="1.5"/>
+<text x="959" y="332" font-size="15" fill="#2a6aa8" text-anchor="middle" font-weight="650">Alex</text>
+<text x="959" y="352" font-size="12" fill="#4d6680" text-anchor="middle">Mac account</text>
+<rect x="1025" y="305" width="112" height="62" rx="8" fill="#fdf1df" stroke="#a35a00" stroke-width="1.5"/>
+<text x="1081" y="332" font-size="15" fill="#a35a00" text-anchor="middle" font-weight="650">Sam</text>
+<text x="1081" y="352" font-size="12" fill="#4d6680" text-anchor="middle">Mac account</text>
+<path d="M250 140 L350 140 L350 190 L448 190" fill="none" stroke="#2a6aa8" stroke-width="2" stroke-linejoin="round" marker-end="url(#aAlex)"/>
+<path d="M250 300 L350 300 L350 250 L448 250" fill="none" stroke="#a35a00" stroke-width="2" stroke-linejoin="round" marker-end="url(#aSam)"/>
+<path d="M730 190 L805 190 L805 135 L878 135" fill="none" stroke="#4d6680" stroke-width="2" stroke-linejoin="round" marker-end="url(#aN)"/>
+<path d="M730 250 L805 250 L805 325 L878 325" fill="none" stroke="#4d6680" stroke-width="2" stroke-linejoin="round" marker-end="url(#aN)"/>
+<text x="350" y="120" font-size="13" fill="#4d6680" text-anchor="middle">MCP, own sign-in</text>
+<text x="805" y="108" font-size="13" fill="#4d6680" text-anchor="middle">controls</text>
+<text x="805" y="352" font-size="13" fill="#4d6680" text-anchor="middle">controls</text>
+<text x="135" y="430" font-size="13" fill="#4d6680" text-anchor="middle">Where you are</text>
+<text x="590" y="430" font-size="13" fill="#4d6680" text-anchor="middle">The one you talk to</text>
+<text x="1020" y="430" font-size="13" fill="#4d6680" text-anchor="middle">The ones it controls</text>
+</svg>

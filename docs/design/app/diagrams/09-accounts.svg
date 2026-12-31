@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 850" width="1420" height="850" font-family="-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif"><title>Each person&#x27;s Claude reaches only that person&#x27;s switchboard on the main machine, which reaches only that person&#x27;s accounts on the other machines.</title><rect width="1420" height="850" fill="#ffffff"/><defs>
+<marker id="aAlex" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2a6aa8"/></marker>
+<marker id="aSam" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a35a00"/></marker>
+<marker id="aN" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4d6680"/></marker>
+</defs>
+<rect x="230" y="80" width="530" height="650" rx="14" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="250" y="110" font-size="17" fill="#0f3557" text-anchor="start" font-weight="650">homeserver</text>
+<text x="740" y="110" font-size="13" fill="#4d6680" text-anchor="end">Linux · main</text>
+<rect x="850" y="80" width="240" height="650" rx="14" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="870" y="110" font-size="17" fill="#0f3557" text-anchor="start" font-weight="650">workstation</text>
+<text x="1070" y="110" font-size="13" fill="#4d6680" text-anchor="end">Linux</text>
+<rect x="1160" y="80" width="240" height="650" rx="14" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="1180" y="110" font-size="17" fill="#0f3557" text-anchor="start" font-weight="650">mini</text>
+<text x="1380" y="110" font-size="13" fill="#4d6680" text-anchor="end">Mac</text>
+<rect x="480" y="125" width="260" height="265" rx="10" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="2"/>
+<text x="494" y="150" font-size="13" fill="#2a6aa8" text-anchor="start" font-weight="650">Linux account &quot;alex&quot;</text>
+<rect x="494" y="163" width="232" height="74" rx="8" fill="#ffffff" stroke="#2a6aa8" stroke-width="2"/>
+<text x="506" y="187" font-size="14.5" fill="#0f3557" text-anchor="start" font-weight="650">Alex&#x27;s switchboard</text>
+<text x="506" y="206" font-size="12.5" fill="#4d6680" text-anchor="start">upstream, controls the others</text>
+<text x="506" y="225" font-size="12.5" fill="#0f3557" text-anchor="start" font-family="Menlo,Consolas,monospace">claude</text>
+<rect x="494" y="247" width="232" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="506" y="265" font-size="13" fill="#23384d" text-anchor="start">Claude login</text>
+<rect x="494" y="280" width="232" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="506" y="298" font-size="13" fill="#23384d" text-anchor="start">Files and folders</text>
+<rect x="494" y="313" width="232" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="506" y="331" font-size="13" fill="#23384d" text-anchor="start">Keys to Alex&#x27;s other machines</text>
+<rect x="866" y="125" width="208" height="265" rx="10" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="2"/>
+<text x="880" y="150" font-size="13" fill="#2a6aa8" text-anchor="start" font-weight="650">Linux account &quot;alex&quot;</text>
+<rect x="880" y="163" width="180" height="74" rx="8" fill="#ffffff" stroke="#2a6aa8" stroke-width="2"/>
+<text x="892" y="187" font-size="14.5" fill="#0f3557" text-anchor="start" font-weight="650">Alex&#x27;s switchboard</text>
+<text x="892" y="206" font-size="12.5" fill="#4d6680" text-anchor="start">downstream</text>
+<text x="892" y="225" font-size="12.5" fill="#0f3557" text-anchor="start" font-family="Menlo,Consolas,monospace">workstation/claude</text>
+<rect x="880" y="247" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="892" y="265" font-size="13" fill="#23384d" text-anchor="start">Claude login</text>
+<rect x="880" y="280" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="892" y="298" font-size="13" fill="#23384d" text-anchor="start">Files and folders</text>
+<rect x="1176" y="125" width="208" height="265" rx="10" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="2"/>
+<text x="1190" y="150" font-size="13" fill="#2a6aa8" text-anchor="start" font-weight="650">Mac account &quot;alex&quot;</text>
+<rect x="1190" y="163" width="180" height="74" rx="8" fill="#ffffff" stroke="#2a6aa8" stroke-width="2"/>
+<text x="1202" y="187" font-size="14.5" fill="#0f3557" text-anchor="start" font-weight="650">Alex&#x27;s switchboard</text>
+<text x="1202" y="206" font-size="12.5" fill="#4d6680" text-anchor="start">downstream</text>
+<text x="1202" y="225" font-size="12.5" fill="#0f3557" text-anchor="start" font-family="Menlo,Consolas,monospace">mini/claude</text>
+<rect x="1190" y="247" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="1202" y="265" font-size="13" fill="#23384d" text-anchor="start">Claude login (keychain)</text>
+<rect x="1190" y="280" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="1202" y="298" font-size="13" fill="#23384d" text-anchor="start">Files and folders</text>
+<rect x="1190" y="313" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="1202" y="331" font-size="13" fill="#23384d" text-anchor="start">Messages, iCloud</text>
+<rect x="20" y="207" width="150" height="100" rx="10" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="1.5"/>
+<text x="34" y="235" font-size="16" fill="#2a6aa8" text-anchor="start" font-weight="650">Alex</text>
+<text x="34" y="259" font-size="13" fill="#23384d" text-anchor="start">Claude on the</text>
+<text x="34" y="277" font-size="13" fill="#23384d" text-anchor="start">phone or laptop,</text>
+<text x="34" y="295" font-size="13" fill="#4d6680" text-anchor="start">Alex&#x27;s account</text>
+<rect x="480" y="442" width="260" height="265" rx="10" fill="#fdf1df" stroke="#a35a00" stroke-width="2"/>
+<text x="494" y="467" font-size="13" fill="#a35a00" text-anchor="start" font-weight="650">Linux account &quot;sam&quot;</text>
+<rect x="494" y="480" width="232" height="74" rx="8" fill="#ffffff" stroke="#a35a00" stroke-width="2"/>
+<text x="506" y="504" font-size="14.5" fill="#0f3557" text-anchor="start" font-weight="650">Sam&#x27;s switchboard</text>
+<text x="506" y="523" font-size="12.5" fill="#4d6680" text-anchor="start">upstream, controls the others</text>
+<text x="506" y="542" font-size="12.5" fill="#0f3557" text-anchor="start" font-family="Menlo,Consolas,monospace">claude</text>
+<rect x="494" y="564" width="232" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="506" y="582" font-size="13" fill="#23384d" text-anchor="start">Claude login</text>
+<rect x="494" y="597" width="232" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="506" y="615" font-size="13" fill="#23384d" text-anchor="start">Files and folders</text>
+<rect x="494" y="630" width="232" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="506" y="648" font-size="13" fill="#23384d" text-anchor="start">Keys to Sam&#x27;s other machines</text>
+<rect x="866" y="442" width="208" height="265" rx="10" fill="#fdf1df" stroke="#a35a00" stroke-width="2"/>
+<text x="880" y="467" font-size="13" fill="#a35a00" text-anchor="start" font-weight="650">Linux account &quot;sam&quot;</text>
+<rect x="880" y="480" width="180" height="74" rx="8" fill="#ffffff" stroke="#a35a00" stroke-width="2"/>
+<text x="892" y="504" font-size="14.5" fill="#0f3557" text-anchor="start" font-weight="650">Sam&#x27;s switchboard</text>
+<text x="892" y="523" font-size="12.5" fill="#4d6680" text-anchor="start">downstream</text>
+<text x="892" y="542" font-size="12.5" fill="#0f3557" text-anchor="start" font-family="Menlo,Consolas,monospace">workstation/claude</text>
+<rect x="880" y="564" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="892" y="582" font-size="13" fill="#23384d" text-anchor="start">Claude login</text>
+<rect x="880" y="597" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="892" y="615" font-size="13" fill="#23384d" text-anchor="start">Files and folders</text>
+<rect x="1176" y="442" width="208" height="265" rx="10" fill="#fdf1df" stroke="#a35a00" stroke-width="2"/>
+<text x="1190" y="467" font-size="13" fill="#a35a00" text-anchor="start" font-weight="650">Mac account &quot;sam&quot;</text>
+<rect x="1190" y="480" width="180" height="74" rx="8" fill="#ffffff" stroke="#a35a00" stroke-width="2"/>
+<text x="1202" y="504" font-size="14.5" fill="#0f3557" text-anchor="start" font-weight="650">Sam&#x27;s switchboard</text>
+<text x="1202" y="523" font-size="12.5" fill="#4d6680" text-anchor="start">downstream</text>
+<text x="1202" y="542" font-size="12.5" fill="#0f3557" text-anchor="start" font-family="Menlo,Consolas,monospace">mini/claude</text>
+<rect x="1190" y="564" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="1202" y="582" font-size="13" fill="#23384d" text-anchor="start">Claude login (keychain)</text>
+<rect x="1190" y="597" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="1202" y="615" font-size="13" fill="#23384d" text-anchor="start">Files and folders</text>
+<rect x="1190" y="630" width="180" height="27" rx="6" fill="#ffffff" stroke="#d5e0ea" stroke-width="1"/>
+<text x="1202" y="648" font-size="13" fill="#23384d" text-anchor="start">Messages, iCloud</text>
+<rect x="20" y="524" width="150" height="100" rx="10" fill="#fdf1df" stroke="#a35a00" stroke-width="1.5"/>
+<text x="34" y="552" font-size="16" fill="#a35a00" text-anchor="start" font-weight="650">Sam</text>
+<text x="34" y="576" font-size="13" fill="#23384d" text-anchor="start">Claude on the</text>
+<text x="34" y="594" font-size="13" fill="#23384d" text-anchor="start">phone or laptop,</text>
+<text x="34" y="612" font-size="13" fill="#4d6680" text-anchor="start">Sam&#x27;s account</text>
+<line x1="480" y1="416" x2="740" y2="416" stroke="#0f3557" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="564.6" y="405" width="90.8" height="22" fill="#f3f8fd"/>
+<text x="610.0" y="420.5" font-size="12.5" fill="#0f3557" text-anchor="middle" font-weight="650">wall: Linux</text>
+<line x1="866" y1="416" x2="1074" y2="416" stroke="#0f3557" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="924.6" y="405" width="90.8" height="22" fill="#f3f8fd"/>
+<text x="970.0" y="420.5" font-size="12.5" fill="#0f3557" text-anchor="middle" font-weight="650">wall: Linux</text>
+<line x1="1176" y1="416" x2="1384" y2="416" stroke="#0f3557" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="1234.6" y="405" width="90.8" height="22" fill="#f3f8fd"/>
+<text x="1280.0" y="420.5" font-size="12.5" fill="#0f3557" text-anchor="middle" font-weight="650">wall: macOS</text>
+<rect x="250" y="336" width="170" height="160" rx="10" fill="#ffffff" stroke="#0f3557" stroke-width="2"/>
+<text x="335" y="364" font-size="15" fill="#0f3557" text-anchor="middle" font-weight="650">Front door</text>
+<text x="335" y="386" font-size="12.5" fill="#4d6680" text-anchor="middle">one address</text>
+<text x="335" y="404" font-size="12.5" fill="#4d6680" text-anchor="middle">signs you in by email,</text>
+<text x="335" y="422" font-size="12.5" fill="#4d6680" text-anchor="middle">hands you to your own</text>
+<text x="335" y="440" font-size="12.5" fill="#4d6680" text-anchor="middle"></text>
+<text x="335" y="449" font-size="12.5" fill="#0f3557" text-anchor="middle">no agents, no files,</text>
+<text x="335" y="467" font-size="12.5" fill="#0f3557" text-anchor="middle">no keys</text>
+<path d="M170 257 L300 257 L300 334" fill="none" stroke="#2a6aa8" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aAlex)"/>
+<path d="M170 574 L300 574 L300 498" fill="none" stroke="#a35a00" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aSam)"/>
+<path d="M370 336 L370 200 L492 200" fill="none" stroke="#2a6aa8" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aAlex)"/>
+<path d="M370 496 L370 517 L492 517" fill="none" stroke="#a35a00" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aSam)"/>
+<path d="M740 200 L878 200" fill="none" stroke="#2a6aa8" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aAlex)"/>
+<path d="M740 517 L878 517" fill="none" stroke="#a35a00" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aSam)"/>
+<path d="M740 225 L805 225 L805 46 L1125 46 L1125 200 L1188 200" fill="none" stroke="#2a6aa8" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aAlex)"/>
+<path d="M740 542 L805 542 L805 764 L1125 764 L1125 517 L1188 517" fill="none" stroke="#a35a00" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#aSam)"/>
+<rect x="917.4" y="35" width="95.19999999999999" height="22" rx="11" fill="#ffffff" stroke="#2a6aa8"/>
+<text x="965" y="50.5" font-size="12" fill="#2a6aa8" text-anchor="middle">only as Alex</text>
+<rect x="920.7" y="753" width="88.6" height="22" rx="11" fill="#ffffff" stroke="#a35a00"/>
+<text x="965" y="768.5" font-size="12" fill="#a35a00" text-anchor="middle">only as Sam</text>
+<rect x="230" y="800" width="26" height="18" rx="4" fill="#f3f8fd" stroke="#0f3557" stroke-width="2"/>
+<text x="264" y="814" font-size="13" fill="#4d6680" text-anchor="start">a computer</text>
+<rect x="370" y="800" width="26" height="18" rx="4" fill="#e6f0fa" stroke="#2a6aa8" stroke-width="2"/>
+<rect x="402" y="800" width="26" height="18" rx="4" fill="#fdf1df" stroke="#a35a00" stroke-width="2"/>
+<text x="436" y="814" font-size="13" fill="#4d6680" text-anchor="start">one person&#x27;s account: nothing inside is open to the other person</text>
+<line x1="850" y1="809" x2="885" y2="809" stroke="#0f3557" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="893" y="814" font-size="13" fill="#4d6680" text-anchor="start">kept apart by the operating system</text>
+</svg>

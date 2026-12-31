@@ -136,23 +136,29 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 
 ## Setup, in a terminal or a window (proposed 2026-12-31)
 
-- `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, on its own or connected. Both call the
+- `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, and whether another switchboard
+  should control this one. Both call the
   same engine code. Running it again changes nothing that is already right.
 - It is interactive only when stdin and stdout are a terminal. Otherwise every answer comes from an option and a missing one is an
-  error. `NO_COLOR` and a dumb terminal get plain text. The pairing code is asked for or read from stdin, not passed as an argument.
+  error. `NO_COLOR` and a dumb terminal get plain text. The code is asked for or read from stdin, not passed as an argument.
 - The cask opens the app after a first install, not after an upgrade.
 
 ## Connecting machines (proposed 2026-12-31)
 
-- Every switchboard is the same program and works alone. The one others connect to is the **main** one. A machine has at most one
-  main one, and only one level is supported.
-- `switchboard pair` on the main one opens the listener for machines, the first time it is used, and shows an address and a code:
-  12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
-- The other machine dials the main one over TLS. Each side makes a long-term key once. Both prove they know the code with an HMAC
-  over both public keys and the certificate actually seen, the joining side first, so the code never travels and a relay in the
-  middle fails. After that both sides pin the other's key and accept nothing else. No certificate authority, nothing expires.
-- The connection stays open, and the main one sends its requests back over it. So a connected machine opens no port, and its address
-  may change. When the line drops it reconnects with growing pauses, and both sides keep working.
+- Every switchboard is the same program and works alone. The **main** one is upstream: it can run agents on the machines below it.
+  Control goes down only. Progress, questions and answers go up on the same connection. Screens always say who controls whom,
+  never just "connect". A machine has at most one main one, and only one level is supported.
+- **The main one dials.** It has to reach the downstream machines; they never need to reach it. There is no second way around.
+- The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
+  It listens from then on. On the main one, "Control another machine" in the Mac app or the web dashboard, or
+  `switchboard add` in a terminal, asks for both.
+- Then the downstream machine shows who is asking and which switchboard, and nothing happens until someone there allows it. So a
+  main one can never add a machine by itself.
+- Each side makes a long-term key once. Both prove they know the code with an HMAC over both public keys and the certificate
+  actually seen, the dialing side first, so the code never travels and a relay in the middle fails. After that both sides pin the
+  other's key and accept nothing else. No certificate authority, nothing expires.
+- The main one keeps the connection open and dials again with growing pauses when it drops. Both sides keep working meanwhile.
+  The downstream address should be a name that stays the same, such as its `.local` name.
 - An agent is `machine/agent` on the main one (`mini/claude`) and just `claude` on its own machine. `/` is not allowed in ids today,
   so the names cannot clash. Two machines cannot have the same name.
 - Before connecting, setup says plainly who will be able to run agents on this machine, and that nobody else can.
@@ -162,35 +168,43 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 
 ## People and access (proposed 2026-12-31)
 
-Question: several people share the main switchboard and some machines. Who may reach what?
+Question: several people share the main machine and the others. Who may reach what?
 
-- **Sign-in happens once, on the main one**, with the sign-in it already has. Every person has an identity there (their email).
-- **A connection belongs to one person.** `switchboard pair` makes a code for whoever runs the main one; `--for <person>` makes one for
-  someone else, and a signed-in person can make their own on the web dashboard. The machine that uses the code is theirs.
-- **One switchboard per computer account.** Two people on one Mac pair twice, each from their own account. The operating system
-  separates their files, Claude logins and Full Disk Access. switchboard does not run agents across accounts on a Mac.
-  On Linux `run_as` stays, for an agent that runs as another account.
-- **Two checks, both closed by default.** The main one only offers a person the machines that are theirs or shared with them. Every
-  request carries who is asking, and the machine checks it against its own list, which starts with its owner only. Sharing is done
-  on the machine by its owner. A request without a person is refused. Today an email with no `[users]` entry may use everything, and
-  a peer trusts the front door for everyone; neither carries over to connected machines.
-- **Ids are per person.** Inside, a connection is machine and account. A person sees `mini/claude` for their own. If someone shares
-  theirs too, it shows with the owner's name.
-- **Sessions belong to who started them,** on both sides. The admin of the main one sees that a machine is connected and can disconnect
-  it, but not another person's sessions.
-- **One hop.** A connected machine never forwards.
-- **Limit, stated on the page:** the machine believes the main one about who is asking, so whoever controls the main one can act as
-  anyone connected to it. The machine's own list limits that to people it already allows.
-- Two engines on one computer must not fight over a port: a connected machine needs no web listener, and otherwise setup picks a
-  free one.
-- Tests, with two real accounts and two people: each sees and starts only their own; asking by exact name for the other's agent,
-  session, history or attachment fails the same way as one that does not exist; a machine refuses a person it does not know even
-  when the main one asks; removing a person or machine ends access at once.
+- **One switchboard per person per computer**, always in that person's own operating system account, on Linux and Mac alike. The
+  program is installed once. An engine only ever acts as the account it runs in, so `run_as` goes away.
+- **Front door.** One public address (MCP, OAuth, web dashboard). It signs a person in, looks up their email in a list only an
+  administrator can write (email to account on this computer), and passes the request to that account's engine over a local Unix
+  socket. It runs as its own unprivileged account and holds no agents, files or keys to other machines. Unknown email: refused.
+  Today an email that is not listed may use everything; that ends.
+- The two ends of that socket check each other by operating system account: the engine accepts only its own account and the front
+  door's, the front door accepts only a socket owned by the account it looked up.
+- One person only: no separate front door, the engine signs its owner in itself.
+- **Upstream and downstream are per person.** Alex's engine on the main machine is paired with Alex's engines elsewhere and holds
+  those keys. Sam's engine has no key that opens them. One hop only: a downstream engine never forwards.
+- `switchboard add` in a terminal acts for the account it runs in. Its owner's email is asked once in setup, so the downstream
+  machine can show who will control it.
+- Programs that connect without a person (`[machine_clients]`) belong to one account and reach only that account's engine.
+- Names resolve inside a person's own switchboard, so everyone can have `mini/claude`.
+- Two engines on one computer must not fight over a port: setup picks a free one, and the address it shows includes the port when
+  it is not the usual one.
+- A Mac engine runs while its person is logged in, also in the background. After an app update every engine on that computer notices
+  that its program was replaced and restarts once its turns are done, not only the one of the person who updated.
+- **Limits, stated on the page:** an administrator of a computer can enter every account on it, and whoever controls the front
+  door can act as anyone it knows.
+- Tests, with two real accounts: each person starts and sees only their own; asking for the other's agent, session, history or
+  attachment by exact name fails like one that does not exist; the front door cannot read either account's files; an engine
+  refuses a local connection from the other account; removing a person or a machine ends access at once.
 
-## Diagram 08-people: who reaches what (D2)
+## Diagram 08-machines: the machines (hand-made SVG)
 
-People Alex and Sam -> Main switchboard "signs in". Lane "mini: one Mac, two accounts" with Alex's and Sam's switchboard, both
-`mini/claude`. Lane "workstation" with Alex's. Dashed edges "only for Alex", "only for Sam".
+Left: each person's laptop and phone, with their own Claude account. Middle: homeserver, the main one. Right: workstation (Linux)
+and mini (Mac). Every computer shows an account for each person.
+
+## Diagram 09-accounts: the walls between people (hand-made SVG)
+
+Rows are people, columns are computers. Outer box: a computer. Colored box: one person's account with that person's switchboard,
+Claude login, files, and on the main one the keys to their other machines. A dashed line between accounts: the operating system.
+Lines keep a person's color from their device to their last machine and never cross.
 
 ## Mac windows (proposed 2026-12-31)
 
@@ -228,7 +242,7 @@ It talks to the engine only through the control socket and the command line.
 | 4. Rust: Claude Code driver (done) | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. |
 | 5. 0.1.0 (done) | One brew command installs it on a Mac or Linux. |
 | 6. Rust engine | Same suite passes; the engine is swapped inside the app and the Linux package. No Node anywhere. |
-| 7. Setup and pairing | `switchboard setup` and `switchboard pair` work over SSH, and the Mac window does the same. |
+| 7. Setup and pairing | `switchboard setup` and `switchboard add` work over SSH, and the Mac window does the same. |
 | 8. Native windows | Dashboard with the map of machines, and the menu fixes from the first real install. |
 | 9. Move over | The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it. |
 
