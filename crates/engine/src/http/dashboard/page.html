@@ -287,8 +287,8 @@ div.pending{margin-top:8px;border:1px solid rgba(255,194,74,.55);background:rgba
 .answers .ans-msg{font:12px var(--mono);color:var(--silk-3)}
 .answers .ans-msg.err{color:#ffc7c1}
 .answers .ans-msg:empty{display:none}
-.answers .ans-row{display:flex;gap:8px}
-.answers .ans-text{flex:1;min-width:0;min-height:44px;padding:10px 12px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(0,0,0,.25);color:inherit;font:16px var(--mono)}
+.answers .ans-row{display:flex;flex-wrap:wrap;gap:8px}
+.answers .ans-text{flex:1 1 12em;min-width:0;min-height:44px;padding:10px 12px;border-radius:8px;border:1.5px solid rgba(255,194,74,.6);background:rgba(0,0,0,.25);color:inherit;font:16px var(--mono)}
 .answers .ans-send{flex:none}
 .jump,.kbtn{cursor:pointer;touch-action:manipulation;font:inherit;color:inherit;text-align:left}
 .now button.big{width:100%}
@@ -1894,10 +1894,10 @@ a.ext{color:var(--copper-hi)}
   var form = document.getElementById("mcForm");
   var msg = document.getElementById("mcMsg");
 
-  function api(method, path, body) {
+  function api(method, url, body) {
     var opts = { method: method, cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } };
     if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
-    return fetch(URL_BASE + path, opts).then(function (res) {
+    return fetch(url, opts).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) throw new Error(data.message || "HTTP " + res.status);
         return data;
@@ -1919,7 +1919,7 @@ a.ext{color:var(--copper-hi)}
     remove.type = "button";
     remove.addEventListener("click", function () {
       if (remove.textContent === "Remove") { remove.textContent = "Tap again to remove"; return; }
-      api("POST", "/" + encodeURIComponent(m.name) + "/remove", {}).then(load, failed);
+      api("POST", URL_BASE + "/" + encodeURIComponent(m.name) + "/remove", {}).then(load, failed);
     });
     [el("span", "lg-name", m.name), el("span", "pill " + (m.reachable ? "s-idle" : "s-failed"), m.reachable ? "connected" : "not answering"), el("span", "sp"), remove]
       .forEach(function (c) { top.appendChild(c); });
@@ -1930,7 +1930,7 @@ a.ext{color:var(--copper-hi)}
   }
 
   function load() {
-    return api("GET", "").then(function (machines) {
+    return api("GET", URL_BASE).then(function (machines) {
       root.hidden = false;
       list.textContent = "";
       machines.forEach(function (m) { list.appendChild(row(m)); });
@@ -1942,14 +1942,14 @@ a.ext{color:var(--copper-hi)}
     else if (added.state === "refused") say(added.reason, "err");
     else {
       say("Now allow it on " + added.name + "…");
-      api("GET", "/added/" + encodeURIComponent(added.id)).then(follow, failed);
+      api("GET", "/dashboard/api/pairing/" + encodeURIComponent(added.id)).then(follow, failed);
     }
   }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     say("Connecting…");
-    api("POST", "", { address: form.elements.address.value.trim(), code: form.elements.code.value.trim() }).then(follow, failed);
+    api("POST", URL_BASE, { address: form.elements.address.value.trim(), code: form.elements.code.value.trim() }).then(follow, failed);
   });
   setInterval(function () { if (!document.hidden && !list.contains(document.activeElement)) load(); }, 30000);
   load();

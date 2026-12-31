@@ -48,6 +48,7 @@ async fn the_page_comes_with_its_guards() {
         "executing now",
         "id=\"claudeLogin\"",
         "id=\"machines\"",
+        "\"/dashboard/api/pairing/\"",
         "pendingBlock(s.pending, false, s.name)",
     ] {
         assert!(page.text.contains(piece), "{piece}");
