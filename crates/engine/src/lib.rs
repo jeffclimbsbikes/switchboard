@@ -1,0 +1,18 @@
+//! The switchboard engine: one per person per computer. `docs/engine.md` says how the parts fit together.
+
+pub mod api;
+pub mod cli;
+pub mod config;
+pub mod control;
+pub mod core;
+pub mod db;
+pub mod door;
+pub mod drivers;
+pub mod http;
+pub mod link;
+pub mod mcp;
+pub mod net;
+pub mod time;
+pub mod types;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

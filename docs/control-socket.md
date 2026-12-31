@@ -8,7 +8,9 @@ and JSON. The fixtures in `test/fixtures/control/` are examples of every body an
 - Served by `serve` always, also with `[http] enabled = false`. Not by `stdio`.
 - Every body has unknown-field tolerance on both sides: fields are only ever added. `api` goes up only for a break.
 - Errors: a 4xx or 5xx status and `{"error": "<code>", "message": "<sentence>"}`.
-- No session content crosses it: titles, states and what a session is waiting for, never transcripts.
+- `/v1/status` and `/v1/events` carry no session content: titles, states and what a session is waiting for. The Mac
+  app's dashboard reads conversations with the requests under "Dashboard". The socket is the account's own, so whoever
+  can open it could read the database too.
 
 ## GET /v1/status
 
@@ -21,9 +23,11 @@ The body is `status.json`.
 | `service` | `true` when `serve` runs with `SWITCHBOARD_SERVICE=1`, else `false`: how the app tells its own engine from one started by hand |
 | `state` | `running`, or `finishing` while it drains for a restart or stop |
 | `dashboardUrl` | where to open the dashboard: `public_url` when set, else the listen address; `null` when the web listener is off |
-| `counts` | `working` (also `starting`), `needsYou` (`waiting`), `idle`; over all sessions, own and those of the peers that are answering |
-| `sessions` | the active ones only (starting, working, waiting), the ones that need you first, then the longest running first: `name`, `title`, `agent`, `state`, `since` (when it entered that state), `host` (peer id, only for a peer's), `question` (one line, only when waiting). Sessions of a peer that is not answering are stale and left out; `peers` says why |
-| `peers` | `id`, `reachable`, `reason` (only when not reachable) |
+| `counts` | `working` (also `starting`), `needsYou` (`waiting`), `idle`; over all sessions, own and those of the machines that are answering |
+| `sessions` | the active ones only (starting, working, waiting), the ones that need you first, then the longest running first: `name`, `title`, `agent`, `state`, `since` (when it entered that state), `host` (the machine, only for another one's), `question` (one line, only when waiting). Sessions of a machine that is not answering are stale and left out; `machines` says why |
+| `machines` | the machines this one controls: `name`, `reachable`, `reason` (only when not reachable) |
+| `upstream` | `name`, `owner`, `connected` of the switchboard that controls this one; absent when there is none |
+| `request` | the `ControlRequest` waiting for a yes here; absent when there is none |
 
 ## GET /v1/events
 
@@ -49,12 +53,50 @@ Answers 202 `{"state": "finishing"}`, then drains exactly like SIGTERM and exits
 again. Asking again while it drains answers 202 and changes nothing. A SIGTERM during this drain joins it; only
 a second signal exits at once.
 
+## Dashboard
+
+The JSON is that of `crates/engine/src/types.rs`, the same as the web dashboard's. A session name is one percent-encoded
+path segment (`mini%2Fheron`).
+
+| Request | Answer |
+|---|---|
+| `GET /v1/dashboard` | `DashboardSnapshot`: agents, model catalog, workspaces, sessions, usage |
+| `GET /v1/sessions/<s>?since=<seq>&limit=<n>` | `SessionDetail` |
+| `POST /v1/sessions` | `StartInput` to `SessionView` |
+| `POST /v1/sessions/<s>/send` | `{"message", "now"?}` to `SendResult` |
+| `POST /v1/sessions/<s>/respond` | `{"requestId", "answer"}` to `SessionView` |
+| `POST /v1/sessions/<s>/stop` | `{"mode": "interrupt", "close" or "clear_queue"}` to `SessionView` |
+| `GET /v1/history?query&session&limit` | `HistoryResult` |
+
+Besides `status`, `/v1/events` sends `session` events (`SessionChange`) as they happen, so a window knows what to read
+again. An app that does not know them ignores them.
+
+## Machines
+
+The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/link.md`.
+
+| Request | Answer |
+|---|---|
+| `GET /v1/machines` | `Machine[]` this one controls |
+| `POST /v1/machines` | `{"address", "code"}` to `Added` |
+| `GET /v1/machines/added/<id>` | `Added`, after a change or 20 s |
+| `DELETE /v1/machines/<name>` | 204 |
+| `GET /v1/upstream` | `UpstreamState`: who controls this one, the open code, who is asking |
+| `POST /v1/upstream/invitation` | a new `Invitation` |
+| `DELETE /v1/upstream/invitation` | 204 |
+| `POST /v1/upstream/answer` | `{"id", "allow": true or false}` to `UpstreamState` |
+| `DELETE /v1/upstream` | 204: stop being controlled |
+
 ## Commands beside it
 
 | Command | Does |
 |---|---|
 | `switchboard paths --json` | `{"config", "configExists", "stateDir", "socket"}`, absolute, without needing a config or a running engine |
 | `switchboard status [--json]` | the status body, or a short readable form; exits 3 when no engine is running |
+| `switchboard setup` | asks for folders, agents, running in the background and who may control this machine, then does it. With options instead of questions when it is not a terminal |
+| `switchboard machines [--json]`, `machines remove <name>` | the machines this one controls |
+| `switchboard add [address]` | control another machine; asks for the code, or reads it from stdin |
+| `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one; show a code; answer a request; stop being controlled |
 | `switchboard init --workspace <dir>... [--json]` | writes the first config, and only when there is none (exits 1 otherwise). It looks for Claude Code and OpenCode on the `PATH` described below (always, as it is run from Finder's bare environment), writes their absolute paths, listens on 127.0.0.1, turns nothing else on, and prints what it wrote. Without any agent found it writes nothing and says so |
 
 `init --json` prints the body in `init.json`: `config` (its path), `agents` (`id`, `driver`, `executable`) and
