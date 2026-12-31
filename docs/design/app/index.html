@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Switchboard: one command to install, always running</title>
-<meta name="description" content="Design agreed, nothing built yet: switchboard becomes a signed Mac app and a Linux background service, installed with one brew command, that starts at login and recovers from crashes.">
+<meta name="description" content="Design agreed, app not built yet: switchboard becomes a signed Mac app and a Linux background service, installed with one brew command, that starts at login and recovers from crashes.">
 <meta name="trove:stat" content="Status: design agreed">
 <meta name="trove:stat" content="Steps: 6">
 <meta name="trove:stat" content="Platforms: Mac and Linux">
@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top" id="header" data-trove-id="header">
-  <p class="eyebrow">Design doc · Design agreed, nothing built yet · as of 2026-12-30</p>
+  <p class="eyebrow">Design doc · Design agreed, app not built yet · as of 2026-12-30</p>
   <h1>Switchboard: one command to install, always running</h1>
   <p class="lede">One command will install switchboard as a signed app on a Mac or a background service on Linux. It starts when you log in, comes back after a crash and stays small. On a Mac, the menu bar shows what your agents are doing and which one needs you.</p>
   <ul class="chips" aria-label="Legend">
@@ -60,12 +60,13 @@
 <h2><span class="n">2</span>Whose name gets Full Disk Access?</h2>
 <ul class="points">
   <li>Today the switch in System Settings says <b>node</b>, the name of a bare copy of Node.</li>
-  <li>With the app it should say <b>Switchboard</b>.</li>
-  <li><b>Not proven yet:</b> that the permission reaches Claude Code and lets it read Messages.</li>
+  <li>With the app it says <b>Switchboard</b>.</li>
+  <li><b>Proven with a small test app:</b> new and resumed Claude Code sessions read Messages, and a changed build kept the permission.</li>
+  <li><b>Not tested:</b> a reboot, the final app.</li>
 </ul>
 <figure id="fig-full-disk-access" data-trove-id="fig-full-disk-access" data-trove-label="Full Disk Access diagram">
-  <a class="full" href="diagrams/02-full-disk-access.svg?v=a9ac41f1" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=a9ac41f1" width="1302" height="288" alt="Two rows compare the chain from launchd to Messages, today and with the app. The last step with the app is dashed and marked to prove."></a>
-  <figcaption><b>Figure 2.</b> The dashed last step is the thing to prove first. From the spec, as of 2026-12-30. <a href="diagrams/02-full-disk-access.svg?v=a9ac41f1" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=4961dd7e" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/02-full-disk-access.svg?v=b8ddd7af" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=b8ddd7af" width="1291" height="288" alt="Two rows compare the chain from launchd to Messages, today and with the app. In both, the last step works."></a>
+  <figcaption><b>Figure 2.</b> Tested on an Apple silicon Mac with macOS 27.3 and a small signed test app. From the spec, as of 2026-12-30. <a href="diagrams/02-full-disk-access.svg?v=b8ddd7af" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=c788e023" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -161,7 +162,7 @@
 <table>
 <thead><tr><th>Question</th><th>Answer</th></tr></thead>
 <tbody>
-<tr><td>Will Claude Code get Full Disk Access through the app?</td><td>Expected, not proven. There is a report of a resumed Claude Code session losing it.</td></tr>
+<tr><td>Will Claude Code get Full Disk Access through the app?</td><td>Yes, in a test with a small signed app: the engine's Node, its shell, and new and resumed sessions all read Messages. Not tested: a reboot, the final app.</td></tr>
 <tr><td>Can a long turn finish during a stop?</td><td>macOS gives a background item at most 60 seconds. Longer turns are cut and carry on after the restart.</td></tr>
 <tr><td>Does it run before I log in?</td><td>No. Claude Code keeps its sign-in in your login keychain. A Mac with FileVault waits for you after a reboot.</td></tr>
 <tr><td>Where do I sign in to Claude?</td><td>In Claude Code itself. Anthropic does not let other apps offer claude.ai login.</td></tr>
@@ -180,8 +181,8 @@
 <table>
 <thead><tr><th>Step</th><th>What works at the end</th></tr></thead>
 <tbody>
-<tr><td>1 · Permission proof</td><td>A tiny signed app starts Claude Code, new and resumed, and it can read Messages. Or we know it can't, and change the design.</td></tr>
-<tr><td>2 · Black-box tests</td><td>The real program is started, killed and restarted by tests, and today's engine passes. Problems found are fixed.</td></tr>
+<tr><td>1 · Permission proof (done)</td><td>A tiny signed app starts Claude Code, new and resumed, and it can read Messages.</td></tr>
+<tr><td>2 · Black-box tests (done)</td><td>The real program is started, killed and restarted by tests, and today's engine passes. Fixed: tasks lost in a crash, two servers on one state, leftover agents.</td></tr>
 <tr><td>3 · App version 1</td><td>One brew command on Mac or Linux. Menu bar, first run, automatic signed releases.</td></tr>
 <tr><td>4 · Move over</td><td>A Mac that ran switchboard on a bare copy of Node uses the app, and node is off the Full Disk Access list.</td></tr>
 <tr><td>5 · Rust: Claude Code driver</td><td>Approvals, questions, interrupt and resume work from Rust against a real Claude Code. Go or no-go.</td></tr>

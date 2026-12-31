@@ -1,7 +1,7 @@
 # Switchboard as an installable app: spec
 
 Single source of truth for `index.html` and every diagram in `diagrams/`. As of 2026-12-30.
-Status: design agreed, nothing built. Generic on purpose: no names, hosts or details of any one deployment.
+Status: design agreed, build steps 1 and 2 done, app not built. Generic on purpose: no names, hosts or details of any one deployment.
 
 ## Goal
 
@@ -64,7 +64,7 @@ Question: whose name gets Full Disk Access, today and with the app? Two mirrored
   Note card: "The switch in System Settings says node".
 - Lane-strong "With the app": launchd (mid) -> Launcher (soft, "signed as Switchboard") -> Engine (strong) -> Claude Code (mid) -> Messages (plain).
   Note card: "The switch says Switchboard".
-- The last hop in "With the app", Claude Code -> Messages, is dashed (`proposed`) and labeled "to prove".
+- The last hop in "With the app", Claude Code -> Messages, is a plain edge labeled "works", as in "Today" (tested, see Honest limits).
 
 ## Diagram 03-screens: what you see (hand-built SVG)
 
@@ -153,7 +153,9 @@ TypeScript and the protocol underneath has no official spec. If that piece is no
 
 ## Honest limits
 
-- Full Disk Access reaching Claude Code through the app is expected, not proven. There is a report of a resumed Claude Code session losing it.
+- Full Disk Access through the app is proven with a small signed test app (Apple silicon, macOS 27.3, 2026-12-30): one
+  "Switchboard" switch let the engine's Node, its shell, and new and resumed Claude Code sessions read Messages, and a
+  changed build kept it. Not tested: a reboot, the final app.
 - macOS gives a background item at most 60 s to stop. Longer turns are cut and carry on after the restart.
 - Nothing runs before login, because Claude Code's sign-in lives in the login keychain.
 - Sign-in happens in Claude Code itself. Anthropic does not let other apps offer claude.ai login.
@@ -164,8 +166,8 @@ TypeScript and the protocol underneath has no official spec. If that piece is no
 
 | Step | What works at the end |
 |---|---|
-| 1. Permission proof | A tiny signed app starts Claude Code, new and resumed, and it can read Messages. Or we know it can't, and change the design. |
-| 2. Black-box tests | The real program is started, killed and restarted by tests, and today's engine passes. Problems found are fixed. |
+| 1. Permission proof (done) | A tiny signed app starts Claude Code, new and resumed, and it can read Messages. |
+| 2. Black-box tests (done) | The real program is started, killed and restarted by tests, and today's engine passes. Fixed: tasks lost in a crash, two servers on one state, leftover agents. |
 | 3. App version 1 | One brew command on Mac or Linux. Menu bar, first run, automatic signed releases. |
 | 4. Move over | A Mac that ran switchboard on a bare copy of Node uses the app, and node is off the Full Disk Access list. |
 | 5. Rust: Claude Code driver | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. Go or no-go. |
