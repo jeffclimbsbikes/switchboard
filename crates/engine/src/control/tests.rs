@@ -280,10 +280,7 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
         json!({"name": "laptop", "owner": "alex@example.com", "connected": true})
     );
     assert_eq!(status["request"]["id"], "r1");
-    assert_eq!(
-        status["dashboardUrl"],
-        "http://localhost:9999/dashboard"
-    );
+    assert_eq!(status["dashboardUrl"], "http://localhost:9999/dashboard");
 }
 
 #[tokio::test]

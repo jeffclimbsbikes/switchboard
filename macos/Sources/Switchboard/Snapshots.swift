@@ -34,9 +34,13 @@ enum Snapshots {
             window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
             window.orderFrontRegardless()
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            let before = clock()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            let used = Double(clock() - before) / Double(CLOCKS_PER_SEC)
+            // The first window also pays for starting the app, so a busy one gets time to come to rest.
+            var used = 1.0
+            for _ in 0..<6 where used > 0.25 {
+                let before = clock()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                used = Double(clock() - before) / Double(CLOCKS_PER_SEC)
+            }
             print(name, window.frame.size, String(format: "%.2f", used))
             if used > 0.25 { busy.append(name) }
             window.orderOut(nil)
@@ -46,8 +50,7 @@ enum Snapshots {
         let closes = menuCloses()
         print(busy.isEmpty ? "all settle" : "never settles: \(busy.joined(separator: ", "))")
         print(resizes ? "the window follows its content" : "the window does not follow its content")
-        _ = (shortcuts, closes)
-        exit(busy.isEmpty && resizes ? 0 : 1)
+        exit(busy.isEmpty && resizes && shortcuts && closes ? 0 : 1)
     }
 
     private static func hasShortcuts() -> Bool {
