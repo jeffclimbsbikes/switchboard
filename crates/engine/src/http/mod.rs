@@ -7,12 +7,14 @@ pub mod auth;
 mod body;
 mod dashboard;
 pub(crate) mod mcp;
+mod origin;
 mod serve;
 
 use std::sync::Arc;
 
 use anyhow::bail;
 use axum::Router;
+use axum::middleware;
 use axum::routing::post;
 
 use crate::api::{Accounts, Core};
@@ -46,7 +48,8 @@ pub fn pages(deps: Deps) -> Router {
         .merge(dashboard::routes(deps, server))
 }
 
-/// A whole single-person engine: [`pages`] behind the configured sign-in.
+/// A whole single-person engine: [`pages`] behind the configured sign-in, answering only requests that
+/// name it. `config.listen` must be the address it is served on.
 pub fn app(deps: Deps) -> anyhow::Result<Router> {
     app_with(deps, auth::Outside::real()?)
 }
@@ -86,5 +89,9 @@ pub fn app_with(deps: Deps, outside: auth::Outside) -> anyhow::Result<Router> {
         machine_clients: config.machine_clients.clone(),
         outside,
     })?;
-    Ok(sign_in.protect(pages(deps)).merge(sign_in.routes()))
+    let ours = origin::Ours::new(config.listen, config.public_url.as_deref());
+    Ok(sign_in
+        .protect(pages(deps))
+        .merge(sign_in.routes())
+        .layer(middleware::from_fn_with_state(ours, origin::check)))
 }

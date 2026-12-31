@@ -4,6 +4,7 @@
 
 mod clients;
 mod identity;
+mod limit;
 mod oauth;
 pub(crate) mod pages;
 mod public;
@@ -84,6 +85,7 @@ pub(crate) struct Inner {
     machine_clients: BTreeMap<String, MachineClient>,
     clock: Clock,
     swept: AtomicI64,
+    registrations: limit::PerAddress,
 }
 
 impl Inner {
@@ -315,6 +317,7 @@ impl SignIn {
             machine_clients,
             clock: outside.clock,
             swept: AtomicI64::new(0),
+            registrations: limit::PerAddress::default(),
         })))
     }
 

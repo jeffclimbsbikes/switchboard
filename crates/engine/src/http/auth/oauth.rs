@@ -1,14 +1,15 @@
 //! The authorization server: metadata, registration, consent and tokens. Public clients with PKCE only.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::Router;
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use base64::Engine;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -17,7 +18,7 @@ use url::Url;
 
 use super::clients::{self, redirect_registered};
 use super::store::{self, Pending, TokenPair};
-use super::{Inner, pages};
+use super::{Inner, limit, pages};
 use crate::http::body::{self, BodyError};
 
 const SCOPES: [&str; 2] = ["mcp", "offline_access"];
@@ -173,8 +174,23 @@ async fn form(headers: &HeaderMap, body: Body) -> Result<HashMap<String, String>
     }
 }
 
-async fn register(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Body) -> Response {
+async fn register(
+    State(inner): State<Arc<Inner>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
     inner.tick();
+    let peer = peer.map(|Extension(ConnectInfo(peer))| peer.ip());
+    if let Some(address) = limit::address(peer, &headers)
+        && !inner.registrations.admit(address, (inner.clock)())
+    {
+        return oauth_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "temporarily_unavailable",
+            "too many registrations from this address; try again later",
+        );
+    }
     let bytes = match body::read(body, MAX_FORM, body::SHORT).await {
         Ok(bytes) => bytes,
         Err(error) => return unreadable(error),

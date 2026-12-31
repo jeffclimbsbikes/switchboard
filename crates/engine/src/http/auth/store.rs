@@ -119,7 +119,8 @@ pub(super) fn sweep(db: &Db, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Registers a client unless there are too many, after dropping those nobody ever used.
+/// Registers a client, after dropping those nobody ever used. When there are very many, the oldest
+/// without a grant give way; false only if every one has a grant or a consent under way.
 pub(super) fn register(db: &Db, client: &Client, now: i64) -> Result<bool> {
     let conn = db.lock();
     conn.execute(
@@ -128,6 +129,16 @@ pub(super) fn register(db: &Db, client: &Client, now: i64) -> Result<bool> {
            AND client_id NOT IN (SELECT client_id FROM oauth_pending)
            AND client_id NOT IN (SELECT client_id FROM oauth_codes)",
         [now - UNUSED_CLIENT_TTL_MS],
+    )?;
+    conn.execute(
+        "DELETE FROM oauth_clients WHERE client_id IN (
+           SELECT client_id FROM oauth_clients
+             WHERE client_id NOT IN (SELECT client_id FROM oauth_tokens)
+               AND client_id NOT IN (SELECT client_id FROM oauth_pending)
+               AND client_id NOT IN (SELECT client_id FROM oauth_codes)
+             ORDER BY created_at, rowid
+             LIMIT MAX(0, (SELECT COUNT(*) FROM oauth_clients) - ?1))",
+        [MAX_CLIENTS - 1],
     )?;
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM oauth_clients", [], |r| r.get(0))?;
     if count >= MAX_CLIENTS {

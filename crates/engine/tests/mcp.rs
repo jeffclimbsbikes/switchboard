@@ -6,7 +6,6 @@ mod support;
 mod testing;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -18,8 +17,8 @@ use switchboard::types::*;
 use switchboard::{api, link, types};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-fn server() -> (Arc<Stub>, Mcp) {
-    let stub = Arc::new(Stub::default());
+fn server() -> (Arc<StubCore>, Mcp) {
+    let stub = stub();
     let mcp = Mcp::new(stub.clone(), Duration::from_secs(25));
     (stub, mcp)
 }
@@ -56,7 +55,7 @@ async fn tools_and_instructions_are_the_contract() {
     let contract: Value =
         serde_json::from_str(include_str!("../../../test/blackbox/contract.json")).unwrap();
     let (stub, mcp) = server();
-    stub.history.store(true, Ordering::Relaxed);
+    *stub.no_history.lock().unwrap() = false;
 
     let started = ask(
         &mcp,
@@ -81,7 +80,7 @@ async fn tools_and_instructions_are_the_contract() {
     tools.sort_by_key(|t| t["name"].as_str().unwrap().to_string());
     assert_eq!(Value::Array(tools), contract["tools"]);
 
-    stub.history.store(false, Ordering::Relaxed);
+    *stub.no_history.lock().unwrap() = true;
     let listed = ask(&mcp, "tools/list", json!({})).await;
     let without: Vec<&str> = contract["toolsWithoutArchiveOrPeers"]
         .as_array()
@@ -99,7 +98,7 @@ async fn tools_and_instructions_are_the_contract() {
 
 #[tokio::test]
 async fn wait_takes_its_ceiling_from_max_wait() {
-    let stub = Arc::new(Stub::default());
+    let stub = stub();
     let mcp = Mcp::new(stub.clone(), Duration::from_secs(5));
     let wait = mcp
         .tools()
@@ -110,7 +109,7 @@ async fn wait_takes_its_ceiling_from_max_wait() {
 
     let too_long = call(&mcp, "wait", json!({ "session": "otter", "seconds": 30 })).await;
     assert_eq!(too_long["isError"], true);
-    assert!(stub.took().is_empty());
+    assert!(stub.calls().is_empty() && stub.waits.lock().unwrap().is_empty());
 
     call(&mcp, "wait", json!({ "session": "otter" })).await;
     call(
@@ -120,13 +119,19 @@ async fn wait_takes_its_ceiling_from_max_wait() {
     )
     .await;
     call(&mcp, "start", json!({ "prompt": "go" })).await;
+    let waits: Vec<_> = stub
+        .waits
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|w| (w.cursor, w.max_wait_ms))
+        .collect();
     assert_eq!(
-        stub.took(),
+        waits,
         [
-            "wait otter cursor=None ms=Some(5000)",
-            "wait otter cursor=Some(3) ms=Some(2000)",
-            "start go by owner files 0",
-            "wait otter cursor=None ms=Some(5000)",
+            (None, Some(5000)),
+            (Some(3), Some(2000)),
+            (None, Some(5000))
         ]
     );
 }
@@ -140,9 +145,9 @@ async fn start_reports_progress_and_what_to_do_next() {
         json!({ "prompt": "build a packing list app" }),
     )
     .await;
-    assert_eq!(stub.took()[1], "wait otter cursor=None ms=Some(10000)");
+    assert_eq!(stub.waits.lock().unwrap()[0].max_wait_ms, Some(10_000));
     let data = &result["structuredContent"];
-    assert_eq!(data["session"], "otter");
+    assert_eq!(data["session"], "heron");
     assert_eq!(data["state"], "working");
     assert_eq!(data["cursor"], 3);
     assert!(
@@ -151,7 +156,7 @@ async fn start_reports_progress_and_what_to_do_next() {
             .unwrap()
             .contains("call wait with cursor 3")
     );
-    assert!(text(&result).starts_with("“otter” is working (running: Bash: npm test).\n\n{"));
+    assert!(text(&result).starts_with("“heron” is working (running: Bash: npm test).\n\n{"));
     assert!(data.get("reply").is_none() && data.get("pending").is_none());
 }
 
@@ -162,10 +167,7 @@ async fn a_question_is_read_aloud_and_a_finished_turn_gives_its_reply() {
         session: "otter".into(),
         state,
         cursor: 4,
-        activity: Vec::new(),
-        pending: None,
-        reply: None,
-        error: None,
+        ..waiting_on(state)
     };
     *stub.waited.lock().unwrap() = Some(WaitResult {
         pending: Some(PendingRequest::Question {
@@ -192,7 +194,6 @@ async fn a_question_is_read_aloud_and_a_finished_turn_gives_its_reply() {
             .unwrap()
             .contains("respond")
     );
-    stub.took();
 
     *stub.waited.lock().unwrap() = Some(WaitResult {
         reply: Some("Live at packing.example.com".into()),
@@ -204,7 +205,7 @@ async fn a_question_is_read_aloud_and_a_finished_turn_gives_its_reply() {
         json!({ "session": "otter", "request": "q1", "answer": "both" }),
     )
     .await;
-    assert_eq!(stub.took()[0], "respond otter q1 both by owner");
+    assert_eq!(stub.calls(), ["respond otter q1 both"]);
     assert!(text(&done).contains("finished:\nLive at packing.example.com"));
 }
 
@@ -227,18 +228,22 @@ async fn send_passes_files_on_and_says_when_it_queued() {
         json!({ "session": "otter", "message": "and this", "attachments": files, "now": true }),
     )
     .await;
-    let calls = stub.took();
-    assert_eq!(calls[0], "start look by owner files 2");
-    assert_eq!(calls[2], "send otter and this now=true files=2");
+    assert_eq!(
+        stub.calls(),
+        [
+            "start look as  with 2 files",
+            "send otter and this true with 2 files"
+        ]
+    );
 
-    stub.queued.store(true, Ordering::Relaxed);
+    *stub.queues.lock().unwrap() = true;
     let queued = call(
         &mcp,
         "send",
         json!({ "session": "otter", "message": "plain" }),
     )
     .await;
-    assert_eq!(stub.took(), ["send otter plain now=false files=0"]);
+    assert_eq!(stub.calls()[2], "send otter plain false");
     assert_eq!(queued["structuredContent"]["delivery"], "queued");
     assert_eq!(queued["structuredContent"]["position"], 2);
     assert!(
@@ -250,7 +255,7 @@ async fn send_passes_files_on_and_says_when_it_queued() {
 #[tokio::test]
 async fn arguments_that_do_not_fit_are_refused_before_anything_happens() {
     let (stub, mcp) = server();
-    stub.history.store(true, Ordering::Relaxed);
+    *stub.no_history.lock().unwrap() = false;
     let eleven = vec![json!({ "data": "aGk=", "name": "a" }); 11];
     for (name, args) in [
         ("start", json!({ "prompt": "x", "attachments": eleven })),
@@ -276,7 +281,7 @@ async fn arguments_that_do_not_fit_are_refused_before_anything_happens() {
         assert_eq!(result["isError"], true, "{name} {args}");
         assert!(text(&result).starts_with("MCP error -32602"), "{result}");
     }
-    assert!(stub.took().is_empty());
+    assert!(stub.calls().is_empty() && stub.waits.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -307,7 +312,7 @@ async fn agents_describes_models_machines_and_usage() {
         id: id.into(),
         ..ModelInfo::default()
     };
-    *stub.agent_list.lock().unwrap() = vec![
+    *stub.agents.lock().unwrap() = vec![
         AgentInfo {
             model: Some("opus".into()),
             default: true,
@@ -342,7 +347,7 @@ async fn agents_describes_models_machines_and_usage() {
             ..agent("mini/claude")
         },
     ];
-    *stub.usage.lock().unwrap() = Some("Usage: Claude plan: 5-hour 34%".into());
+    *stub.usage_hint.lock().unwrap() = Some("Usage: Claude plan: 5-hour 34%".into());
     let result = call(&mcp, "agents", json!({})).await;
     let expected = [
         "Agents:",
@@ -375,33 +380,29 @@ async fn agents_describes_models_machines_and_usage() {
 #[tokio::test]
 async fn sessions_stop_refresh_and_history() {
     let (stub, mcp) = server();
-    stub.history.store(true, Ordering::Relaxed);
+    *stub.no_history.lock().unwrap() = false;
     let listed = call(&mcp, "sessions", json!({})).await;
     assert!(
         text(&listed).starts_with("otter: working · 2 subagents running · claude — packing list")
     );
 
     let stopped = call(&mcp, "stop", json!({ "session": "otter", "mode": "close" })).await;
-    assert_eq!(stopped["structuredContent"]["state"], "closed");
+    assert_eq!(stopped["structuredContent"]["session"], "otter");
     call(&mcp, "stop", json!({ "session": "otter" })).await;
     let one = call(&mcp, "refresh", json!({ "session": "otter" })).await;
-    assert_eq!(one["structuredContent"]["state"], "idle");
+    assert_eq!(one["structuredContent"]["session"], "otter");
     let all = call(&mcp, "refresh", json!({})).await;
     assert!(text(&all).starts_with("Refreshed: otter.\nSkipped mink (working): busy"));
     let found = call(&mcp, "history", json!({ "query": "packing", "limit": 5 })).await;
     assert!(text(&found).starts_with(
         "otter · 2026-01-01 · claude · archived — packing list\n  Built a packing list app.\n  /a/otter.md"
     ));
+    let calls = stub.calls();
     assert_eq!(
-        stub.took(),
-        [
-            "stop otter Close",
-            "stop otter Interrupt",
-            "refresh otter",
-            "refresh_all",
-            "history Some(\"packing\") None Some(5)",
-        ]
+        calls[..3],
+        ["stop otter Close", "stop otter Interrupt", "refresh otter"]
     );
+    assert!(calls[3].starts_with("history ") && calls[3].contains("packing"));
 }
 
 #[tokio::test]

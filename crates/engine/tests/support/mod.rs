@@ -5,12 +5,12 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-pub use crate::testing::StubLinks;
 use crate::testing::machine;
+pub use crate::testing::{StubCore, StubLinks};
 use ::http::{HeaderMap, HeaderValue, Request, StatusCode};
 use async_trait::async_trait;
 use base64::Engine;
@@ -30,7 +30,6 @@ use switchboard::http::auth::Outside;
 use switchboard::http::{self as front, Deps};
 use switchboard::types::*;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
 pub const PUBLIC_URL: &str = "https://switchboard.test";
@@ -55,37 +54,6 @@ pub fn fleet() -> Arc<StubLinks> {
     Arc::new(links)
 }
 
-/// Records what it was asked and answers with what the test put in it.
-#[derive(Default)]
-pub struct Stub {
-    pub calls: Mutex<Vec<String>>,
-    pub history: AtomicBool,
-    pub waited: Mutex<Option<WaitResult>>,
-    /// The error the next calls that can fail return.
-    pub fails: Mutex<Option<Error>>,
-    pub queued: AtomicBool,
-    pub usage: Mutex<Option<String>>,
-    pub agent_list: Mutex<Vec<AgentInfo>>,
-}
-
-impl Stub {
-    pub fn took(&self) -> Vec<String> {
-        std::mem::take(&mut self.calls.lock().unwrap())
-    }
-
-    fn note(&self, call: String) -> Result<()> {
-        self.calls.lock().unwrap().push(call);
-        match self.fails.lock().unwrap().clone() {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
-    }
-
-    fn who(caller: &Caller) -> String {
-        caller.owner_tag().unwrap_or_else(|| "owner".into())
-    }
-}
-
 pub fn agent(id: &str) -> AgentInfo {
     AgentInfo {
         id: id.into(),
@@ -100,253 +68,103 @@ pub fn agent(id: &str) -> AgentInfo {
     }
 }
 
-#[async_trait]
-impl Core for Stub {
-    fn agents(&self, _: &Caller) -> Vec<AgentInfo> {
-        self.agent_list.lock().unwrap().clone()
-    }
-
-    fn workspaces(&self, _: &Caller) -> Vec<WorkspaceInfo> {
-        vec![
-            WorkspaceInfo {
-                id: "app".into(),
-                path: "/srv/app".into(),
-                host: None,
-                description: Some("The main repo".into()),
-                unreachable: None,
-                default: true,
-            },
-            WorkspaceInfo {
-                id: "mini/dev".into(),
-                path: "/home/dev".into(),
-                host: Some("mini".into()),
-                description: None,
-                unreachable: Some(true),
-                default: false,
-            },
-        ]
-    }
-
-    async fn start(&self, input: StartInput, caller: &Caller) -> Result<SessionView> {
-        self.note(format!(
-            "start {} by {} files {}",
-            input.prompt,
-            Self::who(caller),
-            input.attachments.len()
-        ))?;
-        Ok(view("otter", SessionState::Working))
-    }
-
-    async fn send(
-        &self,
-        session: &str,
-        message: &str,
-        options: SendOptions,
-        _: &Caller,
-    ) -> Result<SendResult> {
-        self.note(format!(
-            "send {session} {message} now={} files={}",
-            options.now,
-            options.attachments.len()
-        ))?;
-        let queued = self.queued.load(Ordering::Relaxed);
-        Ok(SendResult {
-            view: view(session, SessionState::Working),
-            delivery: queued.then_some(Delivery::Queued),
-            position: queued.then_some(2),
-        })
-    }
-
-    async fn respond(
-        &self,
-        session: &str,
-        request_id: &str,
-        answer: &str,
-        caller: &Caller,
-    ) -> Result<SessionView> {
-        self.note(format!(
-            "respond {session} {request_id} {answer} by {}",
-            Self::who(caller)
-        ))?;
-        Ok(view(session, SessionState::Working))
-    }
-
-    async fn wait(&self, session: &str, options: WaitOptions, _: &Caller) -> Result<WaitResult> {
-        self.note(format!(
-            "wait {session} cursor={:?} ms={:?}",
-            options.cursor, options.max_wait_ms
-        ))?;
-        Ok(self.waited.lock().unwrap().clone().unwrap_or(WaitResult {
-            session: session.into(),
-            state: SessionState::Working,
-            cursor: 3,
-            activity: vec!["running: Bash: npm test".into()],
-            pending: None,
-            reply: None,
-            error: None,
-        }))
-    }
-
-    fn list(&self, _: Option<SessionState>, _: &Caller) -> Vec<SessionSummary> {
-        vec![SessionSummary {
-            view: view("otter", SessionState::Working),
-            last_activity: None,
-            pending: None,
-            subagents: Some(SubagentCounts {
-                running: 2,
-                total: 2,
-            }),
-        }]
-    }
-
-    async fn stop(&self, session: &str, mode: StopMode, _: &Caller) -> Result<SessionView> {
-        self.note(format!("stop {session} {mode:?}"))?;
-        Ok(view(session, SessionState::Closed))
-    }
-
-    async fn refresh(&self, session: &str, _: &Caller) -> Result<SessionView> {
-        self.note(format!("refresh {session}"))?;
-        Ok(view(session, SessionState::Idle))
-    }
-
-    async fn refresh_all(&self, _: &Caller) -> Result<RefreshReport> {
-        self.note("refresh_all".into())?;
-        Ok(RefreshReport {
-            refreshed: vec![view("otter", SessionState::Idle)],
-            skipped: vec![Skipped {
-                session: "mink".into(),
-                state: SessionState::Working,
-                reason: "busy".into(),
-            }],
-        })
-    }
-
-    fn has_history(&self) -> bool {
-        self.history.load(Ordering::Relaxed)
-    }
-
-    async fn history(&self, query: HistoryQuery, _: &Caller) -> Result<HistoryResult> {
-        self.note(format!(
-            "history {:?} {:?} {:?}",
-            query.query, query.session, query.limit
-        ))?;
-        Ok(HistoryResult {
-            entries: vec![HistoryEntry {
-                id: "2026-01-01-otter-claude".into(),
-                session: "otter".into(),
-                agent: "claude".into(),
-                title: "packing list".into(),
-                created: "2026-01-01T00:00:00.000Z".into(),
-                updated: "2026-01-02T00:00:00.000Z".into(),
-                state: HistoryState::Archived,
-                session_state: None,
-                summary_line: Some("Built a packing list app.".into()),
-                path: Some("/a/otter.md".into()),
-            }],
+/// An engine with a couple of workspaces, a working session and something to answer every call with.
+pub fn stub() -> Arc<StubCore> {
+    let stub = StubCore::default();
+    *stub.no_history.lock().unwrap() = true;
+    *stub.workspaces.lock().unwrap() = vec![
+        WorkspaceInfo {
+            id: "app".into(),
+            path: "/srv/app".into(),
+            host: None,
+            description: Some("The main repo".into()),
             unreachable: None,
-            summary: None,
-        })
-    }
+            default: true,
+        },
+        WorkspaceInfo {
+            id: "mini/dev".into(),
+            path: "/home/dev".into(),
+            host: Some("mini".into()),
+            description: None,
+            unreachable: Some(true),
+            default: false,
+        },
+    ];
+    *stub.waited.lock().unwrap() = Some(waiting_on(SessionState::Working));
+    *stub.listed.lock().unwrap() = vec![SessionSummary {
+        view: view("otter", SessionState::Working),
+        last_activity: None,
+        pending: None,
+        subagents: Some(SubagentCounts {
+            running: 2,
+            total: 2,
+        }),
+    }];
+    *stub.refreshed.lock().unwrap() = RefreshReport {
+        refreshed: vec![view("otter", SessionState::Idle)],
+        skipped: vec![Skipped {
+            session: "mink".into(),
+            state: SessionState::Working,
+            reason: "busy".into(),
+        }],
+    };
+    *stub.history.lock().unwrap() = HistoryResult {
+        entries: vec![HistoryEntry {
+            id: "2026-01-01-otter-claude".into(),
+            session: "otter".into(),
+            agent: "claude".into(),
+            title: "packing list".into(),
+            created: "2026-01-01T00:00:00.000Z".into(),
+            updated: "2026-01-02T00:00:00.000Z".into(),
+            state: HistoryState::Archived,
+            session_state: None,
+            summary_line: Some("Built a packing list app.".into()),
+            path: Some("/a/otter.md".into()),
+        }],
+        unreachable: None,
+        summary: None,
+    };
+    *stub.detail.lock().unwrap() = Some(SessionDetail {
+        session: DashboardSession {
+            name: "otter".into(),
+            agent: "claude".into(),
+            workspace: "app".into(),
+            title: "packing list".into(),
+            state: SessionState::Idle,
+            created_at: AT.into(),
+            updated_at: AT.into(),
+            queued: None,
+            unreachable: None,
+            cwd: "/srv/app".into(),
+            model: None,
+            owner: None,
+            live: false,
+            state_since: None,
+            last_activity: None,
+            activity: Vec::new(),
+            pending: None,
+            subagents: SubagentCounts::default(),
+            running_subagents: None,
+        },
+        subagents: Vec::new(),
+        queue: Vec::new(),
+        events: Vec::new(),
+        last_seq: 7,
+        has_more: false,
+        truncated: false,
+    });
+    Arc::new(stub)
+}
 
-    fn usage_hint(&self, _: &Caller) -> Option<String> {
-        self.usage.lock().unwrap().clone()
-    }
-
-    fn snapshot(&self, caller: &Caller) -> DashboardSnapshot {
-        DashboardSnapshot {
-            viewer: Viewer {
-                email: caller.email.clone(),
-                restricted: caller.restricted(),
-            },
-            agents: Vec::new(),
-            catalog: BTreeMap::new(),
-            benchmarks: None,
-            usage: UsageSnapshot::default(),
-            workspaces: Vec::new(),
-            sessions: Vec::new(),
-            draining: None,
-            counts: DashboardCounts::default(),
-            archive: None,
-        }
-    }
-
-    async fn detail(
-        &self,
-        session: &str,
-        options: DetailOptions,
-        _: &Caller,
-    ) -> Result<SessionDetail> {
-        self.note(format!(
-            "detail {session} since={:?} limit={:?}",
-            options.since, options.limit
-        ))?;
-        Ok(SessionDetail {
-            session: DashboardSession {
-                name: session.into(),
-                agent: "claude".into(),
-                workspace: "app".into(),
-                title: "packing list".into(),
-                state: SessionState::Idle,
-                created_at: AT.into(),
-                updated_at: AT.into(),
-                queued: None,
-                unreachable: None,
-                cwd: "/srv/app".into(),
-                model: None,
-                owner: None,
-                live: false,
-                state_since: None,
-                last_activity: None,
-                activity: Vec::new(),
-                pending: None,
-                subagents: SubagentCounts::default(),
-                running_subagents: None,
-            },
-            subagents: Vec::new(),
-            queue: Vec::new(),
-            events: Vec::new(),
-            last_seq: 7,
-            has_more: false,
-            truncated: false,
-        })
-    }
-
-    fn touch_usage(&self) {}
-
-    async fn set_default_model(
-        &self,
-        id: &str,
-        model: Option<&str>,
-        caller: &Caller,
-    ) -> Result<AgentInfo> {
-        self.note(format!(
-            "default_model {id} {model:?} by {}",
-            Self::who(caller)
-        ))?;
-        Ok(AgentInfo {
-            model: Some(model.unwrap_or("large").into()),
-            ..agent(id)
-        })
-    }
-
-    fn status_rows(&self) -> Vec<StatusRow> {
-        Vec::new()
-    }
-
-    fn dashboard_sessions(&self) -> Vec<DashboardSession> {
-        Vec::new()
-    }
-
-    fn usage(&self) -> UsageSnapshot {
-        UsageSnapshot::default()
-    }
-
-    fn draining(&self) -> bool {
-        false
-    }
-
-    fn changes(&self) -> broadcast::Receiver<SessionChange> {
-        broadcast::channel(1).1
+pub fn waiting_on(state: SessionState) -> WaitResult {
+    WaitResult {
+        session: "otter".into(),
+        state,
+        cursor: 3,
+        activity: vec!["running: Bash: npm test".into()],
+        pending: None,
+        reply: None,
+        error: None,
     }
 }
 
@@ -734,7 +552,7 @@ pub fn field(html: &str, name: &str) -> String {
 pub struct Served {
     pub web: Web,
     pub db: Db,
-    pub stub: Arc<Stub>,
+    pub stub: Arc<StubCore>,
     pub logins: Arc<Logins>,
     pub fleet: Arc<StubLinks>,
     pub cloudflare: Arc<Cloudflare>,
@@ -755,6 +573,12 @@ pub async fn listen(router: axum::Router, stop: CancellationToken) -> SocketAddr
     addr
 }
 
+pub async fn bind() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    (listener, addr)
+}
+
 pub struct Setup {
     pub config: Config,
     pub db: Db,
@@ -770,7 +594,7 @@ impl Setup {
         }
     }
 
-    pub fn deps(&self, stub: &Arc<Stub>, logins: &Arc<Logins>, fleet: &Arc<StubLinks>) -> Deps {
+    pub fn deps(&self, stub: &Arc<StubCore>, logins: &Arc<Logins>, fleet: &Arc<StubLinks>) -> Deps {
         Deps {
             config: Arc::new(self.config.clone()),
             db: self.db.clone(),
@@ -780,8 +604,10 @@ impl Setup {
         }
     }
 
-    pub async fn serve(self) -> Served {
-        let stub = Arc::new(Stub::default());
+    pub async fn serve(mut self) -> Served {
+        let (listener, addr) = bind().await;
+        self.config.listen = addr;
+        let stub = stub();
         let logins = Arc::new(Logins::default());
         let fleet = fleet();
         let cloudflare = Cloudflare::new();
@@ -794,7 +620,7 @@ impl Setup {
         };
         let router = front::app_with(self.deps(&stub, &logins, &fleet), outside).unwrap();
         let stop = CancellationToken::new();
-        let addr = listen(router, stop.clone()).await;
+        tokio::spawn(front::serve(listener, router, stop.clone()));
         Served {
             web: Web::new(addr),
             db: self.db,

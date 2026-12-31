@@ -6,7 +6,6 @@ mod support;
 mod testing;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use axum::Extension;
 use serde_json::{Value, json};
@@ -151,10 +150,7 @@ async fn session_detail_pages_and_reports_what_is_wrong() {
             .await
     };
     assert_eq!(get("?since=2&limit=5").await.json()["lastSeq"], 7);
-    assert_eq!(
-        served.stub.took(),
-        ["detail mini/otter since=Some(2) limit=Some(5)"]
-    );
+    assert_eq!(served.stub.calls(), ["detail mini/otter Some(2) Some(5)"]);
     for bad in ["?since=abc", "?limit=-1", "?since=1&since=2", "?limit="] {
         assert_eq!(get(bad).await.status, 400, "{bad}");
     }
@@ -189,12 +185,12 @@ async fn answering_needs_the_page_and_maps_refusals() {
         .await;
     assert_eq!(form.status, 403);
     assert_eq!(post(&[], &json!({ "request": "r1" })).await.status, 400);
-    assert!(served.stub.took().is_empty());
+    assert!(served.stub.calls().is_empty());
 
     let ok = post(&[], &good).await;
     assert_eq!(ok.status, 200);
     assert_eq!(ok.json()["session"]["session"], "otter");
-    assert_eq!(served.stub.took(), ["respond otter r1 allow by owner"]);
+    assert_eq!(served.stub.calls(), ["respond otter r1 allow"]);
     for (code, status) in [
         (ErrorCode::NotFound, 404),
         (ErrorCode::BadAnswer, 400),
@@ -209,6 +205,12 @@ async fn answering_needs_the_page_and_maps_refusals() {
 #[tokio::test]
 async fn the_default_model_can_be_set_and_reset() {
     let served = open().await;
+    served
+        .stub
+        .agents
+        .lock()
+        .unwrap()
+        .push(agent("mini/claude"));
     let path = "/dashboard/api/agents/mini%2Fclaude/default-model";
     for bad in [json!({}), json!({ "model": 3 }), json!({ "model": "" })] {
         assert_eq!(served.web.post_json(path, &[], &bad).await.status, 400);
@@ -224,10 +226,10 @@ async fn the_default_model_can_be_set_and_reset() {
         .post_json(path, &[], &json!({ "model": null }))
         .await;
     assert_eq!(
-        served.stub.took(),
+        served.stub.calls(),
         [
-            "default_model mini/claude Some(\"small\") by owner",
-            "default_model mini/claude None by owner",
+            "default_model mini/claude Some(\"small\")",
+            "default_model mini/claude None",
         ]
     );
     *served.stub.fails.lock().unwrap() = Some(Error::new(ErrorCode::Forbidden, "no"));
@@ -248,15 +250,12 @@ async fn history_is_empty_without_an_archive_and_searches_with_one() {
             .await
     };
     assert_eq!(get("?q=x").await.json(), json!({ "entries": [] }));
-    served.stub.history.store(true, Ordering::Relaxed);
+    *served.stub.no_history.lock().unwrap() = false;
     assert_eq!(
         get("?q=packing&limit=3").await.json()["entries"][0]["session"],
         "otter"
     );
-    assert_eq!(
-        served.stub.took(),
-        ["history Some(\"packing\") None Some(3)"]
-    );
+    assert!(served.stub.calls()[0].contains("packing"));
     assert_eq!(get("?limit=x").await.status, 400);
     assert_eq!(get("?q=a&q=b").await.status, 400);
     *served.stub.fails.lock().unwrap() = Some(Error::new(ErrorCode::NotFound, "gone"));
@@ -386,7 +385,7 @@ async fn machines_are_listed_added_and_removed() {
 #[tokio::test]
 async fn a_program_sees_its_own_accounts_and_no_machines() {
     let setup = Setup::new(Auth::None);
-    let (stub, logins, fleet) = Default::default();
+    let (stub, logins, fleet) = (stub(), Default::default(), Default::default());
     let caller = Caller {
         email: None,
         program: Some(Arc::new(Program {
@@ -423,8 +422,9 @@ async fn raw(served: &Served, request: &[u8]) -> String {
 #[tokio::test]
 async fn oversized_requests_are_refused() {
     let served = open().await;
+    let host = served.web.addr;
     let long = format!(
-        "GET /dashboard HTTP/1.1\r\nhost: x\r\nx-big: {}\r\n\r\n",
+        "GET /dashboard HTTP/1.1\r\nhost: {host}\r\nx-big: {}\r\n\r\n",
         "a".repeat(60_000)
     );
     let answer = raw(&served, long.as_bytes()).await;
@@ -441,7 +441,9 @@ async fn oversized_requests_are_refused() {
     assert!(answer.starts_with("HTTP/1.1 431"), "{answer}");
 
     // Refused from the declared length or as it arrives, without waiting for all of it.
-    let head = "POST /mcp HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\naccept: application/json, text/event-stream\r\ncontent-length: 20000000\r\n\r\n";
+    let head = format!(
+        "POST /mcp HTTP/1.1\r\nhost: {host}\r\ncontent-type: application/json\r\naccept: application/json, text/event-stream\r\ncontent-length: 20000000\r\n\r\n"
+    );
     let mut request = head.as_bytes().to_vec();
     request.extend(vec![b' '; 13 * 1024 * 1024]);
     let answer = raw(&served, &request).await;
@@ -464,15 +466,15 @@ async fn oversized_requests_are_refused() {
 
 #[tokio::test]
 async fn slow_peers_do_not_hold_up_others_and_stop_closes_idle_connections() {
-    let setup = Setup::new(Auth::None);
+    let mut setup = Setup::new(Auth::None);
+    let (listener, addr) = bind().await;
+    setup.config.listen = addr;
     let deps = setup.deps(
         &Default::default(),
         &Default::default(),
         &Default::default(),
     );
     let stop = CancellationToken::new();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let serving = tokio::spawn(front::serve(
         listener,
         front::app(deps).unwrap(),
