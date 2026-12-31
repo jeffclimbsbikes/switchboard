@@ -1,0 +1,77 @@
+...@harbor
+# render: --scale 1 --salt 01-overview --dagre-nodesep 20 --dagre-edgesep 10
+vars: {d2-config: {layout-engine: dagre}}
+direction: down
+
+clients: Clients {
+  class: lane
+  claude: |md
+    **Claude**\
+    phone, desktop, voice
+  | {class: quiet}
+  front: |md
+    **Front-door switchboard**\
+    optional, another machine
+  | {class: quiet}
+}
+app: "Switchboard.app (signed, one name in Privacy & Security)" {
+  class: lane-strong
+  menu: |md
+    **Menu bar app**\
+    state and setup
+  | {class: strong}
+  engine: |md
+    **Engine**\
+    sessions, MCP, dashboard, peers
+  | {class: strong}
+}
+mac: macOS {
+  class: lane
+  launchd: |md
+    **launchd**\
+    runs background items
+  | {class: mid}
+}
+agents: Already on the machine {
+  class: lane
+  label.near: outside-right-center
+  opencode: |md
+    **OpenCode**\
+    never bundled
+  | {class: mid}
+  claude: |md
+    **Claude Code**\
+    never bundled
+  | {class: mid}
+}
+files: Your files {
+  class: lane
+  config: |md
+    **Config**\
+    `config.toml`
+  | {class: plain}
+  state: |md
+    **State**\
+    SQLite
+  | {class: plain}
+  workspaces: |md
+    **Workspaces**\
+    your repos and folders
+  | {class: plain}
+  messages: |md
+    **Messages, Mail**\
+    only with Full Disk Access
+  | {class: plain}
+}
+
+clients.claude -> app.engine: MCP {class: edge}
+clients.front -> app.engine: mutual TLS {class: edge}
+app.menu -> app.engine: control socket {class: edge}
+app.menu -> mac.launchd: registers {class: edge}
+mac.launchd -> app.engine: "starts, restarts" {class: edge}
+app.engine -> agents.claude: starts {class: edge}
+app.engine -> agents.opencode: starts {class: edge}
+app.engine -> files.config: reads {class: edge}
+app.engine -> files.state: "reads, writes" {class: edge}
+agents.claude -> files.workspaces: edits {class: edge}
+agents.claude -> files.messages: reads {class: edge}
