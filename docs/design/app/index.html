@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchboard: one command to install, always running</title>
+<meta name="description" content="Design agreed, nothing built yet: switchboard becomes a signed Mac app and a Linux background service, installed with one brew command, that starts at login and recovers from crashes.">
+<meta name="trove:stat" content="Status: design agreed">
+<meta name="trove:stat" content="Steps: 6">
+<meta name="trove:stat" content="Platforms: Mac and Linux">
+<link rel="stylesheet" href="style.css?v=370d63a7">
+</head>
+<body>
+<header class="top" id="header" data-trove-id="header">
+  <p class="eyebrow">Design doc · Design agreed, nothing built yet · as of 2026-12-30</p>
+  <h1>Switchboard: one command to install, always running</h1>
+  <p class="lede">One command will install switchboard as a signed app on a Mac or a background service on Linux. It starts when you log in, comes back after a crash and stays small. On a Mac, the menu bar shows what your agents are doing and which one needs you.</p>
+  <ul class="chips" aria-label="Legend">
+    <li><span class="dot strong"></span><b>Core</b> the menu bar app and the engine</li>
+    <li><span class="dot soft"></span><b>Building block</b> small parts around the core</li>
+    <li><span class="dot mid"></span><b>Platform</b> macOS, agents and delivery</li>
+    <li><span class="dot plain"></span><b>Files</b> config, state and your folders</li>
+    <li><span class="dot quiet"></span><b>Outside</b> callers and starting points</li>
+    <li><span class="dot dashed"></span><b>Dashed</b> proposed or still to prove</li>
+  </ul>
+</header>
+
+<nav class="toc" aria-label="Contents" data-trove-comment-ignore>
+  <ol>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#full-disk-access">Full Disk Access</a></li>
+    <li><a href="#screens">Screens</a></li>
+    <li><a href="#staying-up">Staying up</a></li>
+    <li><a href="#upgrade">Upgrade</a></li>
+    <li><a href="#release">Release</a></li>
+    <li><a href="#tests">Tests</a></li>
+    <li><a href="#give-way">Give way</a></li>
+    <li><a href="#rust">Rust engine</a></li>
+    <li><a href="#good-to-know">Good to know</a></li>
+    <li><a href="#build-order">Build order</a></li>
+    <li><a href="#sources">Sources</a></li>
+  </ol>
+</nav>
+
+<main>
+<section id="overview" data-trove-id="overview" data-trove-label="Overview">
+<h2><span class="n">1</span>What are the parts, and how do they connect?</h2>
+<ul class="points">
+  <li><b>One app</b> holds the menu bar app and the engine. macOS shows both under one name.</li>
+  <li>Claude connects to the engine, which starts the Claude Code or OpenCode already on the machine.</li>
+  <li>Settings live in <code>config.toml</code>. The app writes it only on first run, when none exists.</li>
+</ul>
+<figure id="fig-overview" data-trove-id="fig-overview" data-trove-label="Overview diagram">
+  <a class="full" href="diagrams/01-overview.svg?v=89ef8124" target="_blank" rel="noopener"><img src="diagrams/01-overview.svg?v=89ef8124" width="1114" height="1222" alt="Clients connect to the engine inside Switchboard.app. launchd starts the engine, which runs Claude Code and OpenCode and reads your config and state."></a>
+  <figcaption><b>Figure 1.</b> The strong cards are what switchboard ships. Agents are never bundled. From the spec, as of 2026-12-30. <a href="diagrams/01-overview.svg?v=89ef8124" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/01-overview.d2?v=e61e17fd" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="full-disk-access" data-trove-id="full-disk-access" data-trove-label="Full Disk Access">
+<h2><span class="n">2</span>Whose name gets Full Disk Access?</h2>
+<ul class="points">
+  <li>Today the switch in System Settings says <b>node</b>, the name of a bare copy of Node.</li>
+  <li>With the app it should say <b>Switchboard</b>.</li>
+  <li><b>Not proven yet:</b> that the permission reaches Claude Code and lets it read Messages.</li>
+</ul>
+<figure id="fig-full-disk-access" data-trove-id="fig-full-disk-access" data-trove-label="Full Disk Access diagram">
+  <a class="full" href="diagrams/02-full-disk-access.svg?v=a9ac41f1" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=a9ac41f1" width="1302" height="288" alt="Two rows compare the chain from launchd to Messages, today and with the app. The last step with the app is dashed and marked to prove."></a>
+  <figcaption><b>Figure 2.</b> The dashed last step is the thing to prove first. From the spec, as of 2026-12-30. <a href="diagrams/02-full-disk-access.svg?v=a9ac41f1" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=4961dd7e" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="screens" data-trove-id="screens" data-trove-label="Screens">
+<h2><span class="n">3</span>What will I see, and what feeds it?</h2>
+<ul class="points">
+  <li>The <b>menu bar</b> shows which sessions are working and which need an answer.</li>
+  <li>First run checks each step, so you can stop and pick up later.</li>
+  <li>Quitting the menu bar app leaves the engine and its sessions running.</li>
+</ul>
+<figure id="fig-screens" data-trove-id="fig-screens" data-trove-label="Screens diagram">
+  <a class="full" href="diagrams/03-screens.svg?v=6cd04be3" target="_blank" rel="noopener"><img src="diagrams/03-screens.svg?v=6cd04be3" width="1240" height="544" alt="Three mockups: the menu bar menu with three sessions, the four-step first-run window and the settings window."></a>
+  <figcaption><b>Figure 3.</b> Mockups with sample data. None of these screens is built. From the spec, as of 2026-12-30. <a href="diagrams/03-screens.svg?v=6cd04be3" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/03-screens.svg?v=6cd04be3" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="staying-up" data-trove-id="staying-up" data-trove-label="Staying up">
+<h2><span class="n">4</span>What keeps it running, and when does it stop?</h2>
+<ul class="points">
+  <li><b>launchd</b> starts the engine when you log in and restarts it after a crash.</li>
+  <li>A restart or upgrade lets turns finish first. New messages queue meanwhile.</li>
+  <li>Nothing runs before login. Locking the screen changes nothing.</li>
+</ul>
+<figure id="fig-staying-up" data-trove-id="fig-staying-up" data-trove-label="Staying up diagram">
+  <a class="full" href="diagrams/04-staying-up.svg?v=3b45efac" target="_blank" rel="noopener"><img src="diagrams/04-staying-up.svg?v=3b45efac" width="1301" height="399" alt="Engine states: off, starting, running, finishing up and waiting for approval, with what moves it between them."></a>
+  <figcaption><b>Figure 4.</b> Locking the screen is not a state: the engine keeps running. From the spec, as of 2026-12-30. <a href="diagrams/04-staying-up.svg?v=3b45efac" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=7ed2696a" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="upgrade" data-trove-id="upgrade" data-trove-label="Upgrade">
+<h2><span class="n">5</span>What happens to running work on brew upgrade?</h2>
+<ul class="points">
+  <li>The engine gets up to <b>60 seconds</b> to let turns finish.</li>
+  <li>Longer turns are cut, marked and carried on after the restart.</li>
+  <li>Reopening and resuming (steps 8 to 11) is the plan. It is not tested yet.</li>
+</ul>
+<figure id="fig-upgrade" data-trove-id="fig-upgrade" data-trove-label="Upgrade diagram">
+  <a class="full" href="diagrams/05-upgrade.svg?v=899d0d1b" target="_blank" rel="noopener"><img src="diagrams/05-upgrade.svg?v=899d0d1b" width="1315" height="1321" alt="Sequence of eleven steps from brew upgrade to resumed sessions, between you, Homebrew, the menu bar app, launchd, the engine and agents."></a>
+  <figcaption><b>Figure 5.</b> Steps 8 to 11 are how it should work. They are tested in build step 3. From the spec, as of 2026-12-30. <a href="diagrams/05-upgrade.svg?v=899d0d1b" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=2fb65390" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="release" data-trove-id="release" data-trove-label="Release">
+<h2><span class="n">6</span>How does a release get to people?</h2>
+<ul class="points">
+  <li>Pushing a <b>version tag</b> runs the checks, builds both packages and publishes them.</li>
+  <li>Mac builds are signed and checked by Apple on GitHub's own runners.</li>
+  <li>The Homebrew tap updates itself, so one <code>brew install</code> gets the new version.</li>
+</ul>
+<figure id="fig-release" data-trove-id="fig-release" data-trove-label="Release diagram">
+  <a class="full" href="diagrams/06-release.svg?v=3dea8809" target="_blank" rel="noopener"><img src="diagrams/06-release.svg?v=3dea8809" width="1381" height="485" alt="A version tag runs checks, then Mac and Linux builds, a GitHub release and a Homebrew tap that both platforms install from."></a>
+  <figcaption><b>Figure 6.</b> Signing happens only on GitHub-hosted macOS runners. From the spec, as of 2026-12-30. <a href="diagrams/06-release.svg?v=3dea8809" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=d6e645b4" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="tests" data-trove-id="tests" data-trove-label="Tests">
+<h2><span class="n">7</span>How do we know the Rust engine is as good?</h2>
+<ul class="points">
+  <li><b>Black-box tests</b> start the real program and use only what a client can use.</li>
+  <li>Both engines must pass the same suite, including after being killed mid-turn.</li>
+  <li>Agents are the <b>real Claude Code and OpenCode</b> on a cheap real model. Tests needing no model run separately, faster.</li>
+</ul>
+<figure id="fig-tests" data-trove-id="fig-tests" data-trove-label="Tests diagram">
+  <a class="full" href="diagrams/07-tests.svg?v=38655c6c" target="_blank" rel="noopener"><img src="diagrams/07-tests.svg?v=38655c6c" width="747" height="836" alt="Black-box tests drive the engine under test through four outside surfaces. The engine runs real Claude Code and OpenCode on a cheap real model, and keeps state on disk."></a>
+  <figcaption><b>Figure 7.</b> The dashed Rust engine comes later. The tests are not written to its insides. No agent is a scripted stand-in. From the spec, as of 2026-12-30. <a href="diagrams/07-tests.svg?v=38655c6c" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=2b5ad100" download>Edit source</a></figcaption>
+</figure>
+</section>
+
+<section id="give-way" data-trove-id="give-way" data-trove-label="Agents that give way">
+<h2><span class="n">8</span>Agents that give way</h2>
+<ul class="points">
+  <li>An option, <b>off by default</b>, for machines with more important work, such as a local AI model.</li>
+  <li>Agents, builds and tests get lower CPU priority. The engine stays normal, so it answers quickly.</li>
+  <li>On a Mac it uses macOS <b>background mode</b>. In a worst-case test the model kept 18 tokens a second instead of 9.</li>
+    <li>The cost: a build took about 5 times as long. Nothing is paused or stopped.</li>
+    <li>Still to check: how a Claude Code session feels in background mode, and the Linux equivalent.</li>
+</ul>
+</section>
+
+<section id="rust" data-trove-id="rust" data-trove-label="Rust engine">
+<h2><span class="n">9</span>When Rust replaces today's engine</h2>
+<ul class="points">
+  <li>Only when it passes the whole suite, opens an existing database and works with older peers.</li>
+  <li>It must idle under <b>30 MB</b> of memory. Today's engine uses 100 to 130 MB.</li>
+  <li>The Claude Code driver comes first: there is no official Rust library or protocol spec.</li>
+  <li>If that driver is not dependable, the TypeScript engine stays.</li>
+</ul>
+</section>
+
+<section id="good-to-know" data-trove-id="good-to-know" data-trove-label="Good to know">
+<h2><span class="n">10</span>Good to know</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Question</th><th>Answer</th></tr></thead>
+<tbody>
+<tr><td>Will Claude Code get Full Disk Access through the app?</td><td>Expected, not proven. There is a report of a resumed Claude Code session losing it.</td></tr>
+<tr><td>Can a long turn finish during a stop?</td><td>macOS gives a background item at most 60 seconds. Longer turns are cut and carry on after the restart.</td></tr>
+<tr><td>Does it run before I log in?</td><td>No. Claude Code keeps its sign-in in your login keychain. A Mac with FileVault waits for you after a reboot.</td></tr>
+<tr><td>Where do I sign in to Claude?</td><td>In Claude Code itself. Anthropic does not let other apps offer claude.ai login.</td></tr>
+<tr><td>I already run an older setup. What changes?</td><td>On a Mac you grant Full Disk Access once more, to Switchboard. Later updates keep it.</td></tr>
+<tr><td>What about Linux installs run from a clone?</td><td>They keep working unchanged.</td></tr>
+<tr><td>How does Linux keep it running?</td><td><code>brew services</code> runs it per user. A machine nobody logs in to needs lingering turned on once.</td></tr>
+<tr><td>Which machines are supported?</td><td>Apple silicon Macs with macOS 14 or later. Linux on arm64 and x86_64.</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="build-order" data-trove-id="build-order" data-trove-label="Build order">
+<h2><span class="n">11</span>Build order</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Step</th><th>What works at the end</th></tr></thead>
+<tbody>
+<tr><td>1 · Permission proof</td><td>A tiny signed app starts Claude Code, new and resumed, and it can read Messages. Or we know it can't, and change the design.</td></tr>
+<tr><td>2 · Black-box tests</td><td>The real program is started, killed and restarted by tests, and today's engine passes. Problems found are fixed.</td></tr>
+<tr><td>3 · App version 1</td><td>One brew command on Mac or Linux. Menu bar, first run, automatic signed releases.</td></tr>
+<tr><td>4 · Move over</td><td>A Mac that ran switchboard on a bare copy of Node uses the app, and node is off the Full Disk Access list.</td></tr>
+<tr><td>5 · Rust: Claude Code driver</td><td>Approvals, questions, interrupt and resume work from Rust against a real Claude Code. Go or no-go.</td></tr>
+<tr><td>6 · Rust engine</td><td>The same suite passes. The engine is swapped inside the app and the Linux package. No Node anywhere.</td></tr>
+</tbody>
+</table>
+</div>
+<ul class="points">
+  <li>Later: in-app updates, a full settings editor, Intel Macs.</li>
+</ul>
+</section>
+
+<section id="sources" data-trove-id="sources" data-trove-label="Sources">
+<h2><span class="n">12</span>Sources</h2>
+<ul class="sources">
+<li>switchboard <code>main</code> at <code>4fe885b</code>, read and measured 2026-12-30: 653 tests, 90% of lines, 588 MB to 1.1 GB installed, 100 to 130 MB of memory</li>
+<li><a href="https://developer.apple.com/documentation/servicemanagement/smappservice">Apple: SMAppService, for background items</a></li>
+<li><a href="https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements">Apple: how code signing requirements work</a></li>
+<li><a href="https://support.apple.com/en-us/102316">Apple: automatic login and FileVault</a></li>
+<li><a href="https://github.com/anthropics/claude-code/issues/112781">Claude Code report: resumed session loses Full Disk Access</a></li>
+<li><a href="https://code.claude.com/docs/en/agent-sdk/overview">Claude Agent SDK overview</a></li>
+<li><a href="https://code.claude.com/docs/en/legal-and-compliance">Claude Code: legal and compliance</a></li>
+<li><a href="https://docs.github.com/en/actions/reference/security/secure-use">GitHub Actions: secure use</a></li>
+<li><a href="https://docs.brew.sh/Cask-Cookbook">Homebrew: Cask Cookbook</a></li>
+<li><a href="https://github.com/jacobcbeaudin/secretarybird">Secretarybird's cask and release script</a></li>
+</ul>
+</section>
+
+</main>
+<footer>Figure 3 is a hand-written SVG. The other diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
+<footer style="margin-top:3rem;font-size:.8rem;opacity:.6">Agent-Session: 81352bc2-c411-4aaf-a4af-b51e92b639b8</footer>
+</body>
+</html>

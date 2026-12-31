@@ -1,0 +1,65 @@
+...@harbor
+vars: {
+  d2-config: {
+    layout-engine: tala
+  }
+}
+direction: right
+
+tag: |md
+  **Tag v1.2.3**
+| {class: quiet}
+ci: GitHub Actions {
+  class: lane-strong
+  direction: down
+  checks: |md
+    **Checks and black-box tests**
+  | {class: soft}
+  build: |md
+    **Build Switchboard.app**\
+    macOS runner
+  | {class: strong}
+  sign: |md
+    **Sign, notarize, staple**\
+    Developer ID,\
+    protected environment
+  | {class: strong}
+  linux: |md
+    **Build Linux package**\
+    arm64, x86_64
+  | {class: soft}
+  checks -> build: {class: edge}
+  checks -> linux: {class: edge}
+  build -> sign: {class: edge}
+}
+release: |md
+  **GitHub Release**\
+  DMG and tarballs
+| {class: mid}
+tap: |md
+  **Homebrew tap**\
+  cask and formula,\
+  updated by the workflow
+| {class: mid}
+mac: Mac {
+  class: lane
+  install: |md
+    **brew install --cask**\
+    menu bar app + engine
+  | {class: quiet}
+}
+linux: Linux {
+  class: lane
+  install: |md
+    **brew install**\
+    engine as a systemd\
+    user service
+  | {class: quiet}
+}
+
+tag -> ci.checks: {class: edge}
+ci.sign -> release: {class: edge}
+ci.linux -> release: {class: edge}
+release -> tap: {class: edge}
+tap -> mac.install: {class: edge}
+tap -> linux.install: {class: edge}
