@@ -144,37 +144,32 @@ pub async fn setup(lab: Lab) -> Result<Notes> {
         "a config before setup"
     );
 
-    let init = alex.cli("init --workspace \"$HOME/ws\" --json").await?;
-    ensure!(init.code == 0, "init exited {}: {}", init.code, init.all());
-    let written: Value =
-        serde_json::from_str(&init.stdout).context("init --json printed no JSON")?;
+    let bare = alex.cli("setup </dev/null").await?;
     ensure!(
-        written["agents"][0]["id"] == "claude" && written["workspaces"][0]["id"] == "ws",
-        "init wrote {written}"
+        bare.code != 0 && bare.all().contains("--folder"),
+        "setup with nothing said exited {}: {}",
+        bare.code,
+        bare.all()
     );
-    ensure!(
-        paths().await?["configExists"] == true,
-        "no config after init"
-    );
-    let again = alex.cli("init --workspace \"$HOME/ws\"").await?;
-    ensure!(again.code == 1, "a second init exited {}", again.code);
+    ensure!(paths().await?["configExists"] == false, "a refused setup wrote a config");
 
-    let config = paths().await?["config"]
-        .as_str()
-        .context("no config path")?
-        .to_owned();
+    let answers = "--folder \"$HOME/ws\" --agent claude --owner alex@example.com --no-control --yes";
+    let setup = alex.cli(&format!("setup {answers} </dev/null")).await?;
+    ensure!(setup.code == 0, "setup exited {}: {}", setup.code, setup.all());
+    let config = paths().await?["config"].as_str().context("no config path")?.to_owned();
     let before = alex.ok(&format!("cat '{config}'")).await?;
-    let setup = alex.cli("setup --workspace \"$HOME/ws\"").await?;
     ensure!(
-        setup.code == 0,
-        "setup without a terminal exited {}: {}",
-        setup.code,
-        setup.all().trim()
+        before.contains("[agents.claude]") && before.contains("/home/alex/ws"),
+        "setup wrote {before}"
     );
+    let again = alex.cli(&format!("setup {answers} </dev/null")).await?;
+    ensure!(again.code == 0, "setup again exited {}: {}", again.code, again.all());
     ensure!(
         alex.ok(&format!("cat '{config}'")).await? == before,
         "setup changed a config that was already right"
     );
+    let init = alex.cli("init --workspace \"$HOME/ws\"").await?;
+    ensure!(init.code == 1, "init over a config exited {}", init.code);
 
     alex.start().await?;
     let check = alex.cli("check").await?;
@@ -193,10 +188,13 @@ pub async fn setup(lab: Lab) -> Result<Notes> {
         status["machines"] == json!([]) && status.get("upstream").is_none(),
         "status of a lone engine: {status}"
     );
-    let mut mcp = alex.mcp(&url(8787), None).await?;
-    let agents = mcp.call("agents", json!({})).await?;
-    ensure!(agents["agents"][0]["id"] == "claude", "agents: {agents}");
-    drop(mcp);
+    // Nobody signs in to this one, so setup leaves the web listener off; the control socket is the way in.
+    let dashboard = alex.control("/v1/dashboard").await?;
+    ensure!(dashboard["agents"][0]["id"] == "claude", "dashboard: {dashboard}");
+    ensure!(
+        alex.sh("curl -s -m 3 http://127.0.0.1:8787/mcp").await?.code != 0,
+        "setup opened a port that asks for no sign-in"
+    );
     alex.stop().await?;
     let stopped = alex.cli("status").await?;
     ensure!(

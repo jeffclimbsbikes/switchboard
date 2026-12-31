@@ -23,6 +23,8 @@ agent and need no model. Docker is all you need.
 | `upgrade`                             | a state directory of the TypeScript engine 0.1.0 (`fixtures/`)                         |
 | `memory`                              | under 30 MB idle, after start and after 50 sessions                                    |
 
+Builds get two CPUs and each machine half of one (`RIG_BUILD_CPUS`, `RIG_MACHINE_CPUS`, `RIG_RUNNER_CPUS`).
+
 Images are built once; cargo keeps its downloads in `switchboard-cargo-registry` and its build in
 `switchboard-rig-target` (`SWITCHBOARD_RIG_TARGET` to change). Everything else is removed after each run.
 

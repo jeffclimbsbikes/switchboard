@@ -335,7 +335,9 @@ impl Account {
     pub async fn control(&self, path: &str) -> Result<Value> {
         let out = self
             .ok(&format!(
-                "curl -sS -m 25 --unix-socket \"$HOME/state/control.sock\" 'http://x{path}'"
+                "s=\"$HOME/state/control.sock\"; [ -S \"$s\" ] || \
+                 s=$(switchboard paths --json | grep -o '\"socket\":\"[^\"]*' | cut -d'\"' -f4); \
+                 curl -sS -m 25 --unix-socket \"$s\" 'http://x{path}'"
             ))
             .await?;
         serde_json::from_str(&out)
@@ -429,7 +431,9 @@ impl Mcp {
                     json!({ "session": session, "seconds": 2, "cursor": 0 }),
                 )
                 .await?;
-            if answer["structuredContent"]["state"] == state {
+            // A parked session is an idle one with no process.
+            let now = &answer["structuredContent"]["state"];
+            if now == state || (state == "idle" && now == "parked") {
                 return Ok(answer["structuredContent"].clone());
             }
             if began.elapsed() > limit {

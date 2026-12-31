@@ -3,6 +3,7 @@
 #   ONLY=a,b   some scenarios       MAC=1     this Mac joins as `mini` (needs Rust here)
 #   ENGINE=ts  the TypeScript engine MODEL=1  one conversation with a real model (BLACKBOX_MODEL_URL, BLACKBOX_MODEL)
 #   FIXTURE=1  write the upgrade fixture again, with the TypeScript engine
+#   KEEP=1     leave the machines up to look at
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -12,6 +13,11 @@ log="$(mktemp)"
 export RIG_SUBNET="${RIG_SUBNET:-$((200 + RANDOM % 55))}"
 compose() { docker compose -p "$project" -f test/network/compose.yaml "$@"; }
 cleanup() {
+  if [ -n "${KEEP:-}" ]; then
+    echo "kept: docker compose -p $project -f test/network/compose.yaml --profile '*' down -v" >&2
+    rm -f "$log"
+    return
+  fi
   compose --profile '*' down -v --remove-orphans -t 1 >/dev/null 2>&1 || echo "could not remove $project" >&2
   # A failed `up` can finish creating networks after `down` has looked.
   for network in $(docker network ls -q --filter "label=com.docker.compose.project=$project"); do
@@ -81,6 +87,7 @@ if [ -n "${FIXTURE:-}" ]; then
   docker cp "$id:/home/alex/fixture/." test/network/fixtures/
 elif [ -n "${MAC:-}" ]; then
   [ -d /opt/homebrew/opt/rustup/bin ] && PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
   cargo build --release --locked -p switchboard
   cargo build --release --locked -p network-tests
   # shellcheck disable=SC2086

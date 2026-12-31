@@ -174,6 +174,11 @@ pub fn config(port: u16, top: &str, tables: &str) -> String {
     )
 }
 
+/// For turns that must still be running: `start` answers after at most this long.
+pub fn hasty(config: String) -> String {
+    config.replace("max_wait = \"20s\"", "max_wait = \"2s\"")
+}
+
 pub fn url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/mcp")
 }

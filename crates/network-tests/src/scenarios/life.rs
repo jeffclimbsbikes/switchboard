@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{Lab, Notes, config, link, pair, until, url};
+use super::{Lab, Notes, config, hasty, link, pair, until, url};
 use crate::lab::{Account, Machine, Mcp};
 
 struct Pair {
@@ -19,9 +19,9 @@ async fn paired(lab: &Lab) -> Result<Pair> {
     let main = lab.on("homeserver", "alex").await?;
     let station = lab.machine("workstation").await?;
     let far = lab.account(&station, "alex");
-    main.configure(&config(8787, "", &link("homeserver", 8788)))
+    main.configure(&hasty(config(8787, "", &link("homeserver", 8788))))
         .await?;
-    far.configure(&config(8787, "", &link("workstation", 8788)))
+    far.configure(&hasty(config(8787, "", &link("workstation", 8788))))
         .await?;
     tokio::try_join!(main.start(), far.start())?;
     pair(&main, &far, "workstation:8788").await?;
@@ -36,8 +36,21 @@ async fn paired(lab: &Lab) -> Result<Pair> {
 
 /// A turn on the machine that takes `ms`, with a word to find it by.
 async fn slow(mcp: &mut Mcp, ms: u32, mark: &str) -> Result<String> {
-    mcp.start(json!({ "agent": "workstation/claude", "prompt": format!("slow {ms} {mark}") }))
-        .await
+    let started = mcp
+        .call(
+            "start",
+            json!({ "agent": "workstation/claude", "prompt": format!("slow {ms} {mark}") }),
+        )
+        .await?;
+    // A fault put into a turn that already ended would prove nothing.
+    ensure!(
+        started["state"] == "working",
+        "the turn is not running: {started}"
+    );
+    Ok(started["session"]
+        .as_str()
+        .context("no session name")?
+        .to_owned())
 }
 
 async fn row(mcp: &mut Mcp, session: &str) -> Result<Value> {
@@ -95,7 +108,7 @@ async fn exactly_once(account: &Account, session: &str, mark: &str, results: usi
 
 pub async fn pause(lab: Lab) -> Result<Notes> {
     let mut p = paired(&lab).await?;
-    let session = slow(&mut p.mcp, 4000, "mark-pause").await?;
+    let session = slow(&mut p.mcp, 8000, "mark-pause").await?;
     p.station.pause().await?;
     let during = async {
         unreachable(&mut p.mcp, &session, true, Duration::from_secs(60)).await?;
@@ -128,7 +141,7 @@ pub async fn pause(lab: Lab) -> Result<Notes> {
 
 pub async fn cut(lab: Lab) -> Result<Notes> {
     let mut p = paired(&lab).await?;
-    let session = slow(&mut p.mcp, 3000, "mark-cut").await?;
+    let session = slow(&mut p.mcp, 8000, "mark-cut").await?;
     p.station.disconnect().await?;
     // The turn ends while nobody upstream can hear it.
     let during = unreachable(&mut p.mcp, &session, true, Duration::from_secs(60)).await;
@@ -146,7 +159,7 @@ pub async fn kill(lab: Lab) -> Result<Notes> {
     let mut p = paired(&lab).await?;
     let limit = Duration::from_secs(40);
 
-    let first = slow(&mut p.mcp, 6000, "mark-machine").await?;
+    let first = slow(&mut p.mcp, 8000, "mark-machine").await?;
     p.far.kill9().await?;
     unreachable(&mut p.mcp, &first, true, limit).await?;
     p.far.start().await?;
@@ -161,15 +174,21 @@ pub async fn kill(lab: Lab) -> Result<Notes> {
         .into_iter()
         .flatten()
         .filter(|e| {
-            e["event"]["type"] == "prompt" && e["event"]["text"] == "slow 6000 mark-machine"
+            e["event"]["type"] == "prompt" && e["event"]["text"] == "slow 8000 mark-machine"
         })
         .count();
     ensure!(
         prompts == 1,
         "the cut-off prompt is there {prompts} times: {detail}"
     );
+    ensure!(
+        detail
+            .to_string()
+            .contains("Switchboard restarted while you were working"),
+        "the kill did not cut the turn: {detail}"
+    );
 
-    let second = slow(&mut p.mcp, 3000, "mark-main").await?;
+    let second = slow(&mut p.mcp, 8000, "mark-main").await?;
     p.main.kill9().await?;
     exactly_once(&p.far, &second, "mark-main", 1).await?;
     p.main.start().await?;

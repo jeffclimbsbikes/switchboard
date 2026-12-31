@@ -1342,12 +1342,15 @@ name = "network-tests"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "axum",
  "base64",
  "clap",
  "reqwest",
  "rmcp",
  "serde_json",
  "sha2",
+ "switchboard",
  "tokio",
 ]
 

@@ -21,16 +21,25 @@ const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 #[derive(Subcommand)]
 pub enum Probe {
     /// Connect to `<url>` and call one tool per line `{"tool", "args"}`.
-    Mcp { url: String, token: Option<String> },
+    Mcp {
+        url: String,
+        /// Random, so it may start with a dash.
+        #[arg(allow_hyphen_values = true)]
+        token: Option<String>,
+    },
     /// Sign in to the server at `<base>` and print the tokens, or why it refused.
-    Oauth { base: String },
+    Oauth {
+        base: String,
+        /// The assertion Cloudflare Access would add to the browser's requests.
+        assertion: Option<String>,
+    },
 }
 
 pub async fn run(probe: Probe) -> Result<()> {
     match probe {
         Probe::Mcp { url, token } => mcp(url, token).await,
-        Probe::Oauth { base } => {
-            println!("{}", oauth(&base).await?);
+        Probe::Oauth { base, assertion } => {
+            println!("{}", oauth(&base, assertion.as_deref()).await?);
             Ok(())
         }
     }
@@ -73,7 +82,12 @@ fn hidden(html: &str, name: &str) -> Option<String> {
 }
 
 /// Follows the server's own metadata, as a client that has only the address does.
-async fn oauth(base: &str) -> Result<Value> {
+async fn oauth(base: &str, assertion: Option<&str>) -> Result<Value> {
+    // Only the pages a person's browser opens go through Cloudflare Access.
+    let browser = |request: reqwest::RequestBuilder| match assertion {
+        Some(jwt) => request.header("cf-access-jwt-assertion", jwt),
+        None => request,
+    };
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
@@ -126,8 +140,7 @@ async fn oauth(base: &str) -> Result<Value> {
     let verifier = secret()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let resource_url = format!("{base}/mcp");
-    let page = http
-        .get(endpoint("authorization_endpoint")?)
+    let page = browser(http.get(endpoint("authorization_endpoint")?))
         .query(&[
             ("response_type", "code"),
             ("client_id", &client_id),
@@ -150,8 +163,7 @@ async fn oauth(base: &str) -> Result<Value> {
         ("csrf", csrf.as_str()),
         ("decision", "allow"),
     ]);
-    let consent = http
-        .post(endpoint("authorization_endpoint")?)
+    let consent = browser(http.post(endpoint("authorization_endpoint")?))
         .form(&form)
         .send()
         .await?;

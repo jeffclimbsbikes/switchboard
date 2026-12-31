@@ -6,7 +6,9 @@ use anyhow::{Context as _, Result, bail, ensure};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
-use super::{Lab, Notes, basics, config, link, open_code, pair, until, upstream, url};
+use super::{
+    Lab, Notes, basics, config, link, open_code, pair, until, upstream, url,
+};
 use crate::lab::Account;
 
 fn email(user: &str) -> String {
@@ -159,69 +161,94 @@ fn door_engine(user: &str) -> String {
     )
 }
 
-fn door_toml(signs_in: &str, people: &[&str]) -> String {
+fn door_toml(login: &str, people: &[&str]) -> String {
     let people: String = people
         .iter()
         .map(|u| format!("\"{}\" = \"{u}\"\n", email(u)))
         .collect();
     format!(
         "listen = \"127.0.0.1:8787\"\npublic_url = \"{DOOR}\"\nstate_dir = \"/home/switchboard-door/state\"\n\n\
-         [auth]\nlogin = \"dev\"\nemail = \"{}\"\n\n[people]\n{people}",
-        email(signs_in)
+         [auth]\nlogin = \"{login}\"\nteam = \"example\"\naud = \"rig\"\n\n[people]\n{people}"
     )
 }
+
+/// The shipped program.
+const SHIPPED: &str = "switchboard door serve --config /etc/switchboard/door.toml";
+/// The same door with the signing keys from a file (`src/door.rs`), so a test can sign assertions.
+const WITH_TEST_KEYS: &str =
+    "sb-net door --config /etc/switchboard/door.toml --keys \"$HOME/keys.json\"";
+
+const B64: &str = "b64() { basenc --base64url -w0 | tr -d =; }";
 
 struct Door {
     account: Account,
 }
 
 impl Door {
-    async fn write(&self, signs_in: &str, people: &[&str]) -> Result<()> {
+    async fn write(&self, login: &str, people: &[&str]) -> Result<()> {
         self.account
-            .write("/etc/switchboard/door.toml", &door_toml(signs_in, people))
+            .write("/etc/switchboard/door.toml", &door_toml(login, people))
+            .await?;
+        // The door refuses a list that others could have changed.
+        self.account
+            .ok("chmod 644 /etc/switchboard/door.toml")
+            .await
+            .map(drop)
+    }
+
+    /// The key Access would sign with, published as `keys.json`, and one it never heard of.
+    async fn keys(&self) -> Result<()> {
+        self.account
+            .ok(&format!(
+                "{B64}; cd \"$HOME\" && for k in signing forger; do openssl genpkey -algorithm RSA \
+                 -pkeyopt rsa_keygen_bits:2048 -out $k.pem 2>/dev/null; done && \
+                 n=$(openssl rsa -in signing.pem -noout -modulus | cut -d= -f2 | basenc -d --base16 | b64) && \
+                 printf '{{\"keys\":[{{\"kty\":\"RSA\",\"kid\":\"rig\",\"n\":\"%s\",\"e\":\"AQAB\"}}]}}' \"$n\" >keys.json"
+            ))
+            .await
+            .map(drop)
+    }
+
+    /// What Access puts on the requests of a browser signed in as `user`.
+    async fn assertion(&self, user: &str, key: &str) -> Result<String> {
+        let claims = format!(
+            "{{\"iss\":\"https://example.cloudflareaccess.com\",\"aud\":[\"rig\"],\"email\":\"{}\",\"iat\":%s,\"exp\":%s}}",
+            email(user)
+        );
+        self.account
+            .ok(&format!(
+                "{B64}; cd \"$HOME\" && now=$(date +%s) && \
+                 h=$(printf '{{\"alg\":\"RS256\",\"kid\":\"rig\"}}' | b64) && \
+                 c=$(printf '{claims}' \"$now\" $((now + 600)) | b64) && \
+                 printf '%s.%s.%s' $h $c \"$(printf '%s.%s' $h $c | openssl dgst -sha256 -sign {key}.pem | b64)\""
+            ))
             .await
     }
 
-    async fn start(&self) -> Result<()> {
+    async fn start(&self, program: &str) -> Result<()> {
         self.account
-            .ok(
-                "cd \"$HOME\"; nohup switchboard door serve --config /etc/switchboard/door.toml \
-                 >>serve.log 2>&1 </dev/null & echo $! >\"$HOME/serve.pid\"",
-            )
+            .ok(&format!(
+                "cd \"$HOME\"; nohup {program} >>serve.log 2>&1 </dev/null & echo $! >\"$HOME/serve.pid\""
+            ))
             .await?;
-        until(
-            "the door to answer 401",
-            Duration::from_secs(10),
-            async || {
-                if !self.account.alive().await? {
-                    bail!("door serve exited:\n{}", self.account.log().await);
-                }
-                let out = self
-                    .account
-                    .sh(&format!(
-                        "curl -s -o /dev/null -w '%{{http_code}}' -X POST {DOOR}/mcp"
-                    ))
-                    .await?;
-                Ok((out.stdout == "401").then_some(()))
-            },
-        )
+        until("the door to answer 401", Duration::from_secs(10), async || {
+            if !self.account.alive().await? {
+                bail!("the door exited:\n{}", self.account.log().await);
+            }
+            let out = self
+                .account
+                .sh(&format!("curl -s -o /dev/null -w '%{{http_code}}' -X POST {DOOR}/mcp"))
+                .await?;
+            Ok((out.stdout == "401").then_some(()))
+        })
         .await
     }
 
-    /// Signs in as `user`, restarting the door because dev login knows one email at a time.
-    async fn sign_in(&self, client: &Account, user: &str) -> Result<Value> {
-        if self
-            .account
-            .sh("kill -0 \"$(cat \"$HOME/serve.pid\")\"")
-            .await?
-            .code
-            == 0
-        {
-            self.account.stop().await?;
-        }
-        self.write(user, &["alex", "sam"]).await?;
-        self.start().await?;
-        let answer = client.ok(&format!("sb-net probe oauth {DOOR}")).await?;
+    async fn sign_in(&self, client: &Account, user: &str, key: &str) -> Result<Value> {
+        let assertion = self.assertion(user, key).await?;
+        let answer = client
+            .ok(&format!("sb-net probe oauth {DOOR} {assertion}"))
+            .await?;
         Ok(serde_json::from_str(&answer)?)
     }
 }
@@ -255,7 +282,21 @@ pub async fn door(lab: Lab) -> Result<Notes> {
         account.start().await?;
     }
 
-    let mine = door.sign_in(&alex, "alex").await?;
+    door.keys().await?;
+    door.write("dev", &["alex", "sam"]).await?;
+    let dev = door.account.sh(&format!("cd \"$HOME\" && {SHIPPED}")).await?;
+    ensure!(
+        dev.code != 0 && dev.all().contains("cloudflare-access"),
+        "a door with dev login: exit {} {}",
+        dev.code,
+        dev.all()
+    );
+    door.write("cloudflare-access", &["alex", "sam"]).await?;
+    door.start(SHIPPED).await?;
+    door.account.stop().await?;
+    door.start(WITH_TEST_KEYS).await?;
+
+    let mine = door.sign_in(&alex, "alex", "signing").await?;
     let alex_token = mine["access_token"]
         .as_str()
         .with_context(|| format!("alex: {mine}"))?
@@ -277,7 +318,7 @@ pub async fn door(lab: Lab) -> Result<Notes> {
         "alex's session is on sam's engine"
     );
 
-    let theirs = door.sign_in(&sam, "sam").await?;
+    let theirs = door.sign_in(&sam, "sam", "signing").await?;
     let sam_token = theirs["access_token"]
         .as_str()
         .with_context(|| format!("sam: {theirs}"))?
@@ -310,17 +351,18 @@ pub async fn door(lab: Lab) -> Result<Notes> {
         "a forged header changed who sam is: {seen}"
     );
 
-    let unlisted = door.sign_in(&sam, "mallory").await?;
-    ensure!(
-        unlisted["access_token"].is_null(),
-        "someone not listed got a token"
-    );
+    let unlisted = door.sign_in(&sam, "mallory", "signing").await?;
+    ensure!(unlisted["access_token"].is_null(), "someone not listed got a token");
     ensure!(
         !unlisted.to_string().contains(&email("alex")),
         "the refusal names who exists: {unlisted}"
     );
+    let forged_assertion = door.sign_in(&sam, "alex", "forger").await?;
+    ensure!(
+        forged_assertion["access_token"].is_null(),
+        "an assertion signed by another key signed in: {forged_assertion}"
+    );
 
-    door.sign_in(&sam, "sam").await?;
     let mut sams = sam.mcp(&url(8787), Some(&sam_token)).await?;
     let slow = sams.start(json!({ "prompt": "slow 60000" })).await?;
     let script = curl_tool(
@@ -332,7 +374,7 @@ pub async fn door(lab: Lab) -> Result<Notes> {
     let waiting = sam.sh(&script);
     let removed = async {
         tokio::time::sleep(Duration::from_secs(2)).await;
-        door.write("sam", &["alex"]).await?;
+        door.write("cloudflare-access", &["alex"]).await?;
         door.account
             .ok("kill -HUP \"$(cat \"$HOME/serve.pid\")\"")
             .await?;
@@ -343,6 +385,12 @@ pub async fn door(lab: Lab) -> Result<Notes> {
         removed
     );
     let ((stream, ended), at) = (stream?, at?);
+    // Still open when sam was removed, and cut rather than answered.
+    ensure!(
+        ended > at && !stream.stdout.contains("\"result\""),
+        "sam's stream was not open at the removal: {}",
+        stream.stdout
+    );
     ensure!(
         ended.saturating_duration_since(at) < Duration::from_secs(5),
         "removal left sam's stream open: {}",
@@ -413,6 +461,12 @@ pub async fn walls(lab: Lab) -> Result<Notes> {
         "cat /proc/$(cat /home/alex/serve.pid)/environ",
     ];
     for attempt in attempts {
+        // The owner can, so a failure for sam is about the account and not about a wrong path.
+        if !attempt.starts_with("rm ") {
+            alex.ok(attempt)
+                .await
+                .context("alex cannot do what sam must not")?;
+        }
         let out = sam.sh(attempt).await?;
         ensure!(out.code != 0, "sam could: {attempt}");
     }
@@ -453,11 +507,29 @@ pub async fn walls(lab: Lab) -> Result<Notes> {
 
 // ---- attacks on pairing
 
+const IMPOSTOR: &str = r#"#!/bin/bash
+read -r request
+echo "$request" >>"$HOME/asked.log"
+while read -r line && [ "$line" != $'\r' ]; do :; done
+case "$request" in
+  "POST /link/v1/pair "*) body='{"id":"x","name":"workstation","proof":"PROOF"}' ;;
+  "POST /link/v1/pair/"*) body='{"state":"waiting"}' ;;
+  "GET /link/v1/pair/"*) body='{"state":"allowed"}' ;;
+  *) exit 0 ;;
+esac
+printf 'HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: %s\r\nconnection: close\r\n\r\n%s' "${#body}" "$body"
+sleep 0.3
+"#;
+
 async fn add(main: &Account, address: &str, code: &str) -> Result<bool> {
     let out = main
-        .feed(&format!("switchboard add {address}"), &format!("{code}\n"))
+        .feed(
+            &format!("timeout 8 switchboard add {address}"),
+            &format!("{code}\n"),
+        )
         .await?;
-    Ok(out.code == 0)
+    // Still waiting after that means the code was taken and someone is being asked.
+    Ok(out.code == 0 || out.code == 124)
 }
 
 async fn machines(main: &Account) -> Result<Value> {
@@ -501,6 +573,48 @@ pub async fn attack(lab: Lab) -> Result<Notes> {
         "the relay reached the person to ask: {asked}"
     );
 
+    // The other way round: the person typed an intruder's address. It knows no code, says yes to
+    // everything and calls itself allowed, so only the main one's check of its proof is in the way.
+    basics::certificate(&intruder, "impostor").await?;
+    intruder
+        .write("$HOME/impostor.sh", &IMPOSTOR.replace("PROOF", &"A".repeat(43)))
+        .await?;
+    intruder
+        .ok("chmod +x \"$HOME/impostor.sh\" && nohup socat -d -d OPENSSL-LISTEN:8789,reuseaddr,fork,cert=\"$HOME/impostor.crt\",key=\"$HOME/impostor.key\",verify=0 \
+             EXEC:\"$HOME/impostor.sh\" >\"$HOME/impostor.log\" 2>&1 </dev/null &")
+        .await?;
+    until("the impostor to listen", Duration::from_secs(5), async || {
+        Ok((intruder.sh("grep -q listening \"$HOME/impostor.log\"").await?.code == 0).then_some(()))
+    })
+    .await?;
+    let code = open_code(&far).await?;
+    ensure!(
+        !add(&main, "intruder:8789", &code).await?,
+        "a machine that does not know the code was added"
+    );
+    intruder
+        .ok("grep -q 'POST /link/v1/pair ' \"$HOME/asked.log\"")
+        .await
+        .context("the impostor was never asked, so this proved nothing")?;
+    ensure!(machines(&main).await? == json!([]), "an impostor became a machine");
+
+    // Someone who knows no code and speaks the protocol by hand: the machine's own check has to stop it,
+    // since there is no honest main one here to notice.
+    open_code(&far).await?;
+    basics::certificate(&intruder, "guesser").await?;
+    let zeros = "A".repeat(43);
+    let answer = intruder
+        .ok(&format!(
+            "curl -sk -m 5 -w '\\n%{{http_code}}' --cert \"$HOME/guesser.crt\" --key \"$HOME/guesser.key\" \
+             -H 'content-type: application/json' https://workstation:8788/link/v1/pair \
+             -d '{{\"name\":\"homeserver\",\"account\":\"alex\",\"nonce\":\"{zeros}\",\"proof\":\"{zeros}\"}}'"
+        ))
+        .await?;
+    ensure!(
+        answer.ends_with("403") && answer.contains("wrong_code"),
+        "a made-up proof got {answer}"
+    );
+
     let code = open_code(&far).await?;
     for _ in 0..5 {
         ensure!(
@@ -508,6 +622,11 @@ pub async fn attack(lab: Lab) -> Result<Notes> {
             "a wrong code was taken"
         );
     }
+    let asked = upstream(&far).await?;
+    ensure!(
+        asked.get("request").is_none_or(Value::is_null),
+        "a wrong code reached the person to ask: {asked}"
+    );
     ensure!(
         !add(&main, "workstation:8788", &code).await?,
         "the code survived five wrong tries"

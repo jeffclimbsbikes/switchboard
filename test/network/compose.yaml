@@ -6,6 +6,8 @@ x-machine: &machine
   pull_policy: never
   init: true
   stop_grace_period: 1s
+  # This may be a computer somebody is working on. Raise the three RIG_*_CPUS where it is not.
+  cpus: ${RIG_MACHINE_CPUS:-0.5}
   volumes:
     - bin:/sb:ro
   extra_hosts:
@@ -15,6 +17,8 @@ x-cargo: &cargo
   image: rust:1.101.0-slim-trixie
   profiles: [build]
   working_dir: /app
+  # Jobs alone do not bind the C compiler and the linker.
+  cpus: ${RIG_BUILD_CPUS:-2}
   volumes:
     - ../..:/app:ro
     - cargo-registry:/usr/local/cargo/registry
@@ -24,7 +28,7 @@ x-cargo: &cargo
     CARGO_TARGET_DIR: /target
     # The image has the toolchain; this stops rustup fetching the other targets the toolchain file lists.
     RUSTUP_TOOLCHAIN: 1.101.0
-    CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-4}
+    CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-2}
 
 services:
   build:
@@ -38,6 +42,7 @@ services:
   # The TypeScript engine in place of the Rust one, to try the rig itself (ENGINE=ts).
   build-ts:
     image: node:24-slim
+    cpus: ${RIG_BUILD_CPUS:-2}
     profiles: [build]
     volumes:
       - ../..:/app:ro
@@ -63,6 +68,7 @@ services:
     profiles: [build]
     network_mode: none
     init: true
+    cpus: ${RIG_RUNNER_CPUS:-1}
     volumes:
       - bin:/sb:ro
       - /var/run/docker.sock:/var/run/docker.sock

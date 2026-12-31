@@ -1,6 +1,7 @@
 //! Holds the engine to its promises from the outside, on a network of machines in Docker Compose.
 //! `test/network/README.md` says how to run it.
 
+mod door;
 mod lab;
 mod probe;
 mod scenarios;
@@ -24,6 +25,13 @@ enum Command {
         #[arg(long)]
         project: String,
     },
+    /// The front door, with its signing keys from a file.
+    Door {
+        #[arg(long)]
+        config: std::path::PathBuf,
+        #[arg(long)]
+        keys: std::path::PathBuf,
+    },
     /// The MCP client that runs inside a machine.
     #[command(subcommand)]
     Probe(probe::Probe),
@@ -39,6 +47,7 @@ async fn main() -> ExitCode {
                 .await
         }
         Command::Fixture { project } => scenarios::fixture(&project).await.map(|()| true),
+        Command::Door { config, keys } => door::run(config, keys).await.map(|()| true),
         Command::Probe(probe) => probe::run(probe).await.map(|()| true),
     };
     match done {
