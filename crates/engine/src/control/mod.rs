@@ -3,6 +3,7 @@
 pub mod checks;
 pub mod client;
 pub mod init;
+pub mod mcp;
 pub mod paths;
 mod server;
 pub mod status;

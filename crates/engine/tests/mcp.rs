@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use support::*;
 use switchboard::api::{Caller, Error, ErrorCode};
 use switchboard::config::Auth;
-use switchboard::mcp::{Handled, Mcp, stdio};
+use switchboard::mcp::{Handled, Local, Mcp, stdio};
 use switchboard::types::*;
 use switchboard::{api, link, types};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -475,7 +475,11 @@ async fn stdio_answers_line_by_line_and_drops_cancelled_calls() {
     let (_, mcp) = server();
     let (client, server) = tokio::io::duplex(1 << 16);
     let (read, write) = tokio::io::split(server);
-    let serving = tokio::spawn(stdio(mcp, BufReader::new(read), write, Caller::owner()));
+    let local = Local {
+        mcp,
+        caller: Caller::owner(),
+    };
+    let serving = tokio::spawn(stdio(Arc::new(local), BufReader::new(read), write));
     let (answers, mut requests) = tokio::io::split(client);
     let mut answers = BufReader::new(answers).lines();
     let mut next = async || -> Value {

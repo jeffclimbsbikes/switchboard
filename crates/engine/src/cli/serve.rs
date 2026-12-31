@@ -221,9 +221,19 @@ async fn supervise(
     Ok(0)
 }
 
+/// MCP over stdin and stdout: through the running engine when there is one, else with one of its own.
 pub async fn stdio(config: Arc<Config>) -> anyhow::Result<u8> {
-    let engine = parts(config)?.engine;
     let mut signals = signals()?;
+    if let Some(running) = control::mcp::Running::find(&config).await {
+        let input = tokio::io::BufReader::new(tokio::io::stdin());
+        tokio::select! {
+            served = crate::mcp::stdio(Arc::new(running), input, tokio::io::stdout()) => served?,
+            // A read of stdin cannot be called off, and would hold up a plain return.
+            _ = signals.recv() => std::process::exit(0),
+        }
+        return Ok(0);
+    }
+    let engine = parts(config)?.engine;
     let served = tokio::select! {
         served = engine.stdio() => served,
         _ = signals.recv() => Ok(()),

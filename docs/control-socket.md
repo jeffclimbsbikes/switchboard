@@ -47,6 +47,17 @@ The body is `checks.json`. Run on request, answered within 10 s; what cannot be 
 
 Agents and workspaces on another host or run as another user are listed with `null` or `unreadable` rather than failing.
 
+## POST /v1/mcp
+
+The body is one JSON-RPC message of MCP (a batch is accepted too), acted on as the owner: the same tools and results
+as over HTTP, without the web listener. 200 with the response, 202 with nothing for a notification, 400 with a
+JSON-RPC error for what is not a message. A `wait` holds the request for up to `max_wait`.
+
+`switchboard stdio` uses this when an engine is running, so that local MCP clients share it and need no open port.
+Each message has its own connection, so a restart of the engine goes unnoticed between messages; a call that is cut
+off, or made while no engine runs, is answered with a JSON-RPC error. With no engine running when it starts, `stdio`
+runs one of its own.
+
 ## POST /v1/restart
 
 Answers 202 `{"state": "finishing"}`, then drains exactly like SIGTERM and exits 0. The service manager starts it

@@ -85,6 +85,8 @@ pub struct StubCore {
     /// What `wait` answers; unset, there is no session. The waits asked for are in `waits`.
     pub waited: Mutex<Option<WaitResult>>,
     pub waits: Mutex<Vec<WaitOptions>>,
+    /// Makes `wait` never return.
+    pub hangs: Mutex<bool>,
     /// Makes `send` say the message is number 2 in line.
     pub queues: Mutex<bool>,
     pub rows: Mutex<Vec<StatusRow>>,
@@ -108,6 +110,7 @@ impl Default for StubCore {
             refreshed: Mutex::default(),
             waited: Mutex::default(),
             waits: Mutex::default(),
+            hangs: Mutex::default(),
             queues: Mutex::default(),
             rows: Mutex::default(),
             snapshot: Mutex::new(DashboardSnapshot {
@@ -215,6 +218,9 @@ impl Core for StubCore {
     }
     async fn wait(&self, _: &str, options: WaitOptions, _: &Caller) -> Result<WaitResult> {
         locked(&self.waits).push(options);
+        if *locked(&self.hangs) {
+            std::future::pending::<()>().await;
+        }
         self.failing()?;
         locked(&self.waited)
             .clone()

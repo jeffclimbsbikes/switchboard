@@ -27,6 +27,7 @@ use crate::api::{
 };
 use crate::config::Config;
 use crate::link::Links;
+use crate::mcp::{Handled, Mcp};
 use crate::types::{AttachmentInput, HistoryQuery, HistoryResult};
 
 const COALESCE: Duration = Duration::from_millis(250);
@@ -52,6 +53,7 @@ pub struct Options {
 
 struct App {
     options: Options,
+    mcp: Mcp,
     engine: status::Engine,
     /// Bumped by `publish`; closing drops it.
     publish: watch::Sender<u64>,
@@ -130,6 +132,7 @@ pub async fn open(options: Options) -> anyhow::Result<Control> {
     let listener = bind(&socket)?;
     let engine = status::Engine::new(&options.config, options.service);
     let app = Arc::new(App {
+        mcp: Mcp::new(options.core.clone(), options.config.max_wait),
         options,
         engine,
         publish: watch::Sender::new(0),
@@ -158,6 +161,7 @@ type Shared = State<Arc<App>>;
 fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/v1/status", get(read_status))
+        .route("/v1/mcp", post(mcp))
         .route("/v1/events", get(events))
         .route("/v1/checks", get(read_checks))
         .route("/v1/restart", post(restart))
@@ -254,6 +258,22 @@ async fn nothing(method: Method, uri: Uri) -> Response {
 
 async fn read_status(State(app): Shared) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], app.status()).into_response()
+}
+
+async fn mcp(State(app): Shared, bytes: Bytes) -> Response {
+    let message: serde_json::Value = body!(bytes);
+    let (mcp, caller) = (app.mcp.clone(), app.caller());
+    // On its own task: a client that hangs up must not leave a half-started session behind.
+    match tokio::spawn(async move { mcp.handle(message, &caller).await }).await {
+        Ok(Handled::Nothing) => StatusCode::ACCEPTED.into_response(),
+        Ok(Handled::Reply(answer)) => reply(StatusCode::OK, &answer),
+        Ok(Handled::Invalid(error)) => reply(StatusCode::BAD_REQUEST, &error),
+        Err(error) => failure(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            &error.to_string(),
+        ),
+    }
 }
 
 async fn read_checks(State(app): Shared) -> Response {
