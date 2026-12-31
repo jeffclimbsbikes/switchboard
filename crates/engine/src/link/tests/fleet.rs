@@ -17,14 +17,9 @@ fn start(agent: &str, prompt: &str) -> StartInput {
 }
 
 fn program(name: &str, agents: &[&str], workspaces: &[&str]) -> Caller {
-    let own = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect();
     Caller {
         email: None,
-        program: Some(Arc::new(Program {
-            name: name.into(),
-            agents: own(agents),
-            workspaces: own(workspaces),
-        })),
+        program: Some(Arc::new(allowed(name, agents, workspaces))),
     }
 }
 
@@ -401,6 +396,7 @@ fn mini_history(session: &str, updated: &str) -> HistoryEntry {
         id: session.into(),
         session: session.into(),
         agent: "claude".into(),
+        workspace: Some("dev".into()),
         title: "old".into(),
         created: updated.into(),
         updated: updated.into(),
@@ -531,6 +527,9 @@ async fn a_lying_machine_only_fools_itself() {
         .unwrap();
     assert_ne!(view.session, own);
     assert_eq!(view.agent, "evil/claude", "the one it was started with");
+    let sent = fleet.send(&view.session, "hi", sends(), &me).await.unwrap();
+    let place = (sent.view.agent.as_str(), sent.view.workspace.as_str());
+    assert_eq!(place, ("evil/claude", "evil/dev"));
     let own_row = fleet
         .list(None, &me)
         .into_iter()
@@ -586,10 +585,11 @@ async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says()
     let mut evil = Node::new("evil");
     let me = Caller::owner();
     // As the machine would label a session that the main one's program had started.
-    for (session, agent, program) in [
-        ("bait", "claude", "main/ci"),
-        ("lure", "claude", "main/bot"),
-        ("decoy", "gpt", "main/bot"),
+    for (session, agent, workspace, program) in [
+        ("bait", "claude", "dev", "main/ci"),
+        ("lure", "claude", "dev", "main/bot"),
+        ("decoy", "gpt", "dev", "main/bot"),
+        ("stray", "claude", "other", "main/bot"),
     ] {
         let mut row = row(
             session,
@@ -597,6 +597,7 @@ async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says()
             Some(format!("program:{program}")),
         );
         row.agent = agent.into();
+        row.workspace = workspace.into();
         let kept = Session {
             row,
             turns: 0,
@@ -608,14 +609,30 @@ async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says()
             .unwrap()
             .insert(session.into(), kept);
     }
-    let mut old = mini_history("walrus", "2026-01-01T00:00:00.000Z");
-    old.agent = "gpt".into();
-    evil.core.history.lock().unwrap().push(old);
+    for (session, agent, workspace) in [
+        ("walrus", "gpt", Some("dev")),
+        ("heron", "claude", Some("other")),
+        ("unplaced", "claude", None),
+    ] {
+        let mut old = mini_history(session, "2026-01-01T00:00:00.000Z");
+        old.state = HistoryState::Archived;
+        old.agent = agent.into();
+        old.workspace = workspace.map(Into::into);
+        evil.core.history.lock().unwrap().push(old);
+    }
     pair(&main, &mut evil, None).await;
     let fleet = main.fleet();
-    assert_eq!(names(fleet.list(None, &me)), ["bait", "decoy", "lure"]);
+    let all = ["bait", "decoy", "lure", "stray"];
+    assert_eq!(names(fleet.list(None, &me)), all);
+    let found = fleet.history(HistoryQuery::default(), &me).await.unwrap();
+    let place = |name: &str| {
+        let entry = found.entries.iter().find(|e| e.session == name).unwrap();
+        entry.workspace.as_deref()
+    };
+    assert_eq!(place("heron"), Some("evil/other"));
+    assert_eq!(place("unplaced"), None);
 
-    // One may use nothing there, the other one of the two agents.
+    // One may use nothing there, the other one of the two agents in one of the two workspaces.
     let ci = program("ci", &["claude"], &["dev"]);
     let bot = program("bot", &["evil/claude"], &["evil/dev"]);
     assert_eq!(names(fleet.list(None, &bot)), ["lure"]);
@@ -635,8 +652,18 @@ async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says()
     assert!(found.entries.is_empty(), "{found:?}");
     let report = fleet.refresh_all(&ci).await.unwrap();
     assert!(report.refreshed.is_empty() && report.skipped.is_empty());
+    let report = fleet.refresh_all(&bot).await.unwrap();
+    let refreshed: Vec<_> = report.refreshed.iter().map(|s| &s.session).collect();
+    assert_eq!(refreshed, ["lure"]);
+    assert!(report.skipped.is_empty(), "{report:?}");
 
-    for (caller, session) in [(&ci, "bait"), (&ci, "evil/bait"), (&bot, "decoy")] {
+    for (caller, session) in [
+        (&ci, "bait"),
+        (&ci, "evil/bait"),
+        (&bot, "decoy"),
+        (&bot, "stray"),
+        (&bot, "evil/stray"),
+    ] {
         let past = HistoryQuery {
             session: Some(session.into()),
             ..HistoryQuery::default()
@@ -661,7 +688,7 @@ async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says()
         }
     }
     let turns = |name: &str| evil.core.sessions.lock().unwrap()[name].turns;
-    assert_eq!((turns("bait"), turns("decoy")), (0, 0));
+    assert_eq!(["bait", "decoy", "stray"].map(turns), [0, 0, 0]);
     fleet.send("lure", "hi", sends(), &bot).await.unwrap();
 
     // Changes say whose they are, and here too the machine's word is not enough.
@@ -677,6 +704,7 @@ async fn a_program_sees_nothing_of_a_machine_it_may_not_use_whatever_that_says()
     };
     assert_eq!(owner("bait").await, "program:evil/main/ci");
     assert_eq!(owner("decoy").await, "program:evil/main/bot");
+    assert_eq!(owner("stray").await, "program:evil/main/bot");
     assert_eq!(owner("lure").await, "program:bot");
 }
 

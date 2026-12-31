@@ -14,7 +14,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::{Accounts, AttentionKind, Caller, Core, Result};
+use crate::api::{Accounts, AttentionKind, Caller, Core, Program, Result};
 use crate::cli::serve::{Engine, Parts};
 use crate::config::{Agent, Config};
 use crate::core::accounts::AccountsService;
@@ -269,7 +269,11 @@ async fn assemble(config: Arc<Config>, listeners: Option<Listeners>) -> anyhow::
         programs: config
             .machine_clients
             .iter()
-            .map(|(name, client)| (name.clone(), client.agents.clone()))
+            .map(|(name, client)| Program {
+                name: name.clone(),
+                agents: client.agents.clone(),
+                workspaces: client.workspaces.clone(),
+            })
             .collect(),
         times: Times::default(),
     })?;

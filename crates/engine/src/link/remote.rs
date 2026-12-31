@@ -1,7 +1,7 @@
 //! One machine as the main switchboard knows it: what it last said, whether it answers, and the task that keeps
 //! both up to date. Everything a machine says is checked here and only ever counts for that machine.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -23,7 +23,7 @@ use super::wire::{
     Entry, Hello, List, PROTOCOL, UsageAnswer, good_id, plain_text, quoted, shorten,
 };
 use super::{Machine, Notice, Notify as NotifyFn};
-use crate::api::{Account, Error, ErrorCode, SessionChange};
+use crate::api::{Account, Error, ErrorCode, Program, SessionChange};
 use crate::types::{AgentInfo, DashboardSession, SessionState, SessionView, WorkspaceInfo};
 
 const MB: usize = 1024 * 1024;
@@ -164,8 +164,8 @@ pub struct Outlet {
     pub changes: broadcast::Sender<SessionChange>,
     pub notify: NotifyFn,
     pub own: OwnNames,
-    /// The programs that may use this switchboard, each with the agents it may use.
-    pub programs: BTreeMap<String, Vec<String>>,
+    /// The programs that may use this switchboard.
+    pub programs: Vec<Program>,
 }
 
 /// Changes that only say where a session is now: of each session the latest is enough.
@@ -354,16 +354,16 @@ impl Remote {
         }
     }
 
-    /// The owner of a session with that agent there, as one of the callers here. A program from here gets back
-    /// what it started, but only with an agent it may use: anything else the machine made up. Programs of that
-    /// machine itself are never mistaken for one from here.
-    pub fn owner(&self, owner: &str, agent: &str) -> String {
+    /// The owner of a session with that agent and workspace there, as one of the callers here. A program from here
+    /// gets back what it started, but only with an agent and in a workspace it may use. Programs of that machine
+    /// itself are never mistaken for one from here.
+    pub fn owner(&self, owner: &str, agent: &str, workspace: &str) -> String {
         let Some(program) = owner.strip_prefix("program:") else {
             return shorten(owner, 254).into_owned();
         };
         let ours = program.strip_prefix("main/").filter(|ours| {
-            let agents = self.outlet.programs.get(*ours);
-            agents.is_some_and(|agents| agents.contains(&self.inside(agent)))
+            let known = self.outlet.programs.iter().find(|p| p.name == *ours);
+            known.is_some_and(|p| p.may_use(&self.inside(agent), &self.inside(workspace)))
         });
         match ours {
             Some(ours) => format!("program:{ours}"),
@@ -754,9 +754,11 @@ impl Remote {
     fn tell(&self, changes: Vec<SessionChange>) {
         let own = self.outlet.own.read();
         for change in changes {
-            let agent = self.view().row(&change.name).map(|row| row.agent.clone());
-            let owner = change.owner.as_deref().zip(agent.as_deref());
-            let owner = owner.map(|(owner, agent)| self.owner(owner, agent));
+            let owner = change.owner.as_deref().and_then(|owner| {
+                let view = self.view();
+                let row = view.row(&change.name)?;
+                Some(self.owner(owner, &row.agent, &row.workspace))
+            });
             let name = self.shown(&change.name, &own);
             if let Some(attention) = &change.attention {
                 (self.outlet.notify)(Notice {

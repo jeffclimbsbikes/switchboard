@@ -121,7 +121,8 @@ pub struct LinkConfig {
     pub name: String,
     /// Where it listens for its main switchboard, once someone opened it. Default `0.0.0.0:8788`.
     pub listen: SocketAddr,
-    /// What setup shows as its address; default: `<host name>` or `<host name>.local` on a Mac.
+    /// What setup shows as its address; default: `<host name>` or `<host name>.local` on a Mac, and where it
+    /// listens when that is only loopback.
     pub address: Option<String>,
 }
 

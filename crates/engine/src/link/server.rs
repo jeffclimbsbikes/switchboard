@@ -318,17 +318,8 @@ impl Server {
     }
 
     fn address(&self) -> String {
-        let port = self
-            .lock()
-            .listening
-            .map_or(self.o.config.listen.port(), |a| a.port());
-        let text = self.o.config.address.clone().unwrap_or_else(own_host_name);
-        match Address::parse(&text) {
-            Some(address) if address.port == DEFAULT_PORT && !text.ends_with(":8788") => {
-                Address { port, ..address }.to_string()
-            }
-            _ => text,
-        }
+        let listen = self.lock().listening.unwrap_or(self.o.config.listen);
+        address_to_show(self.o.config.address.as_deref(), listen)
     }
 
     pub async fn invite(self: &Arc<Self>) -> Result<Invitation, Error> {
@@ -441,6 +432,23 @@ impl Server {
         if let Err(e) = self.o.keys.renew_if(alone) {
             tracing::warn!("this switchboard keeps its old link key: {e:#}");
         }
+    }
+}
+
+/// Where a main one finds this machine. Nobody gets by its host name to one that listens only on loopback.
+fn address_to_show(configured: Option<&str>, listen: SocketAddr) -> String {
+    let text = match configured {
+        Some(address) => address.to_owned(),
+        None if net::is_loopback(listen.ip()) => return listen.to_string(),
+        None => own_host_name(),
+    };
+    match Address::parse(&text) {
+        Some(address) if address.port == DEFAULT_PORT && !text.ends_with(":8788") => Address {
+            port: listen.port(),
+            ..address
+        }
+        .to_string(),
+        _ => text,
     }
 }
 
@@ -1057,4 +1065,25 @@ fn to_json(value: &impl Serialize) -> Response<Body> {
         header::HeaderValue::from_static("application/json"),
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_shown_is_one_that_answers() {
+        let show = |configured, listen: &str| address_to_show(configured, listen.parse().unwrap());
+        assert_eq!(show(None, "127.0.0.1:9100"), "127.0.0.1:9100");
+        assert_eq!(show(None, "[::1]:9100"), "[::1]:9100");
+        let named = show(None, "0.0.0.0:9100");
+        assert!(named.starts_with(&own_host_name()), "{named}");
+        assert!(named.ends_with(":9100"), "{named}");
+
+        // A tunnel may lead here, so what the config says counts.
+        let tunnel = Some("mini.example.com");
+        assert_eq!(show(tunnel, "127.0.0.1:9100"), "mini.example.com:9100");
+        let tunnel = Some("mini.example.com:443");
+        assert_eq!(show(tunnel, "127.0.0.1:9100"), "mini.example.com:443");
+    }
 }
