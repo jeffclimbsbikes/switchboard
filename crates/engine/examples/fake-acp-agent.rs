@@ -1,6 +1,8 @@
 //! Stands in for an agent that speaks the Agent Client Protocol, and for OpenCode's database of
 //! subagents. The prompt says what a turn does.
 
+#[path = "support/check.rs"]
+mod check;
 mod support;
 
 use std::collections::HashMap;
@@ -30,9 +32,18 @@ struct Agent {
     /// The sleep that cancelling each session ends.
     cancels: HashMap<String, u64>,
     elicitation: bool,
-    waiting: HashMap<u64, (Turn, Answered)>,
+    /// Our requests that the client has not answered yet.
+    waiting: HashMap<u64, Asked>,
+    /// The id of the last prompt, where a broken notification or response is reported.
+    last_prompt: Option<Value>,
     requests: u64,
     timers: Timers<Agent>,
+}
+
+struct Asked {
+    method: &'static str,
+    turn: Turn,
+    then: Answered,
 }
 
 const INVALID_PARAMS: i64 = -32602;
@@ -184,13 +195,18 @@ impl Agent {
     fn request(
         &mut self,
         turn: &Turn,
-        method: &str,
+        method: &'static str,
         params: Value,
         then: impl FnOnce(&mut Agent, Value) + 'static,
     ) {
         self.requests += 1;
         let id = self.requests;
-        self.waiting.insert(id, (turn.clone(), Box::new(then)));
+        let asked = Asked {
+            method,
+            turn: turn.clone(),
+            then: Box::new(then),
+        };
+        self.waiting.insert(id, asked);
         send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
     }
 
@@ -207,7 +223,7 @@ impl Agent {
             "message": message,
             "requestedSchema": {"type": "object", "properties": properties},
         });
-        self.request(turn, "elicitation/create", params, then);
+        self.request(turn, check::ELICITATION, params, then);
     }
 
     /// Runs `then` after `ms`, or ends the turn as cancelled. Armed before anything that could prompt
@@ -367,7 +383,7 @@ impl Agent {
             ],
         });
         let (turn_after, what) = (turn.clone(), what.to_owned());
-        self.request(turn, "session/request_permission", params, move |_, res| {
+        self.request(turn, check::PERMISSION, params, move |_, res| {
             let outcome = &res["outcome"];
             if outcome["outcome"] == "cancelled" {
                 return end(&turn_after, "cancelled");
@@ -485,6 +501,7 @@ impl Agent {
                     rpc: id.clone(),
                     session: session.to_owned(),
                 };
+                self.last_prompt = Some(id.clone());
                 self.prompt(turn, &line);
             }
             "session/cancel" => {
@@ -505,19 +522,43 @@ impl Fake for Agent {
     }
 
     fn line(&mut self, line: &str) {
-        let Ok(message) = serde_json::from_str::<Value>(line) else {
-            return;
+        let Ok(Value::Object(message)) = serde_json::from_str::<Value>(line) else {
+            return self.broken("a line", "not a JSON object", None);
         };
-        if let Some(method) = message["method"].as_str() {
-            return self.handle(method, &message["id"], &message["params"]);
+        let id = message.get("id").unwrap_or(&Value::Null);
+        if let Some(method) = message.get("method").and_then(Value::as_str) {
+            if let Err(why) = check::call(&message, method) {
+                let request = (!id.is_null()).then_some(id);
+                return self.broken(method, &why, request);
+            }
+            return self.handle(method, id, &message["params"]);
         }
-        let waiting = message["id"]
-            .as_u64()
-            .and_then(|id| self.waiting.remove(&id));
-        if let Some((turn, then)) = waiting {
-            match message.get("error") {
-                Some(error) => send(&json!({"jsonrpc": "2.0", "id": turn.rpc, "error": error})),
-                None => then(self, message["result"].clone()),
+        let Some(asked) = id.as_u64().and_then(|id| self.waiting.remove(&id)) else {
+            return self.broken("a response", "to nothing that was asked", None);
+        };
+        if let Err(why) = check::response(&message, asked.method) {
+            let what = format!("the response to {}", asked.method);
+            return self.broken(&what, &why, None);
+        }
+        match message.get("error") {
+            Some(error) => send(&json!({"jsonrpc": "2.0", "id": asked.turn.rpc, "error": error})),
+            None => (asked.then)(self, message["result"].clone()),
+        }
+    }
+}
+
+impl Agent {
+    /// Says what the client got wrong where its tests see it. A request is refused. Nothing can answer a
+    /// notification or a response, so those fail the prompt and end the agent.
+    fn broken(&self, what: &str, why: &str, request: Option<&Value>) {
+        let message = format!("the client broke the protocol in {what}: {why}");
+        match request {
+            Some(id) => fail(id, INVALID_PARAMS, &message),
+            None => {
+                if let Some(prompt) = &self.last_prompt {
+                    fail(prompt, INVALID_PARAMS, &message);
+                }
+                std::process::exit(70);
             }
         }
     }
