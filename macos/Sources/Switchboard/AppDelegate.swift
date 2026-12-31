@@ -82,8 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func present(_ window: NSWindow?) {
-        NSApp.activate()
+        // A menu bar app is not brought forward when it is opened, and plain activate() is only a request: without
+        // this the window opens behind whatever is in front, as if nothing had happened.
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

@@ -71,7 +71,7 @@ struct LauncherTests {
         return launcher
     }
 
-    private func run(_ launcher: URL, _ arguments: [String], home: URL, service: Bool) throws -> String {
+    private func run(_ launcher: URL, _ arguments: [String], home: URL, service: Bool) async throws -> String {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = launcher
@@ -80,32 +80,32 @@ struct LauncherTests {
         process.standardOutput = pipe
         try process.run()
         let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        try await process.exited()
         return String(decoding: output, as: UTF8.self)
     }
 
-    @Test func runsTheBundledEngineEvenThroughASymlinkAndLogsOnlyAsTheService() throws {
+    @Test func runsTheBundledEngineEvenThroughASymlinkAndLogsOnlyAsTheService() async throws {
         let scratch = try Scratch()
         let launcher = try bundle(scratch)
         let link = scratch.folder.appending(path: "switchboard")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: launcher)
 
-        let said = try run(link, ["status", "--json"], home: scratch.folder, service: true)
+        let said = try await run(link, ["status", "--json"], home: scratch.folder, service: true)
         #expect(said.hasSuffix("/App.app/Contents/Resources/engine/dist/cli.js status --json\n"))
 
         let log = scratch.folder.appending(path: "Library/Logs/Switchboard/engine.log")
         #expect(!FileManager.default.fileExists(atPath: log.path))
-        #expect(try run(launcher, ["serve"], home: scratch.folder, service: true).isEmpty)
+        #expect(try await run(launcher, ["serve"], home: scratch.folder, service: true).isEmpty)
         let written = try String(contentsOf: log, encoding: .utf8)
         #expect(written.hasPrefix("=== switchboard-engine start "))
         #expect(written.hasSuffix("cli.js serve\n"))
     }
 
-    @Test func rotatesABigLogOnStart() throws {
+    @Test func rotatesABigLogOnStart() async throws {
         let scratch = try Scratch()
         let launcher = try bundle(scratch)
         try scratch.write("Library/Logs/Switchboard/engine.log", String(repeating: "x", count: 10 << 20))
-        _ = try run(launcher, ["serve"], home: scratch.folder, service: true)
+        _ = try await run(launcher, ["serve"], home: scratch.folder, service: true)
         let folder = scratch.folder.appending(path: "Library/Logs/Switchboard")
         #expect(try Data(contentsOf: folder.appending(path: "engine.log.1")).count == 10 << 20)
         #expect(try Data(contentsOf: folder.appending(path: "engine.log")).count < 1000)

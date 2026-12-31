@@ -76,20 +76,20 @@ struct RealEngineTests {
         #expect(checks.workspaces.first?.state == "ok")
 
         let second = try serve(service: false)
-        second.waitUntilExit()
+        try await second.exited()
         #expect(second.terminationStatus == 4)
 
         var events = client.events().makeAsyncIterator()
         #expect(try await events.next()?.pid == running.pid)
         try await client.restart()
         while try await events.next() != nil {}
-        engine.waitUntilExit()
+        try await engine.exited()
         #expect(engine.terminationStatus == 0)
 
         let byHand = try serve(service: false)
         defer { if byHand.isRunning { kill(byHand.processIdentifier, SIGKILL) } }
         #expect(try await !status(of: client).service)
         byHand.terminate()
-        byHand.waitUntilExit()
+        try await byHand.exited()
     }
 }

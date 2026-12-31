@@ -75,6 +75,13 @@ final class TestServer: @unchecked Sendable {
     }
 }
 
+extension Process {
+    /// Unlike waitUntilExit(), which can miss the exit when it is called from another thread than run().
+    func exited() async throws {
+        while isRunning { try await Task.sleep(for: .milliseconds(20)) }
+    }
+}
+
 enum Fixture {
     static func data(_ name: String) -> Data {
         let repository = URL(filePath: #filePath).appending(path: "../../../..").standardized
