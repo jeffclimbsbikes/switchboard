@@ -45,6 +45,7 @@ import {
   saveAttachments,
 } from "./attachments.js";
 import { HistoryService } from "./history.js";
+import { endLeftovers } from "./leftovers.js";
 import { pickName } from "./names.js";
 import { type Notifier, nullNotifier } from "./notifier.js";
 import { type Access, canSee, resolveAccess } from "./policy.js";
@@ -133,10 +134,18 @@ const DRAIN_POLL_MS = 200;
 const INTERRUPT_GRACE_MS = 10_000;
 const CARRY_ON_NOTE =
   "Switchboard restarted while you were working, so your last turn was cut off. Any question or approval request you had pending was cancelled and background tasks may have stopped. Carry on where you left off; check what was already done before repeating steps.";
+const REPEAT_NOTE =
+  'Switchboard restarted before you acted on the message below, so it is sent again. As far as switchboard knows, nothing has been done for it yet; a reply such as "No response requested." above was added automatically. Do what it asks now, and check first if doing something twice would cause harm.';
 const STATES: SessionState[] = ["starting", "working", "waiting", "idle", "parked", "failed", "closed"];
 
 function isExecuting(state: SessionState, subagents: SubagentCounts): boolean {
   return state === "working" || state === "starting" || subagents.running > 0;
+}
+
+function carryOnLead(unanswered: string | undefined): string {
+  if (unanswered === undefined) return CARRY_ON_NOTE;
+  if (unanswered.startsWith(CARRY_ON_NOTE) || unanswered.startsWith(REPEAT_NOTE)) return unanswered;
+  return `${REPEAT_NOTE}\n\n${unanswered}`;
 }
 
 function composeTurn(lead: string | undefined, messages: string[]): string {
@@ -176,6 +185,8 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
   private draining = false;
   private readonly changeListeners = new Set<(change: SessionChange) => void>();
   private readonly recovered: Promise<void>;
+
+  private leftoversEnded: Promise<void> = Promise.resolve();
 
   constructor(options: SessionManagerOptions) {
     this.config = options.config;
@@ -907,6 +918,9 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     this.store.stopSubagents(this.stamp());
     const queues = this.store.queueCounts();
     const targets: { name: string; cut: boolean }[] = [];
+    this.leftoversEnded = this.endLeftovers().catch((err) => {
+      console.error(`[switchboard] could not check for agents left running: ${messageOf(err)}`);
+    });
     for (const row of this.store.list()) {
       if (row.state === "closed") continue;
       const live = ["starting", "working", "waiting", "idle"].includes(row.state);
@@ -927,8 +941,13 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     return (async () => {
       for (const { name, cut } of targets) {
         try {
-          await this.resume(this.require(name));
-          await this.deliverQueued(name, cut ? CARRY_ON_NOTE : undefined);
+          const unanswered = cut ? this.store.unansweredPrompt(name) : undefined;
+          const row = this.require(name);
+          await this.resume(row, unanswered !== undefined);
+          await this.deliverQueued(
+            name,
+            cut ? (row.agentSessionId ? carryOnLead(unanswered) : unanswered) : undefined,
+          );
         } catch (err) {
           this.append(name, {
             type: "note",
@@ -937,6 +956,19 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         }
       }
     })();
+  }
+
+  private async endLeftovers(): Promise<void> {
+    const launched = this.store.processes();
+    const left = await endLeftovers(launched);
+    for (const name of left) {
+      if (!this.store.get(name)) continue;
+      this.append(name, {
+        type: "note",
+        text: "the agent from before the restart is still running and could not be stopped",
+      });
+    }
+    for (const p of launched) this.store.forgetProcess(p);
   }
 
   private stamp(): string {
@@ -1015,8 +1047,9 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
     proc.nagTimer = undefined;
   }
 
-  private async resume(row: SessionRow): Promise<void> {
-    if (!row.agentSessionId) {
+  /** Continues the session's conversation; `fresh` allows a new one when the agent never reported any. */
+  private async resume(row: SessionRow, fresh = false): Promise<void> {
+    if (!row.agentSessionId && !fresh) {
       throw new SwitchboardError(
         `${row.name} cannot be resumed: the agent never reported a conversation id. Start a new session instead.`,
         "bad_input",
@@ -1030,6 +1063,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         "not_found",
       );
     }
+    await this.leftoversEnded;
     await this.ensureCapacity();
     this.store.update(row.name, { state: "starting", updatedAt: this.stamp() });
     await this.launch(row.name, driver, {
@@ -1066,6 +1100,13 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
         ...(opts.appendSystemPrompt && { appendSystemPrompt: opts.appendSystemPrompt }),
         env: { SWITCHBOARD_SESSION: name },
         onEvent: (event) => this.onEvent(name, proc, event),
+        onProcess: (pid) =>
+          this.store.noteProcess({
+            session: name,
+            pid,
+            server: process.pid,
+            startedAt: new Date().toISOString(),
+          }),
       });
     } catch (err) {
       proc.dead = true;

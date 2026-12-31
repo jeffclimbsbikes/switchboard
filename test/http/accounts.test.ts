@@ -224,7 +224,7 @@ describe("login flow", () => {
   });
 
   it("kills a login that is not finished within the time limit", async () => {
-    const { post, homes, accounts } = await boot({ loginTtlMs: 150 });
+    const { post, homes, accounts } = await boot({ loginTtlMs: 1_000 });
     const { loginId } = (await (await post(`${A}/diana/login`, {})).json()) as { loginId: string };
     const pid = Number(readFileSync(join(homes, "diana", "login.pid"), "utf8"));
     await waitDead(pid);

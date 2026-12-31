@@ -1,0 +1,37 @@
+x-node: &node
+  build:
+    context: .
+    dockerfile: Dockerfile.test
+  init: true
+  volumes:
+    - .:/app
+    - node_modules:/app/node_modules
+    - npm-cache:/home/node/.npm
+    - /app/dist
+
+services:
+  check:
+    <<: *node
+    command: sh -c "npm ci --no-audit --no-fund && npm run check"
+
+  blackbox:
+    <<: *node
+    command: sh -c "npm ci --no-audit --no-fund && npm run build && npm run test:blackbox"
+    environment:
+      BLACKBOX_SMALL_DISK: /smalldisk
+    tmpfs:
+      - /smalldisk:size=4m,mode=1777
+
+  agents:
+    <<: *node
+    command: sh -c "npm ci --no-audit --no-fund && npm run build && npm run test:blackbox:agents"
+    environment:
+      BLACKBOX_MODEL_URL:
+      BLACKBOX_MODEL:
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+volumes:
+  node_modules:
+  npm-cache:
+    name: switchboard-npm-cache

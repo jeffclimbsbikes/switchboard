@@ -192,6 +192,18 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
   delivered, including ones the owner had stopped with `interrupt` (so a restart
   delivers a stop-kept queue). Idle sessions stay parked. Failures to continue
   are a note in the session, not a crash. `whenRecovered()` resolves when done.
+- A crash can hit between accepting a message and the agent acting on it. Claude Code
+  may even have it in its transcript and still answer nothing on resume, so recovery
+  repeats the last prompt when no text, tool or request followed it. Delivery is
+  therefore at least once, and the note asks the agent to check before repeating.
+- Leftover agents: `agent_processes` holds pid, server pid and start time of each agent.
+  Recovery ends those whose pid and start time match and whose parent is no longer that
+  server, with their children, before any session resumes. systemd and launchd already
+  do most of this; a server started by hand has nobody else to do it.
+- `serve` claims the state directory (an exclusive SQLite transaction on `serve.lock`,
+  released by the kernel however the process ends) before recovery, because recovery
+  used to park and resume the sessions of a server that was still running. `stdio` does
+  not claim it: one process per client is its documented use.
 - Cost: a continued session spends tokens at startup; capacity limits apply
   (sessions beyond `max_live_sessions` get a note and stay parked, their queue kept).
 - The service manager's stop timeout must exceed the drain limit (systemd

@@ -54,6 +54,8 @@ export interface DriverStartOptions {
   /** Extra environment for the agent process, merged over the driver's own `env`. */
   env?: Record<string, string>;
   onEvent: (event: DriverEvent) => void;
+  /** Called with the pid of each agent process as soon as it is started. */
+  onProcess?: (pid: number) => void;
 }
 
 /** One live session inside an agent process. */
