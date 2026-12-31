@@ -1,4 +1,4 @@
-import { ICON_DATA_URI } from "./icon.js";
+import { FAVICON, TOUCH_ICON } from "./icon.js";
 import { LOGIN_CSS, LOGIN_HTML, LOGIN_JS } from "./login-ui.js";
 
 const TEMPLATE = `<!doctype html>
@@ -14,8 +14,8 @@ const TEMPLATE = `<!doctype html>
 <meta name="apple-mobile-web-app-title" content="switchboard">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex,nofollow">
-<link rel="apple-touch-icon" href="__ICON__">
-<link rel="icon" type="image/png" href="__ICON__">
+<link rel="apple-touch-icon" href="__TOUCH_ICON__">
+<link rel="icon" type="image/png" href="__FAVICON__">
 <style>
 :root{color-scheme:dark;--mask:#0a2e24;--mask-2:#0d382c;--mask-3:#124536;--chip:#121614;--copper:#bc8526;--copper-hi:#e2b45c;--cyan:#2a9cc8;--ind:#818cf8;
 --silk:#eef0e4;--silk-2:#b9cdbf;--silk-3:#7f9c8c;--line:#2b5a49;--good:#7ee08a;--warn:#ffc24a;--bad:#ff6b5e;
@@ -1734,7 +1734,8 @@ __LOGIN_JS__
 </html>
 `;
 
-export const DASHBOARD_HTML = TEMPLATE.replaceAll("__ICON__", ICON_DATA_URI)
+export const DASHBOARD_HTML = TEMPLATE.replaceAll("__TOUCH_ICON__", TOUCH_ICON)
+  .replaceAll("__FAVICON__", FAVICON)
   .replace("__LOGIN_CSS__", () => LOGIN_CSS)
   .replace("__LOGIN_HTML__", () => LOGIN_HTML)
   .replace("__LOGIN_JS__", () => LOGIN_JS);
