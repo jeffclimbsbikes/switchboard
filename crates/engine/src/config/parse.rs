@@ -12,6 +12,8 @@ use toml::{Table, Value};
 
 use super::*;
 
+const MAX_CONFIG: u64 = 1024 * 1024;
+
 const PERMISSION_MODES: [&str; 6] = [
     "default",
     "acceptEdits",
@@ -31,8 +33,8 @@ pub enum ConfigError {
 }
 
 pub fn load(path: &Path) -> anyhow::Result<Config> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("cannot read the config {}", path.display()))?;
+    let text = crate::files::read_guarded(path, crate::files::Kind::Config, MAX_CONFIG)
+        .context("cannot use the config")?;
     Ok(parse(&text)?)
 }
 
@@ -45,6 +47,15 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     match config {
         Some(config) if problems.0.is_empty() => Ok(config),
         _ => Err(ConfigError::Invalid(problems.0)),
+    }
+}
+
+fn is_loopback_url(url: &str) -> bool {
+    match url::Url::parse(url).ok().as_ref().and_then(url::Url::host) {
+        Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => crate::net::is_loopback(ip.into()),
+        Some(url::Host::Ipv6(ip)) => crate::net::is_loopback(ip.into()),
+        None => false,
     }
 }
 
@@ -938,6 +949,18 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
                 "auth.login",
                 format_args!(
                     "auth.login = \"{login}\" is only allowed when listening on loopback (listen = {listen})"
+                ),
+            );
+        }
+        // `dev` signs in whoever asks, so it must not be reachable from elsewhere, tunnel or not.
+        if login == Some("dev")
+            && let Some(url) = &public_url
+            && !is_loopback_url(url)
+        {
+            p.add(
+                "public_url",
+                format_args!(
+                    "auth.login = \"dev\" signs in everyone who reaches {url}; use it only with a loopback public_url"
                 ),
             );
         }

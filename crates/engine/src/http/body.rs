@@ -1,5 +1,6 @@
 //! Reading a request body with a limit on its size and on the time it may take.
 
+use axum::http::{HeaderMap, header};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -8,6 +9,15 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 
 pub(crate) const SHORT: Duration = Duration::from_secs(10);
 pub(crate) const LONG: Duration = Duration::from_secs(60);
+
+/// Whether the content type is this one, whatever its parameters say.
+pub(super) fn is_type(headers: &HeaderMap, essence: &str) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case(essence))
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum BodyError {

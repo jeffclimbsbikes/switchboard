@@ -59,11 +59,11 @@ pub fn app_with(deps: Deps, outside: auth::Outside) -> anyhow::Result<Router> {
     let (login, allowed): (_, auth::Allowed) = match &config.auth {
         Auth::None => ("none", Arc::new(|_| true)),
         Auth::Dev { email } => {
-            let email = email.to_lowercase();
+            let email = email.to_ascii_lowercase();
             ("dev", Arc::new(move |e| e == email))
         }
         Auth::CloudflareAccess { allow, .. } => {
-            let allow: Vec<String> = allow.iter().map(|e| e.to_lowercase()).collect();
+            let allow: Vec<String> = allow.iter().map(|e| e.to_ascii_lowercase()).collect();
             (
                 "cloudflare-access",
                 Arc::new(move |e| allow.iter().any(|a| a == e)),
@@ -81,6 +81,10 @@ pub fn app_with(deps: Deps, outside: auth::Outside) -> anyhow::Result<Router> {
     if config.auth != Auth::None && config.public_url.is_none() {
         bail!("public_url is required when auth.login = \"{login}\"");
     }
+    // As with the door: taken off the list means signed out for good, also if put back later.
+    if config.auth != Auth::None {
+        auth::revoke_others(&deps.db, &*allowed)?;
+    }
     let sign_in = auth::SignIn::new(auth::Options {
         db: deps.db.clone(),
         public_url: config.public_url.clone(),
@@ -89,7 +93,11 @@ pub fn app_with(deps: Deps, outside: auth::Outside) -> anyhow::Result<Router> {
         machine_clients: config.machine_clients.clone(),
         outside,
     })?;
-    let ours = origin::Ours::new(config.listen, config.public_url.as_deref());
+    let ours = origin::Ours::new(
+        config.listen,
+        config.public_url.as_deref(),
+        config.auth != Auth::None,
+    );
     Ok(sign_in
         .protect(pages(deps))
         .merge(sign_in.routes())

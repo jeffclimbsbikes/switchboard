@@ -10,6 +10,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 use crate::config::{Agent, AgentKind, Config};
+use crate::files::{Kind, read_guarded};
 use crate::net::find_on_path;
 use crate::types::DriverKind;
 
@@ -151,6 +152,21 @@ pub fn warnings(config: &Config) -> Vec<String> {
         .collect()
 }
 
+/// The files whose permissions would get them refused.
+fn open_to_others(config: &Config, config_path: &Path) -> Vec<String> {
+    let guarded = config
+        .machine_clients
+        .values()
+        .map(|client| (client.token_file.as_path(), Kind::Token))
+        .chain([(config_path, Kind::Config)]);
+    guarded
+        // A file that is not there yet gives nobody anything.
+        .filter(|(path, _)| path.exists())
+        .filter_map(|(path, kind)| read_guarded(path, kind, 0).err())
+        .map(|e| format!("{e:#}"))
+        .collect()
+}
+
 pub async fn run(config: &Config, config_path: &Path) -> Checks {
     let agents = config.agents.iter().map(|agent| async {
         let executable = executable(agent);
@@ -168,7 +184,7 @@ pub async fn run(config: &Config, config_path: &Path) -> Checks {
     Checks {
         config: CheckedConfig {
             path: config_path.to_owned(),
-            warnings: warnings(config),
+            warnings: [warnings(config), open_to_others(config, config_path)].concat(),
         },
         agents: join_all(agents).await,
         workspaces: config

@@ -13,7 +13,7 @@ pub struct Db(Arc<Mutex<Connection>>);
 impl Db {
     pub fn open(file: &Path) -> anyhow::Result<Self> {
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::files::private_directory(dir)?;
         }
         Self::prepare(Connection::open(file)?)
     }

@@ -74,7 +74,7 @@ pub fn claim_state(dir: &Path) -> Result<Claim, ClaimError> {
         dir: dir.to_owned(),
         why: e.to_string(),
     };
-    std::fs::create_dir_all(dir).map_err(|e| failed(&e))?;
+    crate::files::private_directory(dir).map_err(|e| failed(&format!("{e:#}")))?;
     let lock = Connection::open(dir.join("serve.lock")).map_err(|e| failed(&e))?;
     lock.busy_timeout(Duration::from_secs(1))
         .map_err(|e| failed(&e))?;

@@ -24,6 +24,7 @@ pub struct HistoryService {
 struct Live {
     entry: HistoryEntry,
     owner: Option<String>,
+    workspace: String,
 }
 
 fn matches(text: &str, words: &[String]) -> bool {
@@ -50,7 +51,7 @@ impl HistoryService {
     fn query_live(&self) -> rusqlite::Result<Vec<Live>> {
         let conn = self.db.lock();
         let mut query = conn.prepare(
-            "SELECT name, agent, title, created_at, updated_at, state, last_activity, owner
+            "SELECT name, agent, title, created_at, updated_at, state, last_activity, owner, workspace
              FROM sessions ORDER BY created_at, name",
         )?;
         let rows = query.query_map([], |r| {
@@ -70,6 +71,7 @@ impl HistoryService {
                     path: None,
                 },
                 owner: r.get(7)?,
+                workspace: r.get(8)?,
             })
         })?;
         rows.collect()
@@ -81,7 +83,7 @@ impl HistoryService {
             Vec::new()
         });
         rows.into_iter()
-            .filter(|r| caller.can_see(r.owner.as_deref()))
+            .filter(|r| caller.may_use(r.owner.as_deref(), &r.entry.agent, &r.workspace))
             .map(|r| r.entry)
             .collect()
     }
@@ -91,7 +93,7 @@ impl HistoryService {
             return Vec::new();
         };
         let mut entries = read_index(dir);
-        entries.retain(|e| caller.can_see(e.owner.as_deref()));
+        entries.retain(|e| caller.may_use(e.owner.as_deref(), &e.agent, &e.workspace));
         entries
     }
 
@@ -237,8 +239,8 @@ mod tests {
             email: None,
             program: Some(Arc::new(Program {
                 name: "bot".into(),
-                agents: Vec::new(),
-                workspaces: Vec::new(),
+                agents: vec!["fake".into()],
+                workspaces: vec!["main".into()],
             })),
         }
     }
@@ -285,6 +287,7 @@ mod tests {
                 session: name.into(),
                 agent: "fake".into(),
                 title: title.into(),
+                workspace: "main".into(),
                 owner: owner.map(Into::into),
                 updated: format!("2026-01-0{day}T00:00:00.000Z"),
                 summary_line: "Built for the household.".into(),

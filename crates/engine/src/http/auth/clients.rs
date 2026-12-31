@@ -97,11 +97,27 @@ pub(super) fn redirect_registered(client: &Client, uri: &str) -> bool {
     redirect_allowed(uri) && client.redirect_uris.iter().any(|r| same_redirect(r, uri))
 }
 
+/// A name as it may be shown: no control characters and nothing that reorders or hides text.
+pub(super) fn plain(name: &str) -> String {
+    let odd = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    };
+    name.chars().filter(|c| !odd(*c)).collect::<String>().trim().chars().take(100).collect()
+}
+
 fn short_name(value: &Value) -> String {
-    value
-        .as_str()
-        .map(|s| s.trim().chars().take(100).collect())
-        .unwrap_or_default()
+    plain(value.as_str().unwrap_or_default())
+}
+
+/// For a client that describes itself at a URL, who serves that description.
+pub(super) fn published_by(id: &str) -> Option<String> {
+    let url = Url::parse(id).ok().filter(|_| is_metadata_url(id))?;
+    url.host_str().map(str::to_string)
+}
+
+pub(super) fn returns_to_this_computer(redirect_uri: &str) -> bool {
+    Url::parse(redirect_uri).is_ok_and(|u| is_loopback(&u))
 }
 
 fn string_list(value: &Value) -> Option<Vec<String>> {
