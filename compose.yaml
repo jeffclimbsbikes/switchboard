@@ -11,6 +11,17 @@ x-node: &node
     - cargo-target:/app/target
     - /app/dist
 
+x-rust: &rust
+  build:
+    context: .
+    dockerfile: crates/blackbox/Dockerfile
+    target: blackbox
+  init: true
+  volumes:
+    - .:/app
+    - cargo-registry:/usr/local/cargo/registry
+    - cargo-target:/app/target
+
 services:
   check:
     <<: *node
@@ -25,6 +36,31 @@ services:
       SWITCHBOARD_BIN:
     tmpfs:
       - /smalldisk:size=4m,mode=1777
+
+  # The same suites in Rust, without Node.
+  blackbox-rs:
+    <<: *rust
+    command: sh -c "cargo build -p switchboard && cargo test -p blackbox --test blackbox"
+    environment:
+      BLACKBOX_SMALL_DISK: /smalldisk
+      SWITCHBOARD_BIN:
+      CARGO_BUILD_JOBS:
+    tmpfs:
+      - /smalldisk:size=4m,mode=1777
+
+  agents-rs:
+    <<: *rust
+    build:
+      context: .
+      dockerfile: crates/blackbox/Dockerfile
+      target: agents
+    command: sh -c "cargo build -p switchboard && cargo test -p blackbox --test agents"
+    environment:
+      BLACKBOX_MODEL_URL:
+      BLACKBOX_MODEL:
+      CARGO_BUILD_JOBS:
+    extra_hosts:
+      - host.docker.internal:host-gateway
 
   agents:
     <<: *node

@@ -40,7 +40,7 @@
     "pretest:blackbox:agents": "npm run build:driver",
     "test:blackbox:agents": "vitest run -c vitest.blackbox.agents.config.ts",
     "pretest:blackbox:contract": "npm run build:driver",
-    "test:blackbox:contract": "UPDATE_CONTRACT=1 vitest run -c vitest.blackbox.config.ts contract && biome format --write test/blackbox/contract.json",
+    "test:blackbox:contract": "UPDATE_CONTRACT=1 vitest run -c vitest.blackbox.config.ts contract && biome format --write crates/blackbox/contract.json",
     "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
     "check": "npm run lint && npm run typecheck && npm run check:rust && npm test"
   },

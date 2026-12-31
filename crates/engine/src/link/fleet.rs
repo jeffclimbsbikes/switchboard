@@ -151,6 +151,11 @@ impl Fleet {
         self.remotes().iter().for_each(|remote| tasks.run(remote));
     }
 
+    pub(super) async fn settled(&self, most: Duration) {
+        let remotes = self.remotes();
+        futures_util::future::join_all(remotes.iter().map(|remote| remote.settled(most))).await;
+    }
+
     pub(super) fn outlet(&self) -> Arc<Outlet> {
         self.outlet.clone()
     }

@@ -201,6 +201,17 @@ async fn the_main_one_restarts() {
 }
 
 #[tokio::test]
+async fn a_main_one_that_has_settled_knows_who_is_there() {
+    let (mut main, _mini) = two().await;
+    main.stop().await;
+    main.start();
+    main.linked.settled().await;
+    let agents = main.fleet().agents(&Caller::owner());
+    let there = agents.iter().find(|a| a.id == "mini/claude").unwrap();
+    assert_eq!(there.unreachable, None);
+}
+
+#[tokio::test]
 async fn the_machine_restarts() {
     let (main, mut mini) = two().await;
     let me = Caller::owner();
