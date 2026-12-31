@@ -16,8 +16,6 @@ use clap::Args;
 
 use crate::lab::{Account, Machine, TICK};
 
-pub use upgrade::fixture;
-
 #[derive(Args, Clone)]
 pub struct Options {
     /// The compose project the machines belong to.

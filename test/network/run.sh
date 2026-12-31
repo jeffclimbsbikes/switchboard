@@ -1,8 +1,7 @@
 #!/bin/bash
 # Builds, brings the machines up under a project of this run's own, runs the scenarios, removes it all.
 #   ONLY=a,b   some scenarios       MAC=1     this Mac joins as `mini` (needs Rust here)
-#   ENGINE=ts  the TypeScript engine MODEL=1  one conversation with a real model (BLACKBOX_MODEL_URL, BLACKBOX_MODEL)
-#   FIXTURE=1  write the upgrade fixture again, with the TypeScript engine
+#   MODEL=1    one conversation with a real model (BLACKBOX_MODEL_URL, BLACKBOX_MODEL)
 #   KEEP=1     leave the machines up to look at
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -35,24 +34,13 @@ step() {
   fi
 }
 
-engine="${ENGINE:-rust}"
-if [ -n "${FIXTURE:-}" ]; then
-  engine=ts
-  ONLY=upgrade
-fi
-
-for volume in switchboard-cargo-registry switchboard-npm-cache "$target"; do
+for volume in switchboard-cargo-registry "$target"; do
   docker volume create "$volume" >/dev/null
 done
 step docker build --target machine -t switchboard-rig:machine test/network
 step docker build --target runner -t switchboard-rig:runner test/network
 [ -n "${MODEL:-}" ] && step docker build --target model -t switchboard-rig:model test/network
-if [ "$engine" = ts ]; then
-  step compose run --rm -T build-client
-  step compose run --rm -T build-ts
-else
-  step compose run --rm -T build
-fi
+step compose run --rm -T build
 
 all="rig setup memory pairing door walls attack life-pause life-cut life-kill upgrade"
 [ -n "${MAC:-}" ] && all="$all mac"
@@ -81,11 +69,7 @@ only="$(echo $wanted | tr ' ' ',')"
 extra=""
 [ -n "${MODEL:-}" ] && extra="--model"
 
-if [ -n "${FIXTURE:-}" ]; then
-  compose run --rm -T runner sb-net fixture --project "$project"
-  id="$(compose ps -q upgrade-homeserver)"
-  docker cp "$id:/home/alex/fixture/." test/network/fixtures/
-elif [ -n "${MAC:-}" ]; then
+if [ -n "${MAC:-}" ]; then
   [ -d /opt/homebrew/opt/rustup/bin ] && PATH="/opt/homebrew/opt/rustup/bin:$PATH"
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
   cargo build --release --locked -p switchboard

@@ -35,33 +35,6 @@ services:
     <<: *cargo
     command: sh -c "cargo build --release --locked -p switchboard && cargo build --release --locked -p network-tests && cp /target/release/switchboard /target/release/sb-net /sb/"
 
-  build-client:
-    <<: *cargo
-    command: sh -c "cargo build --release --locked -p network-tests && cp /target/release/sb-net /sb/"
-
-  # The TypeScript engine in place of the Rust one, to try the rig itself (ENGINE=ts).
-  build-ts:
-    image: node:24-slim
-    cpus: ${RIG_BUILD_CPUS:-2}
-    profiles: [build]
-    volumes:
-      - ../..:/app:ro
-      - npm-cache:/root/.npm
-      - bin:/sb
-    command:
-      - sh
-      - -ec
-      - |
-        mkdir -p /build /sb/ts && cd /build
-        cp -r /app/package.json /app/package-lock.json /app/tsconfig.json /app/tsconfig.build.json /app/src .
-        npm ci --no-audit --no-fund
-        npm run build
-        npm prune --omit=dev --no-audit --no-fund
-        cp -r dist node_modules package.json /sb/ts/
-        cp "$$(command -v node)" /sb/node
-        printf '#!/bin/sh\nexec /sb/node /sb/ts/dist/cli.js "$$@"\n' > /sb/switchboard
-        chmod +x /sb/switchboard
-
   runner:
     image: switchboard-rig:runner
     pull_policy: never
@@ -282,9 +255,6 @@ networks:
 
 volumes:
   bin:
-  npm-cache:
-    name: switchboard-npm-cache
-    external: true
   cargo-registry:
     name: switchboard-cargo-registry
     external: true

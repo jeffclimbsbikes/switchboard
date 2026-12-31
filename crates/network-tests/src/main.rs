@@ -20,11 +20,6 @@ struct Cli {
 enum Command {
     /// Run the scenarios against machines that are already up.
     Run(scenarios::Options),
-    /// Write the state directory of the upgrade scenario again. Needs the TypeScript engine.
-    Fixture {
-        #[arg(long)]
-        project: String,
-    },
     /// The front door, with its signing keys from a file.
     Door {
         #[arg(long)]
@@ -46,7 +41,6 @@ async fn main() -> ExitCode {
                 .run_until(scenarios::run(options))
                 .await
         }
-        Command::Fixture { project } => scenarios::fixture(&project).await.map(|()| true),
         Command::Door { config, keys } => door::run(config, keys).await.map(|()| true),
         Command::Probe(probe) => probe::run(probe).await.map(|()| true),
     };
