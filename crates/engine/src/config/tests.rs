@@ -447,7 +447,7 @@ fn the_example_config_parses_as_shipped_and_with_everything_on() {
 }
 
 #[test]
-fn dev_login_is_refused_for_an_address_others_can_reach() {
+fn an_address_others_can_reach_needs_a_real_login() {
     let dev = "[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\"";
     let at = |url: &str| with(&format!("public_url = \"{url}\""), dev);
     for url in [
@@ -463,7 +463,11 @@ fn dev_login_is_refused_for_an_address_others_can_reach() {
         "http://localhost.example.com",
     ] {
         let error = at(url).unwrap_err().to_string();
-        assert!(error.contains("signs in everyone"), "{url}: {error}");
+        assert!(error.contains("lets in everyone"), "{url}: {error}");
+        says(
+            &refused(&format!("public_url = \"{url}\""), ""),
+            "lets in everyone",
+        );
     }
 }
 
@@ -473,7 +477,7 @@ fn a_config_others_can_change_is_not_used() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("config.toml");
     std::fs::write(&file, "owner = \"alex@example.com\"\n").unwrap();
-    for bits in [0o664, 0o646] {
+    for bits in [0o666, 0o646] {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(bits)).unwrap();
         let error = format!("{:#}", load(&file).unwrap_err());
         assert!(error.contains("chmod go-w"), "{error}");

@@ -952,15 +952,15 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
                 ),
             );
         }
-        // `dev` signs in whoever asks, so it must not be reachable from elsewhere, tunnel or not.
-        if login == Some("dev")
+        // Neither asks who it is, so neither may be reachable from elsewhere, tunnel or not.
+        if let Some(login) = login
             && let Some(url) = &public_url
             && !is_loopback_url(url)
         {
             p.add(
                 "public_url",
                 format_args!(
-                    "auth.login = \"dev\" signs in everyone who reaches {url}; use it only with a loopback public_url"
+                    "auth.login = \"{login}\" lets in everyone who reaches {url}; set up a login, or use a loopback public_url"
                 ),
             );
         }

@@ -163,7 +163,15 @@ async fn status_has_the_fixtures_shape_and_counts_nothing_on_a_fresh_engine() {
 async fn the_dashboard_link_uses_public_url_when_there_is_one() {
     let sandbox = Sandbox::new();
     sandbox
-        .sign_in_server(json!({ "public_url": "https://switchboard.example.com/" }))
+        .server(json!({
+            "public_url": "https://switchboard.example.com/",
+            "auth": {
+                "login": "cloudflare-access",
+                "team": "example",
+                "aud": "aud",
+                "allow": ["alex@example.com"],
+            },
+        }))
         .await;
     listening(&sandbox.socket()).await;
     assert_eq!(
