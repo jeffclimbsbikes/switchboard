@@ -9,7 +9,7 @@ use super::{Mcp, reply};
 use crate::api::{Caller, Error, ErrorCode, SendOptions, StartInput, StopMode, WaitOptions};
 use crate::types::{AttachmentInput, Delivery, HistoryQuery, SessionState, SessionView};
 
-/// As `tools/list` gave them in 0.1.0; `test/blackbox/contract.json` holds them to it.
+/// As `tools/list` gave them in 0.1.0; `crates/blackbox/contract.json` holds them to it.
 static TOOLS: LazyLock<Vec<Value>> =
     LazyLock::new(|| serde_json::from_str(include_str!("tools.json")).unwrap_or_default());
 
