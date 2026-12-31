@@ -853,6 +853,12 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
             "user is gone: give this client its own `agents` and `workspaces` instead",
             p,
         );
+        if name.contains('/') {
+            p.add(
+                &format!("machine_clients.{name}"),
+                "a name with \"/\" stands for a program on another machine; choose one without it",
+            );
+        }
         let token_file = expand_home(m.required("token_file", p).unwrap_or_default());
         machine_clients.insert(
             name.to_owned(),

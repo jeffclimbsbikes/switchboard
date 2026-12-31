@@ -390,6 +390,12 @@ fn a_shared_computer_never_gets_an_open_port_without_a_login() {
 }
 
 #[test]
+fn a_program_here_cannot_pass_for_one_on_another_machine() {
+    let table = "[machine_clients.\"main/ci\"]\ntoken_file = \"/t\"\nagents = [\"claude\"]\nworkspaces = [\"app\"]";
+    says(&refused("", table), "machine_clients.main/ci:");
+}
+
+#[test]
 fn reads_owner_door_and_link() {
     let c = with(
         "owner = \"alex@example.com\"",
