@@ -89,7 +89,7 @@ describe("OpenCode subagents follow their child session", () => {
 
   it("keeps a subagent running for its child session's real lifetime, then completes it", async () => {
     const { manager, rows } = setup();
-    const view = await manager.start({ prompt: "bg-subagent 500" });
+    const view = await manager.start({ prompt: "bg-subagent 2000" });
     await manager.wait(view.session, { maxWaitMs: 2000 });
     await until(() => rows().length === 1);
     expect(statuses(rows())).toEqual(["running"]);
@@ -105,7 +105,7 @@ describe("OpenCode subagents follow their child session", () => {
     const [row] = rows();
     expect(rows()).toHaveLength(1);
     const lived = Date.parse(row?.ended_at as string) - Date.parse(row?.started_at as string);
-    expect(lived).toBeGreaterThanOrEqual(350);
+    expect(lived).toBeGreaterThanOrEqual(1000);
     expect(manager.list()[0]?.subagents).toEqual({ running: 0, total: 1 });
   });
 
