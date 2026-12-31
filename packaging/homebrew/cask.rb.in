@@ -22,7 +22,7 @@ cask "switchboard" do
               executable:   "/bin/sh",
               args:         ["-c", "launchctl print gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine " \
                                    ">/dev/null 2>&1 || exit 0; " \
-                                   "/usr/bin/pgrep -qf '[S]witchboard[.]app/Contents/MacOS/Switchboard$' && " \
+                                   "/usr/bin/pgrep -qf '^#{appdir}/Switchboard.app/Contents/MacOS/Switchboard$' && " \
                                    "exit 0; open -g -j '#{appdir}/Switchboard.app' && sleep 2"],
               must_succeed: false,
             },
@@ -31,7 +31,7 @@ cask "switchboard" do
             script:       {
               executable: "/bin/sh",
               args:       ["-c", "i=0; while [ $i -lt 70 ] && /usr/bin/pgrep -qf " \
-                                 "'[S]witchboard[.]app/Contents/.* serve'; do sleep 1; i=$((i+1)); done"],
+                                 "'^#{appdir}/Switchboard.app/Contents/.* serve'; do sleep 1; i=$((i+1)); done"],
             }
 
   zap trash: [
