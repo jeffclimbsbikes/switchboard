@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use tokio::sync::mpsc;
 
+use crate::config::{AgentKind, Config};
 use crate::types::{
     Answer, DriverKind, PendingRequest, PlanStatus, StopReason, SubagentStatus, TokenUsage,
 };
@@ -132,3 +133,30 @@ pub trait Driver: Send + Sync {
 
 /// One driver per configured agent, by agent id.
 pub type Drivers = BTreeMap<String, Arc<dyn Driver>>;
+
+/// The drivers of the configured agents. Fake agents are not among them yet.
+pub fn create_drivers(config: &Config) -> Drivers {
+    let mut drivers = Drivers::new();
+    for agent in &config.agents {
+        let driver: Arc<dyn Driver> = match &agent.kind {
+            AgentKind::Claude {
+                executable,
+                permission_mode,
+                append_system_prompt,
+            } => Arc::new(claude::ClaudeDriver {
+                executable: executable.clone(),
+                model: agent.model.clone(),
+                permission_mode: permission_mode.clone(),
+                append_system_prompt: append_system_prompt.clone(),
+            }),
+            AgentKind::Acp { command, env } => Arc::new(acp::AcpDriver::new(
+                command.clone(),
+                env.clone(),
+                agent.model.clone(),
+            )),
+            AgentKind::Fake => continue,
+        };
+        drivers.insert(agent.id.clone(), driver);
+    }
+    drivers
+}
