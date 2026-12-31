@@ -39,7 +39,7 @@ For the same reason an engine with `[door]` and `auth.login` `none` or `dev` mus
 
 - Each engine with `[door]` in its config listens on `/run/switchboard/<account>/engine.sock` (Linux) or
   `/var/db/switchboard/<account>/engine.sock` (Mac, where `/var/run` is emptied at each start and a group can write to it).
-  `sudo switchboard door setup` makes the account, the config, the service, and one directory per person, owned by that person,
+  `door setup` makes the account, the config, the service, and one directory per person, owned by that person,
   mode 0711, inside one that belongs to root.
 - The socket's mode lets every account connect. The engine asks the system who is on the other end (`SO_PEERCRED`,
   `LOCAL_PEERCRED`) and answers only its own account and the door's.
@@ -65,22 +65,50 @@ For the same reason an engine with `[door]` and `auth.login` `none` or `dev` mus
 
 ## Setting it up
 
-`sudo switchboard door setup` shows what it will do and asks. `sudo switchboard door people [add <email> <account> | remove
-<email>]` changes the list and tells the door. Both can be repeated, and take `--dry-run`.
+`door setup` shows what it will do and asks. `door people [add <email> <account> | remove <email>]` changes the list and tells
+the door. Both need `sudo`, can be repeated, and take `--dry-run`.
 
-The service runs a copy of the program that belongs to root (`/usr/local/libexec/switchboard-door`, on a Mac
-`/Library/PrivilegedHelperTools/switchboard-door`). The original often belongs to one of the people, who could otherwise
-replace it and become everyone. After an upgrade, run `door setup` again.
+The service runs a copy of the program that belongs to root: `/usr/local/libexec/switchboard-door`, on a Mac
+`/Library/PrivilegedHelperTools/switchboard-door`. The original often belongs to one of the people, who could otherwise replace
+it and become everyone.
+
+The same is true of `sudo switchboard`: whoever owns that program decides what root does. So as root both commands first look
+at the program they are, every directory above it and every link on the way. All must belong to root or to the administrator
+who called `sudo`, and nobody else may write there. (Two groups may: `admin` on a Mac, whose members can all use `sudo`, and on
+Linux the administrator's own group.) A Homebrew that belongs to you works with your `sudo`, and is refused with anyone else's.
+
+**This catches a mistake, not an attack.** A program that was already replaced does not check itself, and has root the moment it
+is started. It also does not see access lists (`ls -le`, `getfacl`), and root's shell without `sudo` counts as nobody's. What
+decides is which program you put `sudo` in front of:
+
+| To | Run | Why it is safe |
+|---|---|---|
+| set up the first time | `sudo <your download> door setup` | you fetched it with your own account into your own home, and compared its checksum with the release |
+| change people, or anything in the config | `sudo /usr/local/libexec/switchboard-door door people …` (or `door setup …`) | only root can have changed that copy |
+| upgrade | `sudo <your new download> door setup` | as the first time |
+
+- The door's own copy cannot upgrade itself: its `door setup` finds the program already in place, and says so.
+- `sudo switchboard door setup` after an upgrade is the same as the last row only if your own account installed that
+  switchboard. If someone else did, or you are not sure, download it yourself.
+- Never `sudo cp` or `sudo install` someone else's copy to a safe place first. That makes their program root's.
+- An upgrade of switchboard does not upgrade the door. Until `door setup` ran again, the door is the old version.
 
 ## Tests
 
 `cargo test -p switchboard door::` runs both ends over real sockets in one account. `test/door/run.sh` does the rest on a Linux
 computer with systemd in a container: it runs `door setup` for real and shows that the accounts alex, sam and the door's own
-cannot reach, read or stand in for each other. Setup on a Mac is only tested against a computer in memory.
+cannot reach, read or stand in for each other, and whose program `sudo` accepts. Setup on a Mac is only tested against a computer in memory.
 
 ## Limits
 
 - Whoever controls the door can act as everyone it knows, and an administrator can enter every account. The door is therefore
   small, and the engine never gets a way to ask it for anything.
-- Someone signed in can use up their own 64 requests, never another person's. Someone with an account on the computer can
-  open enough connections to keep others out for a while.
+- One person has at most 64 connections. Each counts from the moment its request is known to be theirs until the answer was
+  written or the connection carries someone else's request. For one more, the oldest that is only waiting is closed; when all
+  are busy the answer is 429. A client that takes nothing of its answer for 60 s is cut off.
+- All connections without a signed-in request (new, idle, signing in, strangers) share 512 others. When those are used up, the
+  one that has waited longest is closed. So holding on keeps nobody out, and never touches a signed-in request. Someone who
+  opens many hundreds of new connections every second can still get in the way of new requests; that is for the proxy or
+  Cloudflare in front to stop.
+- Removing someone does not call back what was already handed to their connection. Removing them in Cloudflare alone does not end
+  their tokens here, which renew for 30 days at each use; removing them from `[people]` does.

@@ -23,6 +23,7 @@ use crate::db::Db;
 use crate::link::Links;
 use crate::mcp::Mcp;
 
+pub(crate) use serve::Unstalled;
 pub use serve::{serve, serve_connection};
 
 #[derive(Clone)]

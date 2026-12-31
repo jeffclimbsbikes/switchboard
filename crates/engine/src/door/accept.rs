@@ -14,10 +14,14 @@ use nix::unistd::User;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
+use super::room::Room;
 use super::wire::{self, OpenSocket};
 use super::{EMAIL_HEADER, config};
 use crate::api::Caller;
 use crate::config::DoorSocket;
+
+/// The door has at most 64 for each person. More than this is a program in the engine's own account gone wrong.
+const CONNECTIONS: usize = 1024;
 
 /// Who is on the other end of a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,8 +59,9 @@ impl DoorListener {
         ensure!(
             directory,
             "There is no directory for {}. An administrator makes it with \
-             `sudo switchboard door people add <email> <account>`.",
-            socket.display()
+             `sudo {} door people add <email> <account>`.",
+            socket.display(),
+            super::setup::HERE.program().display()
         );
         Ok(Self {
             socket: OpenSocket::bind(socket)?,
@@ -85,6 +90,7 @@ impl DoorListener {
                     (Box::new(stream) as wire::Stream, app)
                 }))
             },
+            Room::new(CONNECTIONS, 0),
             stop,
         )
         .await;

@@ -14,6 +14,7 @@ pub mod accept;
 pub mod config;
 pub mod people;
 pub mod proxy;
+pub mod room;
 pub mod setup;
 pub mod sign_in;
 mod wire;
@@ -24,6 +25,7 @@ mod tests;
 use crate::db::Db;
 use config::{DoorConfig, Listen};
 use people::People;
+use room::Room;
 use sign_in::{SignIn, SignInSetup};
 
 /// The header that tells an engine who is asking; it counts only on the engine's own door socket.
@@ -122,6 +124,7 @@ where
 
     let serving = wire::serve(
         || async { Ok(Some((listener.accept().await?, app.clone()))) },
+        Room::new(room::WAITING, room::EACH),
         stop,
     );
     tokio::pin!(serving);
