@@ -114,9 +114,8 @@ fn bind(socket: &Path) -> anyhow::Result<UnixListener> {
         socket.display()
     );
     if let Some(dir) = socket.parent() {
-        std::fs::create_dir_all(dir)?;
         // Closed to others before the socket exists, so it is never reachable by them.
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        crate::files::private_directory(dir)?;
     }
     match std::fs::remove_file(socket) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),

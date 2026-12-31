@@ -13,7 +13,7 @@ pub struct Db(Arc<Mutex<Connection>>);
 impl Db {
     pub fn open(file: &Path) -> anyhow::Result<Self> {
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::files::private_directory(dir)?;
         }
         Self::prepare(Connection::open(file)?)
     }
@@ -33,5 +33,22 @@ impl Db {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_directory_is_closed_to_others_before_the_database_is_in_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        std::fs::create_dir(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Db::open(&state.join("switchboard.db")).unwrap();
+        let mode = std::fs::metadata(&state).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 }

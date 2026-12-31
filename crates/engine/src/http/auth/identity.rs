@@ -180,7 +180,7 @@ impl Access {
         {
             return None;
         }
-        claims["email"].as_str().map(str::to_lowercase)
+        claims["email"].as_str().map(str::to_ascii_lowercase)
     }
 }
 
@@ -194,7 +194,7 @@ impl Identity {
     pub async fn email(&self, headers: &HeaderMap) -> Option<String> {
         match self {
             Self::Nobody => None,
-            Self::Dev(email) => Some(email.to_lowercase()),
+            Self::Dev(email) => Some(email.to_ascii_lowercase()),
             Self::Access(access) => {
                 let jwt = headers.get("cf-access-jwt-assertion")?.to_str().ok()?;
                 access.verify(jwt).await

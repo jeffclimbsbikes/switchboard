@@ -431,6 +431,24 @@ pub fn revoke_email(db: &Db, email: &str) -> Result<usize> {
     )
 }
 
+/// Signs out everyone `allowed` no longer lets in.
+pub fn revoke_others(db: &Db, allowed: &dyn Fn(&str) -> bool) -> Result<()> {
+    let emails: Vec<String> = {
+        let conn = db.lock();
+        migrate(&conn)?;
+        let mut query = conn.prepare(
+            "SELECT email FROM oauth_tokens WHERE revoked = 0
+             UNION SELECT email FROM oauth_codes UNION SELECT email FROM oauth_pending",
+        )?;
+        let rows = query.query_map([], |r| r.get(0))?;
+        rows.collect::<Result<_>>()?
+    };
+    for email in emails.iter().filter(|e| !allowed(&e.to_ascii_lowercase())) {
+        revoke_email(db, email)?;
+    }
+    Ok(())
+}
+
 pub fn list_grants(db: &Db) -> Result<Vec<Grant>> {
     list_grants_at(db, jiff::Timestamp::now().as_millisecond())
 }

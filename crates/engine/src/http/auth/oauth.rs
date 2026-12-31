@@ -19,11 +19,14 @@ use url::Url;
 use super::clients::{self, redirect_registered};
 use super::store::{self, Pending, TokenPair};
 use super::{Inner, limit, pages};
-use crate::http::body::{self, BodyError};
+use crate::http::body::{self, BodyError, is_type};
 
 const SCOPES: [&str; 2] = ["mcp", "offline_access"];
 const MAX_FORM: usize = 32 * 1024;
 const MAX_STATE: usize = 4096;
+/// Requests of people not signed in whose bodies may be on their way at once: a slow sender holds one of
+/// these and not one of the server's connections for each request it starts.
+pub(super) const MAX_OPEN_BODIES: usize = 32;
 
 pub(super) struct Server {
     pub issuer: String,
@@ -81,6 +84,14 @@ fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
     json_response(status, &body, "no-store")
 }
 
+fn busy() -> Response {
+    oauth_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "temporarily_unavailable",
+        "too many requests at once; try again",
+    )
+}
+
 fn internal(error: impl std::fmt::Display) -> Response {
     tracing::error!("signing in failed: {error}");
     oauth_error(
@@ -121,14 +132,6 @@ async fn server_metadata(State(inner): State<Arc<Inner>>) -> Response {
         "scopes_supported": SCOPES,
     });
     json_response(StatusCode::OK, &body, "public, max-age=300")
-}
-
-fn is_type(headers: &HeaderMap, essence: &str) -> bool {
-    headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(';').next())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case(essence))
 }
 
 /// Form or query fields. A name given twice counts as not given.
@@ -182,18 +185,22 @@ async fn register(
 ) -> Response {
     inner.tick();
     let peer = peer.map(|Extension(ConnectInfo(peer))| peer.ip());
-    if let Some(address) = limit::address(peer, &headers)
-        && !inner.registrations.admit(address, (inner.clock)())
-    {
+    let address = limit::address(peer, &headers);
+    if !inner.registrations.admit(address, (inner.clock)()) {
         return oauth_error(
             StatusCode::TOO_MANY_REQUESTS,
             "temporarily_unavailable",
             "too many registrations from this address; try again later",
         );
     }
-    let bytes = match body::read(body, MAX_FORM, body::SHORT).await {
-        Ok(bytes) => bytes,
-        Err(error) => return unreadable(error),
+    let bytes = {
+        let Ok(_place) = inner.open_bodies.try_acquire() else {
+            return busy();
+        };
+        match body::read(body, MAX_FORM, body::SHORT).await {
+            Ok(bytes) => bytes,
+            Err(error) => return unreadable(error),
+        }
     };
     let request: Value = if is_type(&headers, "application/json") && !bytes.is_empty() {
         match serde_json::from_slice(&bytes) {
@@ -373,7 +380,9 @@ async fn authorize(State(inner): State<Arc<Inner>>, headers: HeaderMap, uri: Uri
         })
         .unwrap_or_default();
     pages::consent(&pages::Consent {
-        client_name: &client.name,
+        client_name: &clients::plain(&client.name),
+        published_by: clients::published_by(client_id).as_deref(),
+        to_this_computer: clients::returns_to_this_computer(redirect_uri),
         redirect_host: &redirect_host,
         server_host: &server.host,
         email: &email,
@@ -460,7 +469,13 @@ async fn token(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Body) 
     let Some(server) = &inner.server else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let form = match form(&headers, body).await {
+    let read = {
+        let Ok(_place) = inner.open_bodies.try_acquire() else {
+            return busy();
+        };
+        form(&headers, body).await
+    };
+    let form = match read {
         Ok(form) => form,
         Err(response) => return response,
     };

@@ -65,7 +65,7 @@ pub(crate) async fn handle(
             "Not Acceptable: Client must accept both application/json and text/event-stream",
         );
     }
-    if !text(header::CONTENT_TYPE).contains("application/json") {
+    if !body::is_type(&headers, "application/json") {
         return refuse(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             -32000,

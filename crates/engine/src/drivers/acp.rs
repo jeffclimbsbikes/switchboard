@@ -153,7 +153,7 @@ impl Handshake<'_> {
                 json!({
                     "protocolVersion": 1,
                     "clientCapabilities": {"elicitation": {"form": {}}},
-                    "clientInfo": {"name": "switchboard", "version": "0.1.0"},
+                    "clientInfo": {"name": "switchboard", "version": crate::VERSION},
                 }),
                 Expect::Reply,
             )

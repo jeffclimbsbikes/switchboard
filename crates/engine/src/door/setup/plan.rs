@@ -52,7 +52,8 @@ impl Platform {
         self.sockets().join(self.door_account()).join("door.sock")
     }
 
-    fn program(self) -> &'static Path {
+    /// The copy that the service runs, which belongs to root.
+    pub fn program(self) -> &'static Path {
         Path::new(match self {
             Self::Linux => "/usr/local/libexec/switchboard-door",
             Self::Mac => "/Library/PrivilegedHelperTools/switchboard-door",

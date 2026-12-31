@@ -86,6 +86,15 @@ impl Caller {
     pub fn can_see(&self, owner: Option<&str>) -> bool {
         self.program.is_none() || owner == self.owner_tag().as_deref()
     }
+
+    /// Whether a session is this caller's to use: its own, and for a program still on an agent and in a
+    /// workspace it is allowed.
+    pub fn may_use(&self, owner: Option<&str>, agent: &str, workspace: &str) -> bool {
+        self.can_see(owner)
+            && self.program.as_ref().is_none_or(|p| {
+                p.agents.iter().any(|a| a == agent) && p.workspaces.iter().any(|w| w == workspace)
+            })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

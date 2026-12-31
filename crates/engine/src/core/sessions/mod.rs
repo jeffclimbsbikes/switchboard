@@ -419,7 +419,7 @@ impl Core for SessionManager {
         let mut report = RefreshReport::default();
         let rows = self.0.store.read(|rows| rows.list(None))?;
         for row in rows {
-            if row.state == SessionState::Closed || !caller.can_see(row.owner.as_deref()) {
+            if row.state == SessionState::Closed || !row.open_to(caller) {
                 continue;
             }
             let not_running = "no process running; it starts fresh on the next send";

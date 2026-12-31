@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::leftovers::AgentProcess;
+use crate::api::Caller;
 use crate::api::{Error, ErrorCode};
 use crate::db::Db;
 use crate::drivers::DriverEvent;
@@ -113,6 +114,12 @@ pub struct SessionRow {
     /// A restart cut the session's work short; it is continued by the next start or message.
     pub carry_on: bool,
     pub usage: UsageTotals,
+}
+
+impl SessionRow {
+    pub fn open_to(&self, caller: &Caller) -> bool {
+        caller.may_use(self.owner.as_deref(), &self.agent, &self.workspace)
+    }
 }
 
 pub struct NewSession<'a> {

@@ -13,8 +13,8 @@ jobs:
     environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The tag is the version in package.json
-        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+      - name: The tag is the version in Cargo.toml
+        run: test "$GITHUB_REF_NAME" = "v$(packaging/version.sh)"
       - name: The secrets are set
         # Only whether each one is there, so no secret reaches this job.
         env:
@@ -45,9 +45,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -56,14 +53,11 @@ jobs:
           key: cargo-linux-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: rustup toolchain install
       - run: cargo test --locked
-      - run: cargo build --release --locked
-      - run: npm ci
-      - run: npm run check
       - run: packaging/linux/make-tarball.sh arm64 out && packaging/linux/make-tarball.sh x86_64 out
       - name: Black-box tests against the package
         run: |
           mkdir installed && tar -xzf out/*-linux-x86_64.tar.gz -C installed --strip-components=1
-          SWITCHBOARD_BIN=installed/bin/switchboard npm run test:blackbox
+          SWITCHBOARD_BIN="$PWD/installed/bin/switchboard" cargo test --locked -p blackbox --test blackbox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -71,14 +65,26 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+  linux-test:
+    needs: linux
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, platform: amd64, os: ubuntu-latest }
+          - { arch: arm64, platform: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+      - run: packaging/linux/smoke-images.sh ./*-linux-${{ matrix.arch }}.tar.gz ${{ matrix.platform }} debian:11 ubuntu:20.04 fedora:latest
+
   mac-build:
     needs: preflight
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -86,11 +92,9 @@ jobs:
             ~/.cargo/git
           key: cargo-mac-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: rustup toolchain install
-      - run: cargo build --release --locked
-      - run: npm ci
       - run: swift test --package-path macos
       - run: packaging/engine.sh darwin-arm64 out
-      - run: macos/build.sh --engine out/engine --node out/node --claude out/switchboard-claude --licences out/licences --no-sign
+      - run: macos/build.sh --engine out/switchboard --licences out/licences --no-sign
       - run: tar -czf app.tar.gz -C macos/dist Switchboard.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -99,7 +103,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  # The only job that reads the certificate. It runs nothing from npm or cargo.
+  # The only job that reads the certificate. It runs nothing from outside this repository.
   mac-sign:
     needs: mac-build
     runs-on: macos-26
@@ -134,7 +138,7 @@ jobs:
           security list-keychains -d user -s "$keychain"
           SIGN_IDENTITY=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
           export SIGN_IDENTITY NOTARY_KEY=$work/notary.p8
-          # Away from the checkout: the build ran code from npm, so what it hands over must not replace a script here.
+          # Away from the checkout: the build ran code from crates, so what it hands over must not replace a script here.
           mkdir "$work/app"
           tar -xzf "$RUNNER_TEMP/unsigned/app.tar.gz" -C "$work/app" Switchboard.app
           packaging/macos/release.sh "$work/app/Switchboard.app" "Switchboard-${GITHUB_REF_NAME#v}.dmg"
@@ -150,9 +154,6 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mac
@@ -162,14 +163,14 @@ jobs:
           ditto /tmp/image/Switchboard.app /Applications/Switchboard.app
           hdiutil detach -quiet /tmp/image
           spctl --assess --type execute --verbose /Applications/Switchboard.app
-      - run: npm ci
+      - run: rustup toolchain install
       - name: Black-box tests against the signed app
-        run: npm run test:blackbox
+        run: cargo test --locked -p blackbox --test blackbox
         env:
-          SWITCHBOARD_BIN: /Applications/Switchboard.app/Contents/MacOS/switchboard-engine
+          SWITCHBOARD_BIN: /Applications/Switchboard.app/Contents/Helpers/switchboard
 
   publish:
-    needs: [linux, mac-test]
+    needs: [linux-test, mac-test]
     runs-on: ubuntu-latest
     environment: release
     permissions:

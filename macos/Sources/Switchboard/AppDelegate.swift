@@ -55,9 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     override init() {
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         log = URL(filePath: home).appending(path: "Library/Logs/Switchboard/engine.log")
-        let launcher = Bundle.main.bundleURL.appending(path: "Contents/MacOS/switchboard-engine")
+        let engine = Bundle.main.bundleURL.appending(path: "Contents/Helpers/switchboard")
         model = AppModel(.init(
-            cli: EngineCLI(executable: launcher),
+            cli: EngineCLI(executable: engine),
             engine: ServiceItem.engine(),
             menuBarApp: ServiceItem.menuBarApp(),
             defaults: .standard,

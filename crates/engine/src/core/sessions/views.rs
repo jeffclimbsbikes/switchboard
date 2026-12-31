@@ -117,14 +117,14 @@ impl Shared {
         let found = self
             .store
             .read(|rows| rows.get(name))?
-            .filter(|row| caller.can_see(row.owner.as_deref()));
+            .filter(|row| row.open_to(caller));
         if let Some(row) = found {
             return Ok(row);
         }
         let rows = self.store.read(|rows| rows.list(None))?;
         let others: Vec<String> = rows
             .into_iter()
-            .filter(|row| caller.can_see(row.owner.as_deref()))
+            .filter(|row| row.open_to(caller))
             .map(|row| row.name)
             .collect();
         Err(not_found(name, &others))
@@ -275,7 +275,7 @@ impl Shared {
             Ok(rows
                 .list(state)?
                 .into_iter()
-                .filter(|row| caller.can_see(row.owner.as_deref()))
+                .filter(|row| row.open_to(caller))
                 .map(|row| SessionSummary {
                     view: view_of(&row, queues.get(&row.name).copied().unwrap_or(0)),
                     subagents: Some(subagents.get(&row.name).copied().unwrap_or_default()),
@@ -297,7 +297,7 @@ impl Shared {
         let draining = self.lock().draining;
         let (rows, sessions) = or_empty(self.store.read(|rows| {
             let mut all = rows.list(None)?;
-            all.retain(|row| caller.can_see(row.owner.as_deref()));
+            all.retain(|row| row.open_to(caller));
             let sessions = Dashboard::new(rows, live, caller)?.sessions(&all)?;
             Ok((all, sessions))
         }));

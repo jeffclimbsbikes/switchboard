@@ -35,6 +35,11 @@ below. MCP, dashboard, control socket and link server only ever see a `Core`.
   wrong person or in the wrong place: `run_as` and `host` on agents, `host` on workspaces, `[users]`, `[[peers]]`,
   `[peer_server]`, `user` on a machine client.
 - `peers import` is gone. `http.enabled = false` is always allowed.
+- A state directory open to others is closed (0700). A config that others can change, or a token file they can read
+  or change, is refused; both must belong to the engine's account or root.
+- `login = "dev"` needs a loopback `public_url`, if it has one. Without a login, no other site's page is accepted.
+- A refresh token is good for another 30 days each time it is used; there is no final end. Removing someone in
+  Cloudflare does not end their tokens; taking them out of `allow` (or the door's `[people]`) does, for good.
 
 ## Rules for the code
 

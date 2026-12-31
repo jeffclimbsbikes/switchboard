@@ -23,14 +23,15 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use subtle::ConstantTimeEq;
-use tokio::io::AsyncReadExt;
+use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::api::{Caller, Program};
 use crate::config::{Auth, MachineClient};
 use crate::db::Db;
 use crate::fetch::{Fetch, HttpsFetch};
-pub use store::{Grant, list_grants, revoke_all, revoke_email};
+use crate::files;
+pub use store::{Grant, list_grants, revoke_all, revoke_email, revoke_others};
 
 /// Whether this person may sign in. Emails arrive lower-cased.
 pub type Allowed = Arc<dyn Fn(&str) -> bool + Send + Sync>;
@@ -86,6 +87,7 @@ pub(crate) struct Inner {
     clock: Clock,
     swept: AtomicI64,
     registrations: limit::PerAddress,
+    open_bodies: Semaphore,
 }
 
 impl Inner {
@@ -122,18 +124,18 @@ impl Inner {
             return None;
         }
         for (name, client) in &self.machine_clients {
-            let Ok(file) = tokio::fs::File::open(&client.token_file).await else {
-                continue;
+            let file = client.token_file.clone();
+            let read = tokio::task::spawn_blocking(move || {
+                files::read_guarded(&file, files::Kind::Token, MAX_TOKEN_FILE)
+            });
+            let held = match read.await {
+                Ok(Ok(held)) => held,
+                Ok(Err(error)) => {
+                    tracing::warn!("machine client {name}: {error:#}");
+                    continue;
+                }
+                Err(_) => continue,
             };
-            let mut held = String::new();
-            if file
-                .take(MAX_TOKEN_FILE)
-                .read_to_string(&mut held)
-                .await
-                .is_err()
-            {
-                continue;
-            }
             let want = held.trim().as_bytes();
             if want.len() >= MIN_MACHINE_TOKEN && bool::from(want.ct_eq(token.as_bytes())) {
                 return Some(Program {
@@ -318,6 +320,7 @@ impl SignIn {
             clock: outside.clock,
             swept: AtomicI64::new(0),
             registrations: limit::PerAddress::default(),
+            open_bodies: Semaphore::new(oauth::MAX_OPEN_BODIES),
         })))
     }
 

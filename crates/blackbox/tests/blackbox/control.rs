@@ -163,7 +163,15 @@ async fn status_has_the_fixtures_shape_and_counts_nothing_on_a_fresh_engine() {
 async fn the_dashboard_link_uses_public_url_when_there_is_one() {
     let sandbox = Sandbox::new();
     sandbox
-        .sign_in_server(json!({ "public_url": "https://switchboard.example.com/" }))
+        .server(json!({
+            "public_url": "https://switchboard.example.com/",
+            "auth": {
+                "login": "cloudflare-access",
+                "team": "example",
+                "aud": "aud",
+                "allow": ["alex@example.com"],
+            },
+        }))
         .await;
     listening(&sandbox.socket()).await;
     assert_eq!(
@@ -564,7 +572,7 @@ async fn a_service_does_not_wait_for_a_shell_that_hangs_and_looks_in_the_usual_p
     let proc = serve_as_service(&sandbox, &shell).await;
     assert!(began.elapsed() < Duration::from_secs(20));
     assert_eq!(checks(&sandbox).await["agents"][0]["executable"], tool);
-    // The Mac app's launcher sends a service's output to a log file.
+    // On a Mac a service's output goes to a log file.
     let log = sandbox.at("home/Library/Logs/Switchboard/engine.log");
     let said = std::fs::read_to_string(log).unwrap_or_else(|_| proc.stderr());
     assert!(said.contains("login shell"), "{said}");

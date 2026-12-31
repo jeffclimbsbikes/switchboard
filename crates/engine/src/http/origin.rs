@@ -19,6 +19,8 @@ const CLIENT_ORIGINS: [&str; 2] = ["https://claude.ai", "https://claude.com"];
 pub(super) struct Ours {
     listen: SocketAddr,
     public: Option<Url>,
+    /// With nobody signing in, another site has no business here at all.
+    signs_in: bool,
 }
 
 /// The one value of a header; `Err` when it is repeated or not text.
@@ -45,8 +47,9 @@ fn authority(text: &str) -> Option<(String, Option<u16>)> {
 }
 
 impl Ours {
-    pub fn new(listen: SocketAddr, public_url: Option<&str>) -> Arc<Self> {
+    pub fn new(listen: SocketAddr, public_url: Option<&str>, signs_in: bool) -> Arc<Self> {
         Arc::new(Self {
+            signs_in,
             listen,
             public: public_url.and_then(|u| Url::parse(u).ok()),
         })
@@ -76,7 +79,7 @@ impl Ours {
     fn origin_allowed(&self, origin: &str, host: &str, path: &str) -> bool {
         let for_clients =
             matches!(path, "/mcp" | "/register" | "/token") || path.starts_with("/.well-known/");
-        if for_clients && CLIENT_ORIGINS.contains(&origin) {
+        if self.signs_in && for_clients && CLIENT_ORIGINS.contains(&origin) {
             return true;
         }
         let Ok(url) = Url::parse(origin) else {

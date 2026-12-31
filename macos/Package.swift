@@ -7,7 +7,6 @@ let package = Package(
     targets: [
         .target(name: "SwitchboardKit"),
         .executableTarget(name: "Switchboard", dependencies: ["SwitchboardKit"]),
-        .executableTarget(name: "switchboard-engine"),
-        .testTarget(name: "SwitchboardKitTests", dependencies: ["SwitchboardKit", "switchboard-engine"]),
+        .testTarget(name: "SwitchboardKitTests", dependencies: ["SwitchboardKit"]),
     ]
 )

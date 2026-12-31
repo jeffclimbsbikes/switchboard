@@ -21,15 +21,14 @@ use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use serde_json::json;
 use tokio::net::UnixStream;
-use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::timeout;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tracing::warn;
 
 use super::EMAIL_HEADER;
-use super::people::{Full, Pass, People};
+use super::people::{Pass, People};
+use super::room::{Place, Seat};
 use super::sign_in::SignIn;
-use super::wire::Hangup;
 use crate::api::Caller;
 
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
@@ -122,26 +121,31 @@ impl Door {
             }) => self.people.enter(email),
             _ => None,
         };
-        match pass {
-            // Signing in checked the same list, so this is someone who was removed a moment ago.
-            None => StatusCode::UNAUTHORIZED.into_response(),
-            Some(Err(Full)) => Trouble::Full.answer(&parts, way),
-            Some(Ok(pass)) => {
-                let shown = parts.clone();
-                self.forward(pass, parts, body)
-                    .await
-                    .unwrap_or_else(|trouble| trouble.answer(&shown, way))
-            }
-        }
+        // Signing in checked the same list, so without a pass it is someone who was removed a moment ago.
+        let Some(pass) = pass else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        let Some(seat) = parts.extensions.get::<Seat>().cloned() else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let Ok(place) = seat.claim(&pass.person.email) else {
+            return Trouble::Full.answer(&parts, way);
+        };
+        let shown = parts.clone();
+        self.forward(pass, seat, place, parts, body)
+            .await
+            .unwrap_or_else(|trouble| trouble.answer(&shown, way))
     }
 
-    async fn forward(&self, pass: Pass, parts: Parts, body: Body) -> Result<Response, Trouble> {
-        let Pass {
-            person,
-            ended,
-            place,
-        } = pass;
-        let hangup = parts.extensions.get::<Hangup>().cloned();
+    async fn forward(
+        &self,
+        pass: Pass,
+        seat: Seat,
+        place: Place,
+        parts: Parts,
+        body: Body,
+    ) -> Result<Response, Trouble> {
+        let Pass { person, ended } = pass;
         let uid = person.uid.ok_or(Trouble::Away)?;
         let request = self.for_engine(&person.email, parts, body)?;
         let stream = connect(&person.socket, uid).await.map_err(|refusal| {
@@ -169,11 +173,7 @@ impl Door {
             tokio::select! {
                 _ = connection => {}
                 () = over.cancelled() => {}
-                () = removed.cancelled() => {
-                    if let Some(Hangup(client)) = hangup {
-                        client.cancel();
-                    }
-                }
+                () = removed.cancelled() => seat.hang_up(),
             }
         });
         let guard = open.drop_guard();
@@ -243,7 +243,7 @@ fn without_secrets(mut headers: HeaderMap) -> HeaderMap {
 fn from_engine(
     answer: http::Response<Incoming>,
     open: DropGuard,
-    place: OwnedSemaphorePermit,
+    place: Place,
     ended: CancellationToken,
 ) -> Result<Response, Trouble> {
     let (parts, body) = answer.into_parts();
@@ -300,7 +300,7 @@ struct Answer {
     body: Incoming,
     ended: CancellationToken,
     _open: DropGuard,
-    _place: OwnedSemaphorePermit,
+    _place: Place,
 }
 
 impl HttpBody for Answer {
@@ -396,7 +396,7 @@ impl Trouble {
             ),
         };
         let no_store = [(header::CACHE_CONTROL, "no-store")];
-        match way {
+        let mut answer = match way {
             Way::Mcp => {
                 let error = json!({ "code": -32000, "message": message });
                 let body = json!({ "jsonrpc": "2.0", "error": error, "id": null });
@@ -407,6 +407,12 @@ impl Trouble {
                 (status, no_store, Json(body)).into_response()
             }
             Way::Dashboard => (status, no_store, format!("{message}\n")).into_response(),
+        };
+        if matches!(self, Self::Full) {
+            answer
+                .headers_mut()
+                .insert(header::CONNECTION, HeaderValue::from_static("close"));
         }
+        answer
     }
 }

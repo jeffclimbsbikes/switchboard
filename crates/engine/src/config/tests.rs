@@ -445,3 +445,41 @@ fn the_example_config_parses_as_shipped_and_with_everything_on() {
     assert!(matches!(c.auth, Auth::CloudflareAccess { .. }));
     assert!(c.usage.ollama_key_env.is_some() && c.artificial_analysis_key_env.is_some());
 }
+
+#[test]
+fn an_address_others_can_reach_needs_a_real_login() {
+    let dev = "[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\"";
+    let at = |url: &str| with(&format!("public_url = \"{url}\""), dev);
+    for url in [
+        "http://127.0.0.1:8787",
+        "http://localhost:8787",
+        "http://[::1]:8787",
+    ] {
+        at(url).unwrap();
+    }
+    for url in [
+        "https://switchboard.example.com",
+        "http://192.168.1.20:8787",
+        "http://localhost.example.com",
+    ] {
+        let error = at(url).unwrap_err().to_string();
+        assert!(error.contains("lets in everyone"), "{url}: {error}");
+        says(
+            &refused(&format!("public_url = \"{url}\""), ""),
+            "lets in everyone",
+        );
+    }
+}
+
+#[test]
+fn a_config_others_can_change_is_not_used() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.toml");
+    std::fs::write(&file, "owner = \"alex@example.com\"\n").unwrap();
+    for bits in [0o666, 0o646] {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(bits)).unwrap();
+        let error = format!("{:#}", load(&file).unwrap_err());
+        assert!(error.contains("chmod go-w"), "{error}");
+    }
+}

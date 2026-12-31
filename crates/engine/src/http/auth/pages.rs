@@ -70,6 +70,10 @@ pub(super) struct Consent<'a> {
     pub client_name: &'a str,
     pub redirect_host: &'a str,
     pub server_host: &'a str,
+    /// The host describing a client that is known by a URL.
+    pub published_by: Option<&'a str>,
+    /// Whether the answer goes to a program on the computer the person is using.
+    pub to_this_computer: bool,
     pub email: &'a str,
     pub pending: &'a str,
     pub csrf: &'a str,
@@ -81,16 +85,25 @@ pub(super) fn consent(v: &Consent) -> Response {
     } else {
         v.client_name
     };
-    let detail = if !v.client_name.is_empty() && v.client_name != v.redirect_host {
-        format!(
-            "<p class=\"muted\">Returns to <code>{}</code></p>",
-            escape(v.redirect_host)
-        )
-    } else {
-        String::new()
-    };
+    let mut detail = String::new();
+    if let Some(host) = v.published_by {
+        detail += &format!(
+            "<p class=\"muted\">Described by <code>{}</code></p>",
+            escape(host)
+        );
+    }
+    detail += &format!(
+        "<p class=\"muted\">Returns to <code>{}</code>{}</p>",
+        escape(v.redirect_host),
+        if v.to_this_computer {
+            ", a program on the computer you are using now. Any program there could be asking."
+        } else {
+            ""
+        }
+    );
     let body = format!(
         "<h1>Allow {} to use switchboard on {}?</h1>
+<p>If you allow it, this program can run agents as you on the computer that runs switchboard.</p>
 <p>Signed in as <strong>{}</strong></p>{detail}
 <form method=\"post\" action=\"/authorize\">
 <input type=\"hidden\" name=\"pending\" value=\"{}\"><input type=\"hidden\" name=\"csrf\" value=\"{}\">

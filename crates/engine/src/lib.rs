@@ -13,6 +13,7 @@ pub mod engine;
 #[path = "../examples/support/find.rs"]
 mod fakes;
 pub mod fetch;
+pub mod files;
 pub mod http;
 pub mod link;
 pub mod mcp;

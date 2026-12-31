@@ -5,7 +5,8 @@ use std::fs::{File, Permissions};
 use std::io;
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::pin::Pin;
+use std::task::{Context as Task, Poll, ready};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
@@ -15,28 +16,23 @@ use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rustix::fs::{FlockOperation, flock};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 use tracing::warn;
 
 use super::config::{self, Listen};
+use super::room::{Room, Seat};
+use crate::http::Unstalled;
 
-/// Connections at once, whoever they are from.
-const CONNECTIONS: usize = 1024;
 /// How long a connection may take to send a request's headers, or stay open between requests. More than the 90 s
 /// after which `cloudflared` lets go of an idle one, so it never sends into one that is just being closed.
 const HEADERS_WITHIN: Duration = Duration::from_secs(100);
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 /// What requests still running get when the program stops.
 const LAST_REQUESTS: Duration = Duration::from_secs(5);
-
-/// In every request: cancelling it drops the connection the request came in on, whatever state it is in.
-#[derive(Debug, Clone)]
-pub struct Hangup(pub CancellationToken);
 
 /// A Unix socket every account can connect to. Whoever listens decides whom to answer.
 pub struct OpenSocket {
@@ -133,28 +129,19 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 pub type Stream = Box<dyn Io>;
 
 /// Serves the connections `accept` gives, each with its own app, until `stop`. `None` is one it turned away.
-pub async fn serve<F, Fut>(accept: F, stop: CancellationToken)
+pub async fn serve<F, Fut>(accept: F, room: Room, stop: CancellationToken)
 where
     F: Fn() -> Fut,
     Fut: Future<Output = io::Result<Option<(Stream, Router)>>>,
 {
-    let places = Arc::new(Semaphore::new(CONNECTIONS));
     let mut open = JoinSet::new();
     loop {
-        let next = async {
-            let place = places.clone().acquire_owned().await.ok();
-            (accept().await, place)
-        };
         tokio::select! {
             () = stop.cancelled() => break,
             Some(_) = open.join_next() => {}
-            (accepted, place) = next => match accepted {
+            accepted = accept() => match accepted {
                 Ok(Some((stream, app))) => {
-                    let stop = stop.clone();
-                    open.spawn(async move {
-                        connection(stream, app, stop).await;
-                        drop(place);
-                    });
+                    open.spawn(connection(stream, app, room.clone(), stop.clone()));
                 }
                 Ok(None) => {}
                 Err(e) => {
@@ -167,31 +154,72 @@ where
     while open.join_next().await.is_some() {}
 }
 
-async fn connection(stream: Stream, app: Router, stop: CancellationToken) {
-    let hangup = Hangup(CancellationToken::new());
+async fn connection(stream: Stream, app: Router, room: Room, stop: CancellationToken) {
+    let arrived = room.arrive();
+    let seat = arrived.seat();
     let service = service_fn(|request: http::Request<Incoming>| {
         let app = app.clone();
         let mut request = request.map(Body::new);
-        request.extensions_mut().insert(hangup.clone());
+        request.extensions_mut().insert(seat.clone());
         async move { Ok::<_, Infallible>(app.oneshot(request).await.unwrap_or_else(|e| match e {})) }
     });
+    let io = Watched {
+        io: Unstalled::new(stream),
+        seat: seat.clone(),
+    };
     let connection = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(HEADERS_WITHIN)
         .max_header_size(MAX_HEADER_BYTES)
-        .serve_connection(TokioIo::new(stream), service);
+        .serve_connection(TokioIo::new(io), service);
     tokio::pin!(connection);
     tokio::select! {
         _ = connection.as_mut() => {}
-        () = hangup.0.cancelled() => {}
+        () = seat.hung_up() => {}
         () = stop.cancelled() => {
             connection.as_mut().graceful_shutdown();
             tokio::select! {
                 _ = connection => {}
-                () = hangup.0.cancelled() => {}
+                () = seat.hung_up() => {}
                 () = tokio::time::sleep(LAST_REQUESTS) => {}
             }
         }
+    }
+}
+
+/// Tells the room when an answer has left. hyper only flushes the stream once nothing is left in its own buffer.
+struct Watched {
+    io: Unstalled<Stream>,
+    seat: Seat,
+}
+
+impl AsyncRead for Watched {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Task<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Watched {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Task<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Task<'_>) -> Poll<io::Result<()>> {
+        ready!(Pin::new(&mut self.io).poll_flush(cx))?;
+        self.seat.written();
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Task<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
     }
 }
 
