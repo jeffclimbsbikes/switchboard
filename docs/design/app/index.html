@@ -8,13 +8,13 @@
 <meta name="trove:stat" content="Status: 0.1.0 out, next part proposed">
 <meta name="trove:stat" content="Steps: 9">
 <meta name="trove:stat" content="Platforms: Mac and Linux">
-<link rel="stylesheet" href="style.css?v=be82f6eb">
+<link rel="stylesheet" href="style.css?v=4682141d">
 </head>
 <body>
 <header class="top" id="header" data-trove-id="header">
   <p class="eyebrow">Design doc · 0.1.0 is out, connecting machines is proposed · as of 2026-12-31</p>
   <h1>Switchboard: one command to install, always running</h1>
-  <p class="lede">One command installs switchboard as a signed app on a Mac or a background service on Linux. It starts when you log in, comes back after a crash and stays small. On a Mac, the menu bar shows what your agents are doing and which one needs you. <b>New here:</b> <a href="#setup">setup in the terminal</a>, <a href="#machines">connecting machines</a> and <a href="#dashboard">a native dashboard</a>.</p>
+  <p class="lede">One command installs switchboard as a signed app on a Mac or a background service on Linux. It starts when you log in, comes back after a crash and stays small. On a Mac, the menu bar shows what your agents are doing and which one needs you. <b>New here:</b> <a href="#setup">setup in the terminal</a>, <a href="#machines">connecting machines</a>, <a href="#dashboard">a native dashboard</a> and <a href="#people">sharing machines with other people</a>.</p>
   <ul class="chips" aria-label="Legend">
     <li><span class="dot strong"></span><b>Core</b> the menu bar app and the engine</li>
     <li><span class="dot soft"></span><b>Building block</b> small parts around the core</li>
@@ -33,6 +33,7 @@
     <li><a href="#setup">Setup</a></li>
     <li><a href="#machines">Machines</a></li>
     <li><a href="#dashboard">Dashboard</a></li>
+    <li><a href="#people">People</a></li>
     <li><a href="#staying-up">Staying up</a></li>
     <li><a href="#upgrade">Upgrade</a></li>
     <li><a href="#release">Release</a></li>
@@ -51,38 +52,43 @@
 <ul class="points">
   <li><b>One app</b> holds the menu bar app and the engine. macOS shows both under one name.</li>
   <li>Claude connects to the engine, which starts the Claude Code or OpenCode already on the machine.</li>
-  <li>Settings live in <code>config.toml</code>. The app writes it only on first run, when none exists.</li>
+  <li>Settings live in <code>config.toml</code>. Setup writes the first one.</li>
+  <li>It can also connect to a main switchboard on another machine (<a href="#machines">section 5</a>, proposed).</li>
 </ul>
 <figure id="fig-overview" data-trove-id="fig-overview" data-trove-label="Overview diagram">
-  <a class="full" href="diagrams/01-overview.svg?v=89ef8124" target="_blank" rel="noopener"><img src="diagrams/01-overview.svg?v=89ef8124" width="1114" height="1222" alt="Clients connect to the engine inside Switchboard.app. launchd starts the engine, which runs Claude Code and OpenCode and reads your config and state."></a>
-  <figcaption><b>Figure 1.</b> The strong cards are what switchboard ships. Agents are never bundled. From the spec, as of 2026-12-30. <a href="diagrams/01-overview.svg?v=89ef8124" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/01-overview.d2?v=e61e17fd" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/01-overview.svg?v=b38ec3cb" target="_blank" rel="noopener"><img src="diagrams/01-overview.svg?v=b38ec3cb" width="1115" height="1222" alt="Claude and a main switchboard connect to the engine inside Switchboard.app. launchd starts the engine, which runs Claude Code and OpenCode and reads your config and state."></a>
+  <figcaption><b>Figure 1.</b> The strong cards are what switchboard ships. Agents are never bundled. Dashed is proposed. As of 2026-12-31. <a href="diagrams/01-overview.svg?v=b38ec3cb" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/01-overview.d2?v=4671a580" download>Edit source</a></figcaption>
 </figure>
 </section>
 
 <section id="full-disk-access" data-trove-id="full-disk-access" data-trove-label="Full Disk Access">
 <h2><span class="n">2</span>Whose name gets Full Disk Access?</h2>
 <ul class="points">
-  <li>Today the switch in System Settings says <b>node</b>, the name of a bare copy of Node.</li>
-  <li>With the app it says <b>Switchboard</b>.</li>
+  <li>Before the app, the switch in System Settings said <b>node</b>, the name of a bare copy of Node.</li>
+  <li>Now it says <b>Switchboard</b>.</li>
   <li><b>Proven with a small test app:</b> new and resumed Claude Code sessions read Messages, and a changed build kept the permission.</li>
-  <li><b>Not tested:</b> a reboot, the final app.</li>
+  <li><b>Not tested yet:</b> a reboot, and reading Messages with the released app.</li>
 </ul>
 <figure id="fig-full-disk-access" data-trove-id="fig-full-disk-access" data-trove-label="Full Disk Access diagram">
-  <a class="full" href="diagrams/02-full-disk-access.svg?v=b8ddd7af" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=b8ddd7af" width="1291" height="288" alt="Two rows compare the chain from launchd to Messages, today and with the app. In both, the last step works."></a>
-  <figcaption><b>Figure 2.</b> Tested on an Apple silicon Mac with macOS 27.3 and a small signed test app. From the spec, as of 2026-12-30. <a href="diagrams/02-full-disk-access.svg?v=b8ddd7af" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=c788e023" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/02-full-disk-access.svg?v=741d855e" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=741d855e" width="1291" height="288" alt="Two rows compare the chain from launchd to Messages, before and with the app. In both, the last step works."></a>
+  <figcaption><b>Figure 2.</b> Tested on an Apple silicon Mac with macOS 27.3 and a small signed test app, 2026-12-30. <a href="diagrams/02-full-disk-access.svg?v=741d855e" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=a394648b" download>Edit source</a></figcaption>
 </figure>
 </section>
 
 <section id="screens" data-trove-id="screens" data-trove-label="Screens">
-<h2><span class="n">3</span>What will I see, and what feeds it?</h2>
+<h2><span class="n">3</span>What does 0.1.0 look like?</h2>
 <ul class="points">
   <li>The <b>menu bar</b> shows which sessions are working and which need an answer.</li>
-  <li>First run checks each step, so you can stop and pick up later.</li>
+  <li>Setup checks each step, so you can stop and pick up later.</li>
   <li>Quitting the menu bar app leaves the engine and its sessions running.</li>
 </ul>
-<figure id="fig-screens" data-trove-id="fig-screens" data-trove-label="Screens diagram">
-  <a class="full" href="diagrams/03-screens.svg?v=6cd04be3" target="_blank" rel="noopener"><img src="diagrams/03-screens.svg?v=6cd04be3" width="1240" height="544" alt="Three mockups: the menu bar menu with three sessions, the four-step first-run window and the settings window."></a>
-  <figcaption><b>Figure 3.</b> Mockups with sample data, from before 0.1.0 was built. From the spec, as of 2026-12-30. <a href="diagrams/03-screens.svg?v=6cd04be3" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/03-screens.svg?v=6cd04be3" download>Edit source</a></figcaption>
+<figure id="fig-screens" data-trove-id="fig-screens" data-trove-label="Screenshots">
+<div class="mocks">
+<div class="mock"><h3>Menu bar</h3><img src="screens/menu.png?v=8dba20ef" width="360" height="328" loading="lazy" alt="The menu bar menu with sessions, one of which needs an answer"></div>
+<div class="mock"><h3>Setup</h3><img src="screens/setup.png?v=70659d32" width="440" height="441" loading="lazy" alt="The setup window with four steps, at the step that turns on running in the background"></div>
+<div class="mock"><h3>Settings</h3><img src="screens/settings.png?v=fe19d932" width="480" height="433" loading="lazy" alt="The settings window"></div>
+</div>
+<figcaption><b>Figure 3.</b> The real app, with sample data. What changes next is in sections 4 to 7.</figcaption>
 </figure>
 </section>
 
@@ -145,6 +151,7 @@
   On the other machine, choose
   "Connect it to another switchboard":
 
+  For      <b>Alex</b>
   Address  <b>homeserver.local</b>
   Code     <span class="code">7F3K-92QM-XD4T</span>
 
@@ -158,7 +165,7 @@
 <b>Address</b><span class="field">homeserver.local</span>
 <b>Code</b><span class="field">7F3K-92QM-XD4T</span>
 <b>Name of this Mac</b><span class="field">mini</span>
-<div class="warn">Anyone who can use homeserver will be able to run agents on this Mac, with the access they have here.</div>
+<div class="warn">Alex will be able to run agents on this Mac from homeserver, with the access they have here. Nobody else can.</div>
 <div class="btns"><div class="btn">Back</div><div class="btn go">Connect</div></div>
 </div></div></div>
 </div>
@@ -178,7 +185,7 @@
   <li>The left side is the map: the main switchboard on top, this Mac marked, the others beside it.</li>
   <li>Machines beside this one show <b>only a name and whether they are online</b>. Their sessions are visible on the main one.</li>
   <li>The menu bar menu closes when it opens a window. ⌘, and ⌘Q work in the windows and are gone from the menu.</li>
-  <li>Phones and Linux keep the web dashboard.</li>
+  <li>The web dashboard stays on the main switchboard, <b>for your phone</b>. On Linux, <code>switchboard status</code> shows the same in the terminal.</li>
 </ul>
 <figure id="fig-dashboard" data-trove-id="fig-dashboard" data-trove-label="Dashboard mockup">
 <div class="mocks wide"><div class="win" style="overflow-x:auto"><div class="bar"><span></span><span></span><span></span><em>Switchboard</em></div>
@@ -202,60 +209,81 @@
 </figure>
 </section>
 
+<section id="people" data-trove-id="people" data-trove-label="People">
+<h2><span class="n">7</span>What if several people share these machines?</h2>
+<ul class="points">
+  <li><b>Everyone signs in as themselves</b> on the main switchboard. The pairing code belongs to the person it was made for.</li>
+  <li><b>One switchboard per computer account.</b> Two people on one Mac each run their own, with their own files and Claude login. The operating system keeps them apart.</li>
+  <li><b>Yours only, unless you share it.</b> The main one shows you your machines. Each machine also checks who is asking against its own list, which starts with just its owner.</li>
+  <li>So both can say <code>mini/claude</code>, and each gets their own.</li>
+  <li><b>One step, no further.</b> A connected machine never passes a request on to another.</li>
+</ul>
+<figure id="fig-people" data-trove-id="fig-people" data-trove-label="People diagram">
+  <a class="full" href="diagrams/08-people.svg?v=151231e0" target="_blank" rel="noopener"><img src="diagrams/08-people.svg?v=151231e0" width="1021" height="463" alt="Alex and Sam sign in to the main switchboard. It reaches Alex's switchboards on two machines only for Alex, and Sam's switchboard on the shared Mac only for Sam."></a>
+  <figcaption><b>Figure 7.</b> Proposed. Dashed lines are paired connections. <a href="diagrams/08-people.svg?v=151231e0" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/08-people.d2?v=d4608cad" download>Edit source</a></figcaption>
+</figure>
+<ul class="points">
+  <li>This is the usual way to do it: one place signs people in and passes on <b>who is asking</b>, never just "the main switchboard asked" (<a href="https://www.rfc-editor.org/rfc/rfc8693">the standard idea is delegation</a>).</li>
+  <li><b>The limit:</b> machines believe the main one about who is asking. Whoever controls it could act as anyone connected to it, so it belongs on a machine you trust.</li>
+  <li>On a Mac, each person must be logged in to their account for their agents to run. It can be in the background, behind someone else's.</li>
+  <li>A switchboard on Linux can still run one agent as another account, so one is enough there.</li>
+</ul>
+</section>
+
 <section id="staying-up" data-trove-id="staying-up" data-trove-label="Staying up">
-<h2><span class="n">7</span>What keeps it running, and when does it stop?</h2>
+<h2><span class="n">8</span>What keeps it running, and when does it stop?</h2>
 <ul class="points">
   <li><b>launchd</b> starts the engine when you log in and restarts it after a crash.</li>
   <li>A restart or upgrade lets turns finish first. New messages queue meanwhile.</li>
   <li>Nothing runs before login. Locking the screen changes nothing.</li>
 </ul>
 <figure id="fig-staying-up" data-trove-id="fig-staying-up" data-trove-label="Staying up diagram">
-  <a class="full" href="diagrams/04-staying-up.svg?v=3b45efac" target="_blank" rel="noopener"><img src="diagrams/04-staying-up.svg?v=3b45efac" width="1301" height="399" alt="Engine states: off, starting, running, finishing up and waiting for approval, with what moves it between them."></a>
-  <figcaption><b>Figure 7.</b> Locking the screen is not a state: the engine keeps running. From the spec, as of 2026-12-30. <a href="diagrams/04-staying-up.svg?v=3b45efac" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=7ed2696a" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener"><img src="diagrams/04-staying-up.svg?v=6fadc4a0" width="1301" height="399" alt="Engine states: off, starting, running, finishing up and waiting for approval, with what moves it between them."></a>
+  <figcaption><b>Figure 8.</b> Locking the screen is not a state: the engine keeps running. <a href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=e7eecc7c" download>Edit source</a></figcaption>
 </figure>
 </section>
 
 <section id="upgrade" data-trove-id="upgrade" data-trove-label="Upgrade">
-<h2><span class="n">8</span>What happens to running work on brew upgrade?</h2>
+<h2><span class="n">9</span>What happens to running work on brew upgrade?</h2>
 <ul class="points">
   <li>The engine gets up to <b>60 seconds</b> to let turns finish.</li>
   <li>Longer turns are cut, marked and carried on after the restart.</li>
-  <li>Reopening and resuming (steps 8 to 11) is the plan. It is not tested yet.</li>
+  <li><b>Tested</b> on a Mac with a signed build: the engine was back in seconds and Claude still knew the conversation.</li>
 </ul>
 <figure id="fig-upgrade" data-trove-id="fig-upgrade" data-trove-label="Upgrade diagram">
-  <a class="full" href="diagrams/05-upgrade.svg?v=899d0d1b" target="_blank" rel="noopener"><img src="diagrams/05-upgrade.svg?v=899d0d1b" width="1315" height="1321" alt="Sequence of eleven steps from brew upgrade to resumed sessions, between you, Homebrew, the menu bar app, launchd, the engine and agents."></a>
-  <figcaption><b>Figure 8.</b> Steps 8 to 11 are how it should work. They are tested in build step 3. From the spec, as of 2026-12-30. <a href="diagrams/05-upgrade.svg?v=899d0d1b" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=2fb65390" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/05-upgrade.svg?v=1a821948" target="_blank" rel="noopener"><img src="diagrams/05-upgrade.svg?v=1a821948" width="1315" height="1321" alt="Sequence of eleven steps from brew upgrade to resumed sessions, between you, Homebrew, the menu bar app, launchd, the engine and agents."></a>
+  <figcaption><b>Figure 9.</b> What happens on a Mac, step by step. <a href="diagrams/05-upgrade.svg?v=1a821948" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=4086cdd6" download>Edit source</a></figcaption>
 </figure>
 </section>
 
 <section id="release" data-trove-id="release" data-trove-label="Release">
-<h2><span class="n">9</span>How does a release get to people?</h2>
+<h2><span class="n">10</span>How does a release get to people?</h2>
 <ul class="points">
   <li>Pushing a <b>version tag</b> runs the checks, builds both packages and publishes them.</li>
   <li>Mac builds are signed and checked by Apple on GitHub's own runners.</li>
   <li>The Homebrew tap updates itself, so one <code>brew install</code> gets the new version.</li>
 </ul>
 <figure id="fig-release" data-trove-id="fig-release" data-trove-label="Release diagram">
-  <a class="full" href="diagrams/06-release.svg?v=3dea8809" target="_blank" rel="noopener"><img src="diagrams/06-release.svg?v=3dea8809" width="1381" height="485" alt="A version tag runs checks, then Mac and Linux builds, a GitHub release and a Homebrew tap that both platforms install from."></a>
-  <figcaption><b>Figure 9.</b> Signing happens only on GitHub-hosted macOS runners. From the spec, as of 2026-12-30. <a href="diagrams/06-release.svg?v=3dea8809" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=d6e645b4" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/06-release.svg?v=eb9d32cb" target="_blank" rel="noopener"><img src="diagrams/06-release.svg?v=eb9d32cb" width="1381" height="485" alt="A version tag runs checks, then Mac and Linux builds, a GitHub release and a Homebrew tap that both platforms install from."></a>
+  <figcaption><b>Figure 10.</b> Signing happens only on GitHub-hosted macOS runners. <a href="diagrams/06-release.svg?v=eb9d32cb" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=57efd242" download>Edit source</a></figcaption>
 </figure>
 </section>
 
 <section id="tests" data-trove-id="tests" data-trove-label="Tests">
-<h2><span class="n">10</span>How do we know the Rust engine is as good?</h2>
+<h2><span class="n">11</span>How do we know the Rust engine is as good?</h2>
 <ul class="points">
   <li><b>Black-box tests</b> start the real program and use only what a client can use.</li>
   <li>Both engines must pass the same suite, including after being killed mid-turn.</li>
   <li>Agents are the <b>real Claude Code and OpenCode</b> on a cheap real model. Tests needing no model run separately, faster.</li>
 </ul>
 <figure id="fig-tests" data-trove-id="fig-tests" data-trove-label="Tests diagram">
-  <a class="full" href="diagrams/07-tests.svg?v=38655c6c" target="_blank" rel="noopener"><img src="diagrams/07-tests.svg?v=38655c6c" width="747" height="836" alt="Black-box tests drive the engine under test through four outside surfaces. The engine runs real Claude Code and OpenCode on a cheap real model, and keeps state on disk."></a>
-  <figcaption><b>Figure 10.</b> The dashed Rust engine comes later. The tests are not written to its insides. No agent is a scripted stand-in. From the spec, as of 2026-12-30. <a href="diagrams/07-tests.svg?v=38655c6c" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=2b5ad100" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/07-tests.svg?v=628e0b12" target="_blank" rel="noopener"><img src="diagrams/07-tests.svg?v=628e0b12" width="747" height="836" alt="Black-box tests drive the engine under test through four outside surfaces. The engine runs real Claude Code and OpenCode on a cheap real model, and keeps state on disk."></a>
+  <figcaption><b>Figure 11.</b> The dashed Rust engine is next. The tests know nothing about its insides. No agent is a scripted stand-in. <a href="diagrams/07-tests.svg?v=628e0b12" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=82afe5f3" download>Edit source</a></figcaption>
 </figure>
 </section>
 
 <section id="give-way" data-trove-id="give-way" data-trove-label="Agents that give way">
-<h2><span class="n">11</span>Agents that give way</h2>
+<h2><span class="n">12</span>Agents that give way</h2>
 <ul class="points">
   <li>An option, <b>off by default</b>, for machines with more important work, such as a local AI model.</li>
   <li>Agents, builds and tests get lower CPU priority. The engine stays normal, so it answers quickly.</li>
@@ -266,7 +294,7 @@
 </section>
 
 <section id="rust" data-trove-id="rust" data-trove-label="Rust engine">
-<h2><span class="n">12</span>The engine moves to Rust now</h2>
+<h2><span class="n">13</span>The engine moves to Rust now</h2>
 <ul class="points">
   <li><b>Why now:</b> pairing and terminal setup would otherwise be written twice.</li>
   <li>First it matches today's engine: it passes the black-box tests, opens an existing database and idles under <b>30 MB</b>. The TypeScript engine uses 83 to 130 MB.</li>
@@ -277,7 +305,7 @@
 </section>
 
 <section id="good-to-know" data-trove-id="good-to-know" data-trove-label="Good to know">
-<h2><span class="n">13</span>Good to know</h2>
+<h2><span class="n">14</span>Good to know</h2>
 <div class="scroll">
 <table>
 <thead><tr><th>Question</th><th>Answer</th></tr></thead>
@@ -296,7 +324,7 @@
 </section>
 
 <section id="build-order" data-trove-id="build-order" data-trove-label="Build order">
-<h2><span class="n">14</span>Build order</h2>
+<h2><span class="n">15</span>Build order</h2>
 <div class="scroll">
 <table>
 <thead><tr><th>Step</th><th>What works at the end</th></tr></thead>
@@ -307,7 +335,7 @@
 <tr><td>4 · Rust: Claude Code driver (done)</td><td>Approvals, questions, interrupt and resume work from Rust against a real Claude Code.</td></tr>
 <tr><td>5 · 0.1.0 (done)</td><td>One brew command installs it on a Mac or Linux.</td></tr>
 <tr><td>6 · Rust engine</td><td>The same suite passes. The engine is swapped inside the app and the Linux package. No Node anywhere.</td></tr>
-<tr><td>7 · Setup and pairing</td><td><code>switchboard setup</code> and <code>switchboard pair</code> work over SSH, and the Mac window does the same.</td></tr>
+<tr><td>7 · Setup and pairing</td><td><code>switchboard setup</code> and <code>switchboard pair</code> work over SSH, and the Mac window does the same. Tests prove one person cannot reach another's agents or sessions.</td></tr>
 <tr><td>8 · Native windows</td><td>Dashboard with the map of machines, and the menu fixes from the first real install.</td></tr>
 <tr><td>9 · Move over</td><td>The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it.</td></tr>
 </tbody>
@@ -319,7 +347,7 @@
 </section>
 
 <section id="sources" data-trove-id="sources" data-trove-label="Sources">
-<h2><span class="n">15</span>Sources</h2>
+<h2><span class="n">16</span>Sources</h2>
 <ul class="sources">
 <li>switchboard <code>main</code> at <code>4fe885b</code>, read and measured 2026-12-30: 653 tests, 90% of lines, 588 MB to 1.1 GB installed, 100 to 130 MB of memory</li>
 <li><a href="https://developer.apple.com/documentation/servicemanagement/smappservice">Apple: SMAppService, for background items</a></li>
@@ -329,13 +357,14 @@
 <li><a href="https://code.claude.com/docs/en/agent-sdk/overview">Claude Agent SDK overview</a></li>
 <li><a href="https://code.claude.com/docs/en/legal-and-compliance">Claude Code: legal and compliance</a></li>
 <li><a href="https://docs.github.com/en/actions/reference/security/secure-use">GitHub Actions: secure use</a></li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc8693">RFC 8693: acting on behalf of someone</a></li>
 <li><a href="https://docs.brew.sh/Cask-Cookbook">Homebrew: Cask Cookbook</a></li>
 <li><a href="https://github.com/jacobcbeaudin/secretarybird">Secretarybird's cask and release script</a></li>
 </ul>
 </section>
 
 </main>
-<footer>Figure 3 is a hand-written SVG and figures 4 to 6 are part of this page. The other diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
+<footer>Figure 3 shows the app itself and figures 4 to 6 are part of this page. The diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
 <footer style="margin-top:3rem;font-size:.8rem;opacity:.6">Agent-Session: 81352bc2-c411-4aaf-a4af-b51e92b639b8</footer>
 </body>
 </html>
