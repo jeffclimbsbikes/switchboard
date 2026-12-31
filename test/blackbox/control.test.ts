@@ -418,6 +418,19 @@ describe.concurrent("commands beside it", () => {
     });
   });
 
+  test("a typo in the config does not hide the running engine", async ({ box }) => {
+    const settings = box.settings(await freePort());
+    const config = box.writeConfig(settings);
+    box.spawn(["serve", "--config", config]);
+    await listening(socketOf(box));
+    writeFileSync(config, `${readFileSync(config, "utf8")}\n[agents.new]\ndriver = "claude\n`);
+    const paths = await box.cli(["paths", "--json", "--config", config]);
+    expect(paths.code).toBe(0);
+    expect(JSON.parse(paths.stdout).socket).toBe(socketOf(box));
+    const status = await box.cli(["status", "--config", config]);
+    expect(status.code).toBe(0);
+  });
+
   test("status exits 3 when no engine is running, and reports one that is", async ({ box }) => {
     const config = box.writeConfig(box.settings(await freePort()));
     const none = await box.cli(["status", "--config", config]);

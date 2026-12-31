@@ -20,6 +20,55 @@ enum Snapshots {
         return true
     }
 
+    /// `Switchboard --windows` opens every window for real, off screen, and fails when one never stops laying itself out.
+    static func openWindowsIfAsked() -> Bool {
+        guard CommandLine.arguments.contains("--windows") else { return false }
+        var busy: [String] = []
+        for (name, view) in setups() + settings() {
+            let window = NSWindow.fitting(title: name, content: view)
+            window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            window.orderFrontRegardless()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let before = clock()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let used = Double(clock() - before) / Double(CLOCKS_PER_SEC)
+            print(name, window.frame.size, String(format: "%.2f", used))
+            if used > 0.25 { busy.append(name) }
+            window.orderOut(nil)
+        }
+        let resizes = followsItsContent()
+        print(busy.isEmpty ? "all settle" : "never settles: \(busy.joined(separator: ", "))")
+        print(resizes ? "the window follows its content" : "the window does not follow its content")
+        exit(busy.isEmpty && resizes ? 0 : 1)
+    }
+
+    @Observable
+    final class Agents { var lines: [SetupModel.AgentLine] = [] }
+
+    private struct Growing: View {
+        let agents: Agents
+        var body: some View {
+            SettingsView(background: .on, atLogin: .on, access: .granted, agents: agents.lines, hasConfig: true, appVersion: "1.0.0")
+        }
+    }
+
+    private static func followsItsContent() -> Bool {
+        let agents = Agents()
+        let window = NSWindow.fitting(title: "growing", content: Growing(agents: agents))
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        func height(with lines: [SetupModel.AgentLine]) -> CGFloat {
+            agents.lines = lines
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            return window.frame.height
+        }
+        let short = height(with: [])
+        let tall = height(with: SetupModel(.init(configExists: true, registration: .on, phase: .running(.init()), checks: checks(access: "granted", signedIn: false))).agentLines)
+        let again = height(with: [])
+        print("heights", short, tall, again)
+        return tall > short && again == short
+    }
+
     private static func screens() -> [(String, AnyView)] {
         menus() + setups() + settings()
     }

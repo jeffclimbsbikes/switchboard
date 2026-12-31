@@ -46,6 +46,8 @@ jobs:
       - run: swift test --package-path macos
         env:
           SWITCHBOARD_BIN: ${{ github.workspace }}/dist/cli.js
+      - name: Open every window
+        run: swift build --package-path macos && macos/.build/debug/Switchboard --windows
       - run: packaging/engine.sh darwin-arm64 out
       - run: macos/build.sh --engine out/engine --node out/node --licences out/licences
       - name: Black-box tests against the app

@@ -8,6 +8,20 @@ final class WindowState {
     var askedForDiskAccess = false
 }
 
+extension NSWindow {
+    /// A window that takes the size of its content.
+    static func fitting(title: String, content: some View) -> NSWindow {
+        let host = NSHostingController(rootView: content)
+        // With .preferredContentSize a grouped Form and its window resize each other until AppKit ends the app.
+        host.sizingOptions = .intrinsicContentSize
+        let window = NSWindow(contentViewController: host)
+        window.title = title
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        return window
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: AppModel
@@ -33,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
-        if Snapshots.runIfAsked() { return }
+        if Snapshots.runIfAsked() || Snapshots.openWindowsIfAsked() { return }
         #endif
         Task {
             await model.start()
@@ -61,12 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func window(title: String, content: some View) -> NSWindow {
-        let host = NSHostingController(rootView: content)
-        host.sizingOptions = .preferredContentSize
-        let window = NSWindow(contentViewController: host)
-        window.title = title
-        window.styleMask = [.titled, .closable, .miniaturizable]
-        window.isReleasedWhenClosed = false
+        let window = NSWindow.fitting(title: title, content: content)
         window.delegate = self
         window.center()
         return window

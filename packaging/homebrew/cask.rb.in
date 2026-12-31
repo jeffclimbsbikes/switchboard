@@ -13,20 +13,19 @@ cask "switchboard" do
   app "Switchboard.app"
   binary "#{appdir}/Switchboard.app/Contents/MacOS/switchboard-engine", target: "switchboard"
 
-  # A set-up machine gets its engine back: the app registers it again when it opens. Homebrew itself only reopens
-  # an app that was running. This is a Ruby block, the one thing `brew style` reports here (a rule for official
-  # taps), because `open` fails inside the sandbox that `postflight_steps` runs in.
-  postflight do
-    if File.exist?(File.expand_path("~/.config/switchboard/config.toml"))
-      system_command "/usr/bin/open", args: ["-g", "-j", "#{appdir}/Switchboard.app"]
-    end
-  end
-
-  # Homebrew does these in this order, on uninstall and on upgrade. `launchctl:` does not wait for the engine to
-  # exit, so the script does (launchd allows it 60 s), before the app is moved away.
-  uninstall launchctl: "io.github.jeffclimbsbikes.switchboard.engine",
-            quit:      "io.github.jeffclimbsbikes.switchboard",
-            script:    {
+  # Homebrew does these in this order, on uninstall and on upgrade, and after an upgrade reopens the app if it quit it.
+  # The app is what puts the engine back into launchd, so a closed app is opened first when the engine is running.
+  # `launchctl:` does not wait for the engine to exit, so the last script does (launchd allows it 60 s), before the
+  # app is moved away.
+  uninstall early_script: {
+              executable:   "/bin/sh",
+              args:         ["-c", "launchctl print gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine " \
+                                   ">/dev/null 2>&1 || exit 0; open -g -j '#{appdir}/Switchboard.app' && sleep 2"],
+              must_succeed: false,
+            },
+            launchctl:    "io.github.jeffclimbsbikes.switchboard.engine",
+            quit:         "io.github.jeffclimbsbikes.switchboard",
+            script:       {
               executable: "/bin/sh",
               args:       ["-c", "i=0; while [ $i -lt 70 ] && /usr/bin/pgrep -qf " \
                                  "'[S]witchboard[.]app/Contents/.* serve'; do sleep 1; i=$((i+1)); done"],
