@@ -1,6 +1,9 @@
 //! Signing in, as claude.ai and other MCP clients do it, over real sockets.
 
 mod support;
+#[allow(dead_code)]
+#[path = "../src/testing.rs"]
+mod testing;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -13,6 +16,7 @@ use switchboard::api::Caller;
 use switchboard::config::{Auth, MachineClient};
 use switchboard::http::auth::{self, Options, Outside, SignIn};
 use switchboard::http::{self as front};
+use switchboard::{api, link, types};
 use tokio_util::sync::CancellationToken;
 
 const PRM: &str = "https://switchboard.test/.well-known/oauth-protected-resource/mcp";

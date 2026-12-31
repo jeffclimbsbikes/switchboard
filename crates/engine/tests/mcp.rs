@@ -1,6 +1,9 @@
 //! The MCP tools as a client sees them, over HTTP and over stdio.
 
 mod support;
+#[allow(dead_code)]
+#[path = "../src/testing.rs"]
+mod testing;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -12,6 +15,7 @@ use switchboard::api::{Caller, Error, ErrorCode};
 use switchboard::config::Auth;
 use switchboard::mcp::{Handled, Mcp, stdio};
 use switchboard::types::*;
+use switchboard::{api, link, types};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 fn server() -> (Arc<Stub>, Mcp) {

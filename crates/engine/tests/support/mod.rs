@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+pub use crate::testing::StubLinks;
+use crate::testing::machine;
 use ::http::{HeaderMap, HeaderValue, Request, StatusCode};
 use async_trait::async_trait;
 use base64::Engine;
@@ -26,7 +28,6 @@ use switchboard::db::Db;
 use switchboard::fetch::{Fetch, FetchError};
 use switchboard::http::auth::Outside;
 use switchboard::http::{self as front, Deps};
-use switchboard::link::*;
 use switchboard::types::*;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
@@ -42,16 +43,16 @@ const AT: &str = "2026-11-14T00:00:00.000Z";
 
 pub fn view(session: &str, state: SessionState) -> SessionView {
     SessionView {
-        session: session.into(),
-        agent: "claude".into(),
-        workspace: "app".into(),
-        title: "packing list".into(),
         state,
-        created_at: AT.into(),
-        updated_at: AT.into(),
-        queued: None,
-        unreachable: None,
+        title: "packing list".into(),
+        ..crate::testing::view(session)
     }
+}
+
+pub fn fleet() -> Arc<StubLinks> {
+    let links = StubLinks::default();
+    links.machines.lock().unwrap().push(machine("mini", true));
+    Arc::new(links)
 }
 
 /// Records what it was asked and answers with what the test put in it.
@@ -421,79 +422,6 @@ impl Accounts for Logins {
     }
 }
 
-#[derive(Default)]
-pub struct Fleet {
-    pub calls: Mutex<Vec<String>>,
-}
-
-impl Fleet {
-    fn machine() -> Machine {
-        Machine {
-            name: "mini".into(),
-            address: "mini.example.com:8788".into(),
-            reachable: true,
-            reason: None,
-            version: Some("0.1.0".into()),
-            agents: vec!["mini/claude".into()],
-        }
-    }
-}
-
-#[async_trait]
-impl Links for Fleet {
-    fn machines(&self) -> Vec<Machine> {
-        vec![Self::machine()]
-    }
-
-    async fn add(&self, address: &str, code: &str) -> Result<Added> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push(format!("add {address} {code}"));
-        if code == "wrong" {
-            return Err(Error::new(ErrorCode::BadInput, "The code is not right."));
-        }
-        Ok(Added::WaitingForApproval {
-            id: "p1".into(),
-            name: "mini".into(),
-        })
-    }
-
-    async fn added(&self, id: &str) -> Result<Added> {
-        if id != "p1" {
-            return Err(Error::new(ErrorCode::NotFound, "No such pairing."));
-        }
-        Ok(Added::Connected {
-            machine: Self::machine(),
-        })
-    }
-
-    async fn remove(&self, machine: &str) -> Result<()> {
-        self.calls.lock().unwrap().push(format!("remove {machine}"));
-        Ok(())
-    }
-
-    fn upstream(&self) -> UpstreamState {
-        UpstreamState::default()
-    }
-
-    async fn invite(&self) -> Result<Invitation> {
-        Err(Error::new(ErrorCode::Forbidden, "no"))
-    }
-
-    async fn uninvite(&self) -> Result<()> {
-        Ok(())
-    }
-
-    async fn answer(&self, _: &str, _: bool) -> Result<UpstreamState> {
-        Ok(UpstreamState::default())
-    }
-
-    async fn leave(&self) -> Result<()> {
-        Ok(())
-    }
-}
-
 pub fn access_login() -> Auth {
     Auth::CloudflareAccess {
         team: TEAM.into(),
@@ -808,7 +736,7 @@ pub struct Served {
     pub db: Db,
     pub stub: Arc<Stub>,
     pub logins: Arc<Logins>,
-    pub fleet: Arc<Fleet>,
+    pub fleet: Arc<StubLinks>,
     pub cloudflare: Arc<Cloudflare>,
     pub now: Arc<AtomicI64>,
     stop: CancellationToken,
@@ -842,7 +770,7 @@ impl Setup {
         }
     }
 
-    pub fn deps(&self, stub: &Arc<Stub>, logins: &Arc<Logins>, fleet: &Arc<Fleet>) -> Deps {
+    pub fn deps(&self, stub: &Arc<Stub>, logins: &Arc<Logins>, fleet: &Arc<StubLinks>) -> Deps {
         Deps {
             config: Arc::new(self.config.clone()),
             db: self.db.clone(),
@@ -855,7 +783,7 @@ impl Setup {
     pub async fn serve(self) -> Served {
         let stub = Arc::new(Stub::default());
         let logins = Arc::new(Logins::default());
-        let fleet = Arc::new(Fleet::default());
+        let fleet = fleet();
         let cloudflare = Cloudflare::new();
         let now = Arc::new(AtomicI64::new(jiff::Timestamp::now().as_millisecond()));
         let clock = now.clone();

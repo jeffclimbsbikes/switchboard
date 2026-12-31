@@ -1,6 +1,9 @@
 //! The web dashboard and the limits of the listener, over real sockets.
 
 mod support;
+#[allow(dead_code)]
+#[path = "../src/testing.rs"]
+mod testing;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -11,6 +14,7 @@ use support::*;
 use switchboard::api::{Caller, Error, ErrorCode, Program};
 use switchboard::config::Auth;
 use switchboard::http as front;
+use switchboard::{api, link, types};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
@@ -336,7 +340,7 @@ async fn only_the_page_can_start_a_login_or_change_machines() {
         assert_eq!(form.status, 415, "{path}");
     }
     assert!(served.logins.submitted.lock().unwrap().is_empty());
-    assert!(served.fleet.calls.lock().unwrap().is_empty());
+    assert!(served.fleet.calls().is_empty());
     let same_host = served
         .web
         .post_json(&format!("{A}/self/login"), &[("origin", &own)], &json!({}))
@@ -356,12 +360,8 @@ async fn machines_are_listed_added_and_removed() {
         served.web.post_json(M, &from_page(), &body).await
     };
     assert_eq!(add("").await.status, 400);
-    let wrong = add("wrong").await;
-    assert_eq!(
-        (wrong.status, &wrong.json()["message"]),
-        (400, &json!("The code is not right."))
-    );
-    let waiting = add("ABCD-EFGH-JKLM").await.json();
+    assert_eq!(add("nope").await.json()["state"], "refused");
+    let waiting = add("GOOD-CODE").await.json();
     assert_eq!(waiting["state"], "waiting_for_approval");
     let done = served
         .web
@@ -369,23 +369,17 @@ async fn machines_are_listed_added_and_removed() {
         .await
         .json();
     assert_eq!(done["state"], "connected");
+    let remove = async |name: &str| {
+        let path = format!("{M}/{name}/remove");
+        served.web.post_json(&path, &from_page(), &json!({})).await
+    };
+    assert_eq!(remove("mini").await.status, 200);
+    let gone = remove("mini").await;
     assert_eq!(
-        served
-            .web
-            .get("/dashboard/api/pairing/no", &[])
-            .await
-            .status,
-        404
+        (gone.status, &gone.json()["error"]),
+        (404, &json!("not_found"))
     );
-    let removed = served
-        .web
-        .post_json(&format!("{M}/mini/remove"), &from_page(), &json!({}))
-        .await;
-    assert_eq!(removed.status, 200);
-    assert_eq!(
-        served.fleet.calls.lock().unwrap().last().unwrap(),
-        "remove mini"
-    );
+    assert_eq!(served.web.get(M, &[]).await.json(), json!([]));
 }
 
 /// `pages` alone, as behind the front door: whoever put the caller there is believed.
