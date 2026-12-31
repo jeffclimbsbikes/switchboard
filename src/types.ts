@@ -211,12 +211,26 @@ export interface DashboardAgent extends Omit<AgentInfo, "models"> {
   liveSessions: string[];
 }
 
+/** What the control socket's status says about one open session. */
+export interface StatusRow {
+  name: string;
+  title: string;
+  agent: string;
+  state: SessionState;
+  since: string;
+  /** The peer the session is on. */
+  host?: string;
+  pending?: PendingRequest;
+}
+
 export interface DashboardSession extends Omit<SessionView, "session"> {
   name: string;
   cwd: string;
   model?: string;
   owner?: string;
   live: boolean;
+  /** When the session entered its current state. */
+  stateSince?: string;
   lastActivity?: string;
   activity: string[];
   pending?: PendingRequest;

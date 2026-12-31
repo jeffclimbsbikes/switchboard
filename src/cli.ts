@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -15,6 +14,13 @@ import {
   tbenchRefs,
   workspaces,
 } from "./config.js";
+import { agentCommand, localExecutable, localWorkspace, runChecks } from "./control/checks.js";
+import { fetchStatus } from "./control/client.js";
+import { initConfig } from "./control/init.js";
+import { resolvePaths, socketPath } from "./control/paths.js";
+import { type Control, openControl } from "./control/server.js";
+import { adoptLoginPath } from "./control/service-path.js";
+import { describeStatus, statusReader } from "./control/status.js";
 import { AccountsService } from "./core/accounts.js";
 import { ArchiveService } from "./core/archive.js";
 import { createNotifier } from "./core/notifier.js";
@@ -22,7 +28,7 @@ import { PriceBook } from "./core/pricing.js";
 import { ArenaBoards, ArtificialAnalysisBoard, BenchBoards } from "./core/rankings.js";
 import { DRAIN_LIMIT_MS, SessionManager } from "./core/sessions.js";
 import { TerminalBenchBoard } from "./core/terminal-bench.js";
-import { claimState, type Db, openDb } from "./db.js";
+import { claimState, type Db, openDb, StateTaken } from "./db.js";
 import { createDrivers } from "./drivers/index.js";
 import { hostHasCommand, hostHasDirectory, hostReachable, type SshOptions } from "./drivers/ssh.js";
 import { listGrants, revokeAll } from "./http/server.js";
@@ -39,6 +45,9 @@ usage: switchboard <command> [--config <file>]
   serve    HTTP server (Streamable HTTP at /mcp, OAuth when configured)
   stdio    MCP over stdin/stdout, for local clients (Claude Code, Desktop)
   check    validate the config and look for the agent executables
+  status   what the running serve is doing; --json. Exits 3 when none is running
+  init     write a first config: --workspace <dir>..., once; --json
+  paths    where the config, state and control socket are (--json)
   grants   list connected clients; --revoke signs them all out
   archive  summarize old sessions into the archive and remove them; --dry-run lists them
   peers import <peer>  move this machine's sessions of agents <peer> now serves to it; --dry-run lists them
@@ -97,18 +106,6 @@ async function frontDoor(config: Config, manager: SessionManager): Promise<Feder
   return federation;
 }
 
-function onPath(cmd: string): boolean {
-  if (cmd.includes("/")) return existsSync(cmd);
-  return (process.env.PATH ?? "").split(delimiter).some((dir) => {
-    try {
-      accessSync(join(dir, cmd), constants.X_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  });
-}
-
 async function check(config: Config): Promise<boolean> {
   let ok = true;
   for (const line of deprecations(config)) console.log(`warning: ${line}`);
@@ -119,13 +116,8 @@ async function check(config: Config): Promise<boolean> {
     return reachable.get(host) as boolean;
   };
   for (const [id, agent] of Object.entries(config.agents)) {
-    const cmd =
-      agent.driver === "claude"
-        ? (agent.executable ?? "claude")
-        : agent.driver === "acp"
-          ? agent.command[0]
-          : null;
-    if (cmd === null || cmd === undefined) {
+    const cmd = agentCommand(agent);
+    if (cmd === null) {
       console.log(`agent ${id}: ${agent.driver}`);
       continue;
     }
@@ -137,7 +129,7 @@ async function check(config: Config): Promise<boolean> {
       console.log(`agent ${id}: ${agent.driver} → ${cmd} on ${host} ${mark[found]}`);
       continue;
     }
-    const found = onPath(cmd);
+    const found = localExecutable(agent) !== null;
     ok &&= found;
     console.log(`agent ${id}: ${agent.driver} → ${cmd} ${found ? "✓" : "✗ not found"}`);
   }
@@ -149,12 +141,7 @@ async function check(config: Config): Promise<boolean> {
       console.log(`workspace ${w.id}: ${w.path} on ${w.host} ${mark[found]}`);
       continue;
     }
-    let status: "ok" | "missing" | "unreadable";
-    try {
-      status = statSync(w.path).isDirectory() ? "ok" : "missing";
-    } catch (err) {
-      status = (err as NodeJS.ErrnoException).code === "EACCES" ? "unreadable" : "missing";
-    }
+    const status = localWorkspace(w.path);
     ok &&= status !== "missing";
     const mark = {
       ok: "✓",
@@ -184,6 +171,9 @@ async function check(config: Config): Promise<boolean> {
 }
 
 async function main() {
+  const service = process.env.SWITCHBOARD_SERVICE === "1";
+  // Ours alone: agents must not inherit it.
+  delete process.env.SWITCHBOARD_SERVICE;
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
@@ -192,12 +182,41 @@ async function main() {
       version: { type: "boolean" },
       revoke: { type: "boolean" },
       "dry-run": { type: "boolean" },
+      json: { type: "boolean" },
+      workspace: { type: "string", multiple: true },
     },
   });
   if (values.version) return console.log(VERSION);
   const command = positionals[0];
   if (values.help || !command) return console.log(USAGE);
-  const config = loadConfig(values.config ?? defaultConfigPath());
+  const configPath = resolve(values.config ?? defaultConfigPath());
+
+  if (command === "paths") return console.log(JSON.stringify(resolvePaths(configPath)));
+
+  if (command === "status") {
+    const status = await fetchStatus(resolvePaths(configPath).socket);
+    if (!status) {
+      console.error("switchboard is not running");
+      process.exitCode = 3;
+      return;
+    }
+    return console.log(values.json ? JSON.stringify(status) : describeStatus(status));
+  }
+
+  if (command === "init") {
+    const dirs = [...(values.workspace ?? []), ...positionals.slice(1)];
+    await adoptLoginPath(() => {});
+    try {
+      const { content, ...written } = initConfig(configPath, dirs);
+      console.log(values.json ? JSON.stringify(written) : `wrote ${written.config}\n\n${content.trim()}`);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : err);
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  const config = loadConfig(configPath);
 
   if (command === "check") {
     process.exitCode = (await check(config)) ? 0 : 1;
@@ -288,7 +307,14 @@ async function main() {
   }
 
   if (command === "serve") {
-    claimState(config.state_dir);
+    if (service) await adoptLoginPath(log);
+    try {
+      claimState(config.state_dir);
+    } catch (err) {
+      if (!(err instanceof StateTaken)) throw err;
+      log(err.message);
+      process.exit(4);
+    }
     const { db, manager } = boot(config);
     const federation = await frontDoor(config, manager);
     const listeners = await openListeners({
@@ -299,24 +325,58 @@ async function main() {
       accounts: new AccountsService({ config }),
       log,
     });
-    let stopping = false;
-    const stop = async () => {
-      if (stopping) {
-        log("second signal, exiting now; running turns continue after the next start");
-        process.exit(1);
-      }
-      stopping = true;
+    let control: Control | undefined;
+    let finishing = false;
+    let signalled = false;
+    const drainAndExit = async () => {
       log(`draining: letting running turns finish (up to ${DRAIN_LIMIT_MS / 60_000} min)`);
-      const interrupted = await manager.drain();
+      const drained = manager.drain();
+      control?.publish();
+      const interrupted = await drained;
       if (interrupted.length) log(`interrupted ${interrupted.join(", ")}; they continue after the restart`);
       log("shutting down");
       await listeners.close();
       federation?.halt();
       await manager.shutdown();
+      await control?.close();
       process.exit(0);
     };
-    process.on("SIGTERM", stop);
-    process.on("SIGINT", stop);
+    const finish = () => {
+      if (finishing) return;
+      finishing = true;
+      void drainAndExit();
+    };
+    const onSignal = () => {
+      if (signalled) {
+        log("second signal, exiting now; running turns continue after the next start");
+        process.exit(1);
+      }
+      signalled = true;
+      finish();
+    };
+    process.on("SIGTERM", onSignal);
+    process.on("SIGINT", onSignal);
+    try {
+      control = await openControl({
+        socket: socketPath(config.state_dir),
+        status: statusReader(config, {
+          service,
+          rows: () => (federation ?? manager).statusRows(),
+          peers: () => federation?.status() ?? [],
+          draining: () => manager.isDraining,
+        }),
+        checks: () => runChecks(config, configPath),
+        restart: finish,
+        watch: (changed) => {
+          const unwatch = [manager.onChange(changed), federation?.onChange(changed)];
+          return () => {
+            for (const stop of unwatch) stop?.();
+          };
+        },
+      });
+    } catch (err) {
+      log(`warning: no control socket: ${err instanceof Error ? err.message : err}`);
+    }
     return;
   }
 

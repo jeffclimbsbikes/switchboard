@@ -30,6 +30,8 @@ export interface SessionRow {
   pending?: PendingRequest;
   createdAt: string;
   updatedAt: string;
+  /** When the session entered its current `state`. */
+  stateSince?: string;
   lastActivity?: string;
   /** Set when a restart cut the session's work short; recovery continues it on the next start. */
   carryOn?: boolean;
@@ -130,6 +132,10 @@ export function migrate(db: Db): void {
   if (!columns.some((c) => c.name === "carry_on")) {
     db.exec("ALTER TABLE sessions ADD COLUMN carry_on INTEGER NOT NULL DEFAULT 0");
   }
+  if (!columns.some((c) => c.name === "state_since")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN state_since TEXT");
+    db.exec("UPDATE sessions SET state_since = updated_at");
+  }
   for (const [column, type] of USAGE_COLUMNS) {
     if (!columns.some((c) => c.name === column)) {
       db.exec(`ALTER TABLE sessions ADD COLUMN ${column} ${type} NOT NULL DEFAULT 0`);
@@ -160,6 +166,7 @@ function toRow(r: Raw): SessionRow {
     ...(r.pending != null && { pending: JSON.parse(r.pending as string) as PendingRequest }),
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
+    ...(r.state_since != null && { stateSince: r.state_since as string }),
     ...(r.last_activity != null && { lastActivity: r.last_activity as string }),
     ...(r.carry_on === 1 && { carryOn: true }),
     usage: {
@@ -256,8 +263,8 @@ export class SessionStore {
   create(row: SessionRow): void {
     this.db
       .prepare(
-        `INSERT INTO sessions (name, agent, workspace, cwd, model, title, state, agent_session_id, pending, created_at, updated_at, last_activity, owner)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sessions (name, agent, workspace, cwd, model, title, state, agent_session_id, pending, created_at, updated_at, last_activity, owner, state_since)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.name,
@@ -273,6 +280,7 @@ export class SessionStore {
         row.updatedAt,
         row.lastActivity ?? null,
         row.owner ?? null,
+        row.stateSince ?? row.updatedAt,
       );
     this.onWrite?.(row.name);
   }
@@ -306,6 +314,10 @@ export class SessionStore {
       if (key === "pending") values.push(value ? JSON.stringify(value) : null);
       else if (key === "carryOn") values.push(value ? 1 : 0);
       else values.push(value as string);
+    }
+    if (patch.state !== undefined) {
+      sets.push("state_since = CASE WHEN state = ? THEN state_since ELSE ? END");
+      values.push(patch.state, patch.updatedAt ?? new Date().toISOString());
     }
     if (sets.length > 0) {
       this.db.prepare(`UPDATE sessions SET ${sets.join(", ")} WHERE name = ?`).run(...values, name);

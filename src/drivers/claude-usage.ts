@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { sdkExecutable } from "./claude-executable.js";
 
 export interface ClaudeProbeResult {
   subscriptionType?: string;
@@ -42,11 +43,12 @@ export async function probeClaudeUsage(options: ClaudeProbeOptions = {}): Promis
         }),
     }),
   };
+  const executable = sdkExecutable(options.executable);
   const q = query({
     prompt: silence,
     options: {
       cwd: tmpdir(),
-      ...(options.executable ? { pathToClaudeCodeExecutable: options.executable } : {}),
+      ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
       env: { ...process.env, ...options.env } as Record<string, string>,
       abortController: abort,
     },

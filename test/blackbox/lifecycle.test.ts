@@ -30,7 +30,7 @@ describe.concurrent("lifecycle", () => {
     const first = await box.server();
     const config = box.writeConfig(box.settings(await freePort()));
     const second = await box.cli(["serve", "--config", config]);
-    expect(second.code).toBe(1);
+    expect(second.code).toBe(4);
     expect(second.stderr).toContain("already running");
     expect((await call(await first.client(), "sessions")).isError).toBeFalsy();
     await first.kill9();

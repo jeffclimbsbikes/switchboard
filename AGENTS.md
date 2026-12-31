@@ -26,7 +26,9 @@ deployer's own repo, not here.
 - `src/mcp/server.ts`: the MCP tool surface and the instructions sent to clients.
 - `src/http/`: Streamable HTTP transport, OAuth 2.1 authorization server
   (`auth/`), dashboard (`dashboard/`).
-- `src/cli.ts`: `serve`, `stdio`, `check`, `grants`, `archive`.
+- `src/control/`: the control socket (`docs/control-socket.md`) and the commands beside it (`status`, `init`,
+  `paths`), the checks `check` shares, and the service `PATH`.
+- `src/cli.ts`: `serve`, `stdio`, `check`, `status`, `init`, `paths`, `grants`, `archive`.
 - `test/`: vitest suites plus fixtures (fake Claude, fake ACP agent, fake sudo,
   fake Claude login). Live tests are skipped unless explicitly enabled.
 

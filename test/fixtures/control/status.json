@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "pid": 4242,
   "startedAt": "2026-01-05T08:00:00.000Z",
+  "service": true,
   "state": "running",
   "dashboardUrl": "http://127.0.0.1:8787/dashboard",
   "counts": { "working": 2, "needsYou": 1, "idle": 3 },

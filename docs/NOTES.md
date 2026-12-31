@@ -520,3 +520,21 @@ them over HTTPS. Clients keep talking to one MCP endpoint and one dashboard.
 - Not done: the front door does not forward `setDefaultModel` for peer agents (refused with a hint to change
   it on the peer), and peer sessions have no per-peer benchmark/catalog beyond the peer's own model list.
 
+
+### Control socket (2026-12-30)
+
+- Contract: `docs/control-socket.md`, shared with the menu bar app; fixtures in `test/fixtures/control/`.
+- `/v1/events` is event-driven: session writes (`SessionManager.onChange`), the federation's `onChange` and the
+  start of a drain publish, at most one event per 250 ms (a drain at once). A 5 s recheck, only while someone
+  listens, catches what has no event, such as an archived session. A status equal to the last one sent is not
+  sent again, so an idle engine with a stream open does next to nothing.
+- `since` is a `state_since` column the store sets when `state` changes; existing rows start at `updated_at`.
+  Peers send it as `stateSince` on their session rows.
+- A socket path longer than 103 bytes is not served (the kernel's limit; Node would cut it short silently):
+  `serve` logs a warning and runs on.
+- The socket is 0600 from the start through the umask around `listen`. That mode is the protection:
+  `state_dir` is left as it is, since `run_as` users read the archive under it.
+- `POST /v1/restart` and SIGTERM share one drain, and a signal during a restart's drain joins it. Only a second
+  signal exits at once.
+- Sessions of a peer that is not answering are left out of the status: they are stale, and `peers` says so.
+- An expired but refreshable Claude login is `signedIn: null`: Claude Code usually renews it by itself.

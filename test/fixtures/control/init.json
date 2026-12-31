@@ -1,0 +1,8 @@
+{
+  "config": "/Users/alice/.config/switchboard/config.toml",
+  "agents": [
+    { "id": "claude", "driver": "claude", "executable": "/Users/alice/.local/bin/claude" },
+    { "id": "opencode", "driver": "acp", "executable": "/opt/homebrew/bin/opencode" }
+  ],
+  "workspaces": [{ "id": "site", "path": "/Users/alice/src/site" }]
+}

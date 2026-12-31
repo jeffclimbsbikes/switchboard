@@ -2,7 +2,7 @@ import type { StoredEventData } from "./store.js";
 
 const TEXT_LIMIT = 200;
 
-function oneLine(s: string, limit = TEXT_LIMIT): string {
+export function oneLine(s: string, limit = TEXT_LIMIT): string {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > limit ? `${t.slice(0, limit - 1).trimEnd()}…` : t;
 }

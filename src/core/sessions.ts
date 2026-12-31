@@ -22,6 +22,7 @@ import type {
   SessionState,
   SessionSummary,
   SessionView,
+  StatusRow,
   SubagentCounts,
   WaitResult,
   WorkspaceInfo,
@@ -241,6 +242,21 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       ...(attention && { attention }),
     };
     for (const listener of [...this.changeListeners]) listener(change);
+  }
+
+  /** Every open session, as the control socket's status needs it. */
+  statusRows(): StatusRow[] {
+    return this.store
+      .list()
+      .filter((r) => r.state !== "closed")
+      .map((r) => ({
+        name: r.name,
+        title: r.title,
+        agent: r.agent,
+        state: r.state,
+        since: r.stateSince ?? r.updatedAt,
+        ...(r.pending && { pending: r.pending }),
+      }));
   }
 
   /** Every session as the dashboard lists it, owners included; for a peer's front door, which applies its own access rules. */
@@ -496,6 +512,7 @@ export class SessionManager implements SessionManagerApi, DashboardApi {
       ...(row.model && { model: row.model }),
       ...(!access.restricted && row.owner && { owner: row.owner }),
       live: !!this.live.get(row.name)?.session,
+      ...(row.stateSince && { stateSince: row.stateSince }),
       ...(row.lastActivity && { lastActivity: row.lastActivity }),
       activity,
       ...(row.pending && { pending: row.pending }),

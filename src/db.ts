@@ -18,6 +18,8 @@ export function openDb(file: string): Db {
 
 const claims: Db[] = [];
 
+export class StateTaken extends Error {}
+
 /** Holds the state directory for this process until it ends, however it ends. Throws when another one has it. */
 export function claimState(dir: string): void {
   mkdirSync(dir, { recursive: true });
@@ -28,7 +30,7 @@ export function claimState(dir: string): void {
   } catch (err) {
     claim.close();
     if ((err as { errcode?: number }).errcode !== 5) throw err;
-    throw new Error(`switchboard is already running on ${dir}; stop it first`);
+    throw new StateTaken(`switchboard is already running on ${dir}; stop it first`);
   }
   claims.push(claim);
 }
