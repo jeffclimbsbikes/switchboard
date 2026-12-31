@@ -15,10 +15,10 @@ public struct SetupModel: Equatable, Sendable {
         public var configExists: Bool
         public var registration: Registration
         public var phase: EnginePhase
-        public var conflict: Bool
         public var checks: EngineChecks?
-        public init(configExists: Bool, registration: Registration, phase: EnginePhase, conflict: Bool = false, checks: EngineChecks? = nil) {
-            (self.configExists, self.registration, self.phase, self.conflict, self.checks) = (configExists, registration, phase, conflict, checks)
+        public var found: InitResult?
+        public init(configExists: Bool, registration: Registration, phase: EnginePhase, checks: EngineChecks? = nil, found: InitResult? = nil) {
+            (self.configExists, self.registration, self.phase, self.checks, self.found) = (configExists, registration, phase, checks, found)
         }
     }
 
@@ -28,6 +28,7 @@ public struct SetupModel: Equatable, Sendable {
     public var diskAccess: Mark
     public var agentLines: [AgentLine]
     public var workspaces: [EngineChecks.Workspace]
+    public var signInUnchecked: Bool
     public var warnings: [String]
     public var backgroundNote: String?
     public var access: DiskAccess
@@ -39,8 +40,12 @@ public struct SetupModel: Equatable, Sendable {
         let checks = running ? facts.checks : nil
 
         folders = exists ? .done : .current
-        agentLines = (checks?.agents ?? []).map(Self.line)
-        workspaces = checks?.workspaces ?? []
+        let agentsFound = facts.found?.agents.map {
+            EngineChecks.Agent(id: $0.id, driver: $0.driver, executable: $0.executable, signedIn: nil)
+        }
+        agentLines = (checks?.agents ?? agentsFound ?? []).map(Self.line)
+        workspaces = checks?.workspaces ?? facts.found?.workspaces ?? []
+        signInUnchecked = checks == nil && agentsFound != nil
         warnings = checks?.config.warnings ?? []
         access = checks?.diskAccess ?? .unknown
 
@@ -48,11 +53,11 @@ public struct SetupModel: Equatable, Sendable {
         let signedOut = checks?.agents.contains { $0.signedIn == false } ?? false
         agents = !exists ? .pending : noAgent || signedOut ? .attention : .done
 
-        if facts.conflict {
+        if !exists {
+            background = .pending
+        } else if facts.phase.isAnotherEngine && facts.registration != .off {
             background = .attention
             backgroundNote = MenuModel.conflictNotice
-        } else if !exists {
-            background = .pending
         } else {
             switch facts.registration {
             case .needsApproval:

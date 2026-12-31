@@ -20,6 +20,15 @@ public enum EnginePhase: Equatable, Sendable {
         }
     }
 
+    public var isRunning: Bool {
+        if case .running = self { true } else { false }
+    }
+
+    /// An engine nobody's service manager started is holding the data this app's engine wants.
+    public var isAnotherEngine: Bool {
+        if case .running(let status) = self { !status.service } else { false }
+    }
+
     public static func resolve(_ facts: Facts) -> EnginePhase {
         if let status = facts.status {
             return status.api == 1 ? .running(status) : .unavailable("The engine is newer or older than this app. Update Switchboard.")
@@ -62,7 +71,10 @@ public struct MenuModel: Equatable, Sendable {
     public static let conflictNotice =
         "Another Switchboard engine, not started by this app, is already using your data. Stop it, and this one takes over."
 
-    public init(phase: EnginePhase, registration: Registration, conflict: Bool = false, now: Date = Date()) {
+    public static let updatingNotice = "Updating, turns in progress finish first."
+
+    public init(phase: EnginePhase, registration: Registration, updating: Bool = false, now: Date = Date()) {
+        var conflict = false
         switch phase {
         case .notSetUp:
             (headline, tone, summary, primary) = ("not set up", .off, "Choose your folders to get started.", .setUp)
@@ -77,6 +89,7 @@ public struct MenuModel: Equatable, Sendable {
         case .unavailable(let reason):
             (headline, tone, summary, primary) = ("can’t connect", .attention, reason, .showLogs)
         case .running(let status):
+            conflict = !status.service
             let finishing = status.state == .finishing
             headline = finishing ? "finishing up" : "running"
             tone = finishing ? .busy : .good
@@ -92,9 +105,9 @@ public struct MenuModel: Equatable, Sendable {
         if conflict {
             notice = Self.conflictNotice
             tone = .attention
-            if case .running = phase {} else {
-                (headline, summary, primary) = ("already running elsewhere", nil, .showLogs)
-            }
+        }
+        if updating, phase == .starting || phase.isRunning {
+            (headline, tone, notice, canRestart) = ("updating", .busy, Self.updatingNotice, false)
         }
     }
 

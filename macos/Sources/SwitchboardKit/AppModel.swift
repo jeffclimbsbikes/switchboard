@@ -8,12 +8,12 @@ public final class AppModel {
         public var cli: EngineCLI
         public var engine: any BackgroundItem
         public var menuBarApp: any BackgroundItem
-        public var log: EngineLog
         public var defaults: UserDefaults
+        public var appVersion: String?
         public var backoff = Backoff()
         public var overdueAfter: Duration = .seconds(30)
-        public init(cli: EngineCLI, engine: any BackgroundItem, menuBarApp: any BackgroundItem, log: EngineLog, defaults: UserDefaults) {
-            (self.cli, self.engine, self.menuBarApp, self.log, self.defaults) = (cli, engine, menuBarApp, log, defaults)
+        public init(cli: EngineCLI, engine: any BackgroundItem, menuBarApp: any BackgroundItem, defaults: UserDefaults, appVersion: String?) {
+            (self.cli, self.engine, self.menuBarApp, self.defaults, self.appVersion) = (cli, engine, menuBarApp, defaults, appVersion)
         }
     }
 
@@ -23,7 +23,8 @@ public final class AppModel {
     public private(set) var registration: Registration = .off
     public private(set) var menuBarAppRegistration: Registration = .off
     public private(set) var phase: EnginePhase = .starting
-    public private(set) var conflict = false
+    public private(set) var updating = false
+    public private(set) var found: InitResult?
     public private(set) var checks: EngineChecks?
     public private(set) var problem: String?
     public private(set) var busy = false
@@ -37,6 +38,7 @@ public final class AppModel {
     @ObservationIgnored private var overdueTimer: Task<Void, Never>?
     @ObservationIgnored private var menuClock: Task<Void, Never>?
     @ObservationIgnored private var monitor: EventMonitor?
+    @ObservationIgnored private var restartedFor: Set<String> = []
 
     private static let wantsEngine = "runInBackground"
 
@@ -46,7 +48,7 @@ public final class AppModel {
     }
 
     public var setup: SetupModel {
-        SetupModel(.init(configExists: paths?.configExists ?? false, registration: registration, phase: phase, conflict: conflict, checks: checks))
+        SetupModel(.init(configExists: paths?.configExists ?? false, registration: registration, phase: phase, checks: checks, found: found))
     }
 
     public var needsSetup: Bool {
@@ -127,7 +129,7 @@ public final class AppModel {
         defer { busy = false }
         problem = nil
         do {
-            try await environment.cli.initialise(workspaces: folders)
+            found = try await environment.cli.initialise(workspaces: folders)
         } catch {
             await loadPaths()
             if paths?.configExists != true { problem = error.localizedDescription }
@@ -146,6 +148,12 @@ public final class AppModel {
         monitor?.nudge()
     }
 
+    /// Setup also brings the menu bar app back after a restart; Settings keeps the two apart.
+    public func turnOnFromSetup() async {
+        turnOn()
+        if registration != .off { await setMenuBarAppAtLogin(true, keeping: problem) }
+    }
+
     public func turnOff() async {
         problem = nil
         environment.defaults.set(false, forKey: Self.wantsEngine)
@@ -157,7 +165,11 @@ public final class AppModel {
     }
 
     public func setMenuBarAppAtLogin(_ on: Bool) async {
-        problem = nil
+        await setMenuBarAppAtLogin(on, keeping: nil)
+    }
+
+    private func setMenuBarAppAtLogin(_ on: Bool, keeping earlier: String?) async {
+        problem = earlier
         do {
             if on { try environment.menuBarApp.register() } else { try await environment.menuBarApp.unregister() }
         } catch {
@@ -169,6 +181,7 @@ public final class AppModel {
     }
 
     public func restart() async {
+        problem = nil
         guard let paths else { return }
         do { try await ControlClient(socket: paths.socket).restart() } catch {
             problem = "Couldn’t restart the engine."
@@ -207,6 +220,10 @@ public final class AppModel {
     private func apply(_ fresh: EngineStatus) {
         let reconnected = status == nil
         status = fresh
+        // Back after the restart: whatever answers now is the new engine, or the old one gave all it can.
+        if updating, fresh.version == environment.appVersion || (reconnected && fresh.state == .running) {
+            updating = false
+        }
         overdue = false
         overdueTimer?.cancel()
         overdueTimer = nil
@@ -214,7 +231,24 @@ public final class AppModel {
             refreshRegistration()
             Task { await loadChecks() }
         }
+        restartIfOutdated(fresh)
         update()
+    }
+
+    /// Once per launch and engine version, so an engine that stays old is left alone.
+    private func restartIfOutdated(_ status: EngineStatus) {
+        guard let wanted = environment.appVersion, status.version != wanted,
+              status.service, registration == .on, status.state == .running,
+              restartedFor.insert(status.version).inserted
+        else { return }
+        updating = true
+        Task {
+            await restart()
+            if problem != nil {
+                updating = false
+                update()
+            }
+        }
     }
 
     private func wentDown() {
@@ -226,6 +260,7 @@ public final class AppModel {
                 try? await Task.sleep(for: after)
                 guard !Task.isCancelled else { return }
                 self?.overdue = true
+                self?.updating = false
                 self?.update()
             }
         }
@@ -241,8 +276,6 @@ public final class AppModel {
             failure: paths == nil ? cliFailure : nil
         ))
         if next != phase { phase = next }
-        let clash = registration == .on && environment.log.saysAlreadyRunning()
-        if clash != conflict { conflict = clash }
         let count = status?.counts.needsYou ?? 0
         if count != needsYou { needsYou = count }
         if let version = status?.version, version != engineVersion { engineVersion = version }
@@ -251,7 +284,7 @@ public final class AppModel {
     }
 
     private func rebuildMenu() {
-        let next = MenuModel(phase: phase, registration: registration, conflict: conflict)
+        let next = MenuModel(phase: phase, registration: registration, updating: updating)
         if next != menu { menu = next }
     }
 }

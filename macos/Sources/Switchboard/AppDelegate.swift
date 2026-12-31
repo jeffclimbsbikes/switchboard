@@ -12,21 +12,21 @@ final class WindowState {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: AppModel
     private let windowState = WindowState()
-    private let log: EngineLog
+    private let log: URL
     private var setupWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var accessWatch: Task<Void, Never>?
 
     override init() {
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        log = EngineLog(home: home)
+        log = URL(filePath: home).appending(path: "Library/Logs/Switchboard/engine.log")
         let launcher = Bundle.main.bundleURL.appending(path: "Contents/MacOS/switchboard-engine")
         model = AppModel(.init(
             cli: EngineCLI(executable: launcher),
             engine: ServiceItem.engine(),
             menuBarApp: ServiceItem.menuBarApp(),
-            log: log,
-            defaults: .standard
+            defaults: .standard,
+            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         ))
         super.init()
     }
@@ -130,10 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showLogs() {
-        if FileManager.default.fileExists(atPath: log.file.path) {
-            NSWorkspace.shared.activateFileViewerSelecting([log.file])
+        if FileManager.default.fileExists(atPath: log.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([log])
         } else {
-            let folder = log.file.deletingLastPathComponent()
+            let folder = log.deletingLastPathComponent()
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             NSWorkspace.shared.open(folder)
         }
@@ -156,7 +156,7 @@ private struct SetupRoot: View {
                 addFolders: controller.chooseFolders,
                 removeFolder: { path in model.folders.removeAll { $0 == path } },
                 createConfig: { Task { await model.createConfig() } },
-                turnOn: model.turnOn,
+                turnOn: { Task { await model.turnOnFromSetup() } },
                 loginItems: { SMAppService.openSystemSettingsLoginItems() },
                 diskAccess: controller.openDiskAccess,
                 restart: { Task { await model.restart() } },

@@ -45,14 +45,18 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
     public var counts: Counts
     public var sessions: [Session]
     public var peers: [Peer]
+    private var managed: Bool?
 
+    /// Whether launchd or systemd started the engine. One that nobody manages is not this app's.
+    public var service: Bool { managed ?? false }
     public var state: State { State(rawValue: rawState) ?? .running }
 
     enum CodingKeys: String, CodingKey {
-        case api, version, pid, startedAt, rawState = "state", dashboardUrl, counts, sessions, peers
+        case api, version, pid, startedAt, rawState = "state", dashboardUrl, counts, sessions, peers, managed = "service"
     }
 
-    public init(version: String = "1.0.0", state: State = .running, dashboardUrl: String? = nil, counts: Counts = Counts(), sessions: [Session] = [], peers: [Peer] = []) {
+    public init(version: String = "1.0.0", state: State = .running, dashboardUrl: String? = nil, counts: Counts = Counts(), sessions: [Session] = [], peers: [Peer] = [], service: Bool = true) {
+        managed = service
         (api, self.version, pid, startedAt, rawState) = (1, version, 0, "", state.rawValue)
         (self.dashboardUrl, self.counts, self.sessions, self.peers) = (dashboardUrl, counts, sessions, peers)
     }
@@ -83,8 +87,8 @@ public struct EngineChecks: Decodable, Equatable, Sendable {
     public struct Workspace: Decodable, Equatable, Sendable {
         public var id: String
         public var path: String
-        public var state: String
-        public init(id: String, path: String, state: String = "ok") { (self.id, self.path, self.state) = (id, path, state) }
+        public var state: String?
+        public init(id: String, path: String, state: String? = "ok") { (self.id, self.path, self.state) = (id, path, state) }
     }
 
     public var config: Config
@@ -106,6 +110,24 @@ public struct EngineChecks: Decodable, Equatable, Sendable {
 }
 
 public enum DiskAccess: Equatable, Sendable { case granted, missing, unknown }
+
+public struct InitResult: Decodable, Equatable, Sendable {
+    public struct Agent: Decodable, Equatable, Sendable {
+        public var id: String
+        public var driver: String
+        public var executable: String?
+        public init(id: String, driver: String, executable: String?) {
+            (self.id, self.driver, self.executable) = (id, driver, executable)
+        }
+    }
+
+    public var config: String
+    public var agents: [Agent]
+    public var workspaces: [EngineChecks.Workspace]
+    public init(config: String, agents: [Agent], workspaces: [EngineChecks.Workspace]) {
+        (self.config, self.agents, self.workspaces) = (config, agents, workspaces)
+    }
+}
 
 public struct EnginePaths: Decodable, Equatable, Sendable {
     public var config: String

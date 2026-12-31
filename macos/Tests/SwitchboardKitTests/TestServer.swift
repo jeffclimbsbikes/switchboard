@@ -82,7 +82,8 @@ enum Fixture {
     }
 
     static func line(_ name: String) -> String {
-        let object = try! JSONSerialization.jsonObject(with: data(name))
+        var object = try! JSONSerialization.jsonObject(with: data(name)) as! [String: Any]
+        if name == "status" { object["service"] = object["service"] ?? true }
         return String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
     }
 

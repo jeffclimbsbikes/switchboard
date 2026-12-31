@@ -21,28 +21,17 @@ public struct EngineCLI: Sendable {
         return try JSONDecoder().decode(EnginePaths.self, from: output)
     }
 
-    public func initialise(workspaces: [String]) async throws {
-        _ = try await run(["init"] + workspaces.flatMap { ["--workspace", $0] })
-    }
-
-    /// An app opened from Finder gets a bare PATH, and `init` has to find the agents.
-    static func searchPath(_ environment: [String: String]) -> String {
-        let home = environment["HOME"] ?? NSHomeDirectory()
-        var folders = (environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
-        for folder in ["\(home)/.local/bin", "\(home)/.opencode/bin", "/opt/homebrew/bin", "/usr/local/bin"] where !folders.contains(folder) {
-            folders.append(folder)
-        }
-        return folders.joined(separator: ":")
+    public func initialise(workspaces: [String]) async throws -> InitResult {
+        let output = try await run(["init", "--json"] + workspaces.flatMap { ["--workspace", $0] })
+        return try JSONDecoder().decode(InitResult.self, from: output)
     }
 
     private func run(_ arguments: [String]) async throws -> Data {
-        var environment = environment
-        environment["PATH"] = Self.searchPath(environment)
-        let (executable, timeout, childEnvironment) = (executable, timeout, environment)
+        let (executable, timeout, environment) = (executable, timeout, environment)
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global().async {
                 continuation.resume(with: Result {
-                    try Self.execute(executable, arguments, childEnvironment, timeout)
+                    try Self.execute(executable, arguments, environment, timeout)
                 })
             }
         }

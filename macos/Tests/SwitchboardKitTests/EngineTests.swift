@@ -33,7 +33,8 @@ final class Scratch: Sendable {
         init)
             [ -f '\(folder.path)/no-agents' ] && { echo "[switchboard] no agent found; nothing written" >&2; exit 1; }
             [ -f '\(config)' ] && { echo "there is a config already" >&2; exit 1; }
-            printf '%s\\n' "$@" > '\(config)' ;;
+            printf '%s\\n' "$@" > '\(config)'
+            echo '{"config":"\(config)","agents":[{"id":"claude","driver":"claude","executable":"/bin/claude"}],"workspaces":[{"id":"site","path":"/a b"}]}' ;;
         esac
         """, executable: true)
         return EngineCLI(executable: script, environment: ["PATH": "/usr/bin:/bin", "HOME": folder.path])
@@ -45,36 +46,15 @@ struct EngineCLITests {
         let scratch = try Scratch()
         let cli = try scratch.command(socket: "/s")
         #expect(try await !cli.paths().configExists)
-        try await cli.initialise(workspaces: ["/a b", "/c"])
+        let result = try await cli.initialise(workspaces: ["/a b", "/c"])
+        #expect(result.agents.map(\.id) == ["claude"])
+        #expect(result.workspaces.map(\.path) == ["/a b"])
         #expect(try await cli.paths().configExists)
         let written = try String(contentsOf: scratch.folder.appending(path: "config.toml"), encoding: .utf8)
-        #expect(written == "init\n--workspace\n/a b\n--workspace\n/c\n")
+        #expect(written == "init\n--json\n--workspace\n/a b\n--workspace\n/c\n")
         await #expect(throws: EngineCLI.Failure(status: 1, message: "there is a config already")) {
-            try await cli.initialise(workspaces: ["/d"])
+            _ = try await cli.initialise(workspaces: ["/d"])
         }
-    }
-
-    @Test func looksWhereAgentsAreUsuallyInstalled() {
-        let path = EngineCLI.searchPath(["PATH": "/usr/bin:/opt/homebrew/bin", "HOME": "/Users/alice"])
-        #expect(path == "/usr/bin:/opt/homebrew/bin:/Users/alice/.local/bin:/Users/alice/.opencode/bin:/usr/local/bin")
-    }
-}
-
-struct EngineLogTests {
-    private let gaveUp = "[switchboard] switchboard is already running on /state; stop it first\n"
-
-    @Test func onlyTheLatestStartCounts() throws {
-        let scratch = try Scratch()
-        let log = EngineLog(home: scratch.folder.path)
-        #expect(!log.saysAlreadyRunning())
-
-        let start = "=== switchboard-engine start 2026-01-05T08:00:00Z\n"
-        try scratch.write("Library/Logs/Switchboard/engine.log", start + gaveUp)
-        #expect(log.saysAlreadyRunning())
-        #expect(!log.saysAlreadyRunning(now: Date().addingTimeInterval(600)))
-
-        try scratch.write("Library/Logs/Switchboard/engine.log", start + gaveUp + start + "[switchboard] listening\n")
-        #expect(!log.saysAlreadyRunning())
     }
 }
 

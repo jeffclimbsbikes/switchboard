@@ -140,6 +140,7 @@ struct SetupView: View {
                     if let hint = agent.hint { note(hint).font(.callout) }
                 }
             }
+            if model.signInUnchecked { note("Sign-in is checked once the engine is running.").font(.callout) }
             if model.agentLines.contains(where: { !$0.ok }) {
                 Button("Check Again", action: actions.checkAgain)
             }

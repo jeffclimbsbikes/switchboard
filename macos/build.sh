@@ -58,6 +58,9 @@ else
     printf '#!/bin/sh\nexec "%s" "$@"\n' "$local_node" > "$contents/Helpers/node"
 fi
 chmod 755 "$contents/Helpers/node"
+if [ -f "$here/Resources/AppIcon.icns" ]; then
+    cp "$here/Resources/AppIcon.icns" "$contents/Resources/"
+fi
 
 if [ "$sign" = yes ]; then
     codesign --force --sign - "$contents/Helpers/node"

@@ -64,7 +64,6 @@ int main(int argc, char **argv) {
     snprintf(node, sizeof node, "%s/Helpers/node", self);
     snprintf(cli, sizeof cli, "%s/Resources/engine/dist/cli.js", self);
 
-    /* Agents inherit SWITCHBOARD_SERVICE, so only serve may take over the output. */
     if (argc > 1 && strcmp(argv[1], "serve") == 0 && getenv("SWITCHBOARD_SERVICE") && !isatty(STDOUT_FILENO))
         log_to_file();
 

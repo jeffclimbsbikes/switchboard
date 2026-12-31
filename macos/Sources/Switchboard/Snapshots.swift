@@ -59,10 +59,11 @@ enum Snapshots {
             ("approval", .needsApproval, false),
             ("not-set-up", .notSetUp, false),
             ("not-responding", .notResponding, false),
-            ("conflict", .starting, true),
+            ("updating", .running(.init(state: .finishing, counts: .init(working: 1), sessions: [few[1]])), true),
+            ("conflict", .running(.init(dashboardUrl: url, counts: .init(working: 1), sessions: [few[1]], service: false)), false),
         ]
-        return phases.map { name, phase, conflict in
-            ("menu-\(name)", AnyView(MenuView(model: MenuModel(phase: phase, registration: .on, conflict: conflict, now: now))))
+        return phases.map { name, phase, updating in
+            ("menu-\(name)", AnyView(MenuView(model: MenuModel(phase: phase, registration: .on, updating: updating, now: now))))
         }
     }
 
@@ -80,6 +81,11 @@ enum Snapshots {
 
     private static func setups() -> [(String, AnyView)] {
         let running = EnginePhase.running(.init())
+        let found = InitResult(
+            config: "/Users/alice/.config/switchboard/config.toml",
+            agents: [.init(id: "claude", driver: "claude", executable: "/usr/local/bin/claude"), .init(id: "opencode", driver: "acp", executable: "/usr/local/bin/opencode")],
+            workspaces: [.init(id: "site", path: "/Users/alice/src/site", state: nil)]
+        )
         func view(_ facts: SetupModel.Facts, folders: [String] = [], problem: String? = nil, asked: Bool = false) -> AnyView {
             AnyView(SetupView(model: SetupModel(facts), folders: folders, home: "/Users/alice", problem: problem, askedForDiskAccess: asked))
         }
@@ -87,14 +93,14 @@ enum Snapshots {
             ("setup-1-fresh", view(.init(configExists: false, registration: .off, phase: .notSetUp))),
             ("setup-2-folders", view(.init(configExists: false, registration: .off, phase: .notSetUp), folders: ["/Users/alice/src/site", "/Users/alice/Documents/a-rather-long-folder-name/with/several/levels/inside/project"])),
             ("setup-3-no-agent", view(.init(configExists: false, registration: .off, phase: .notSetUp), folders: ["/Users/alice/src/site"], problem: "No agent was found. Install Claude Code or OpenCode, then try again.")),
-            ("setup-4-turn-on", view(.init(configExists: true, registration: .off, phase: .off))),
+            ("setup-4-turn-on", view(.init(configExists: true, registration: .off, phase: .off, found: found))),
             ("setup-5-approval", view(.init(configExists: true, registration: .needsApproval, phase: .needsApproval))),
             ("setup-6-starting", view(.init(configExists: true, registration: .on, phase: .starting))),
             ("setup-7-sign-in", view(.init(configExists: true, registration: .on, phase: running, checks: checks(access: "missing", signedIn: false)))),
             ("setup-8-ready", view(.init(configExists: true, registration: .on, phase: running, checks: checks(access: "missing")), asked: true)),
             ("setup-9-all-done", view(.init(configExists: true, registration: .on, phase: running, checks: checks(access: "granted")))),
             ("setup-10-other-engine", view(.init(configExists: true, registration: .off, phase: running, checks: checks(access: "missing")))),
-            ("setup-11-conflict", view(.init(configExists: true, registration: .on, phase: .starting, conflict: true))),
+            ("setup-11-conflict", view(.init(configExists: true, registration: .on, phase: .running(.init(service: false))))),
         ]
     }
 
@@ -129,15 +135,18 @@ enum Snapshots {
 
     private static func icons(to folder: URL) {
         for badge in [false, true] {
-            let glyph = Glyph.menuBar(badge: badge)
-            let large = NSImage(size: NSSize(width: 144, height: 128), flipped: false) { rect in
+            for (size, pixels) in [("18pt-2x", 36), ("large", 144)] {
+                guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let context = NSGraphicsContext(bitmapImageRep: bitmap) else { continue }
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                let rect = NSRect(x: 0, y: 0, width: pixels, height: pixels)
+                Glyph.menuBar(badge: badge).draw(in: rect)
                 NSColor.white.setFill()
-                rect.fill()
-                glyph.draw(in: rect)
-                return true
-            }
-            if let data = large.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) {
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "icon\(badge ? "-needs-you" : "").png"))
+                rect.fill(using: .destinationOver)
+                NSGraphicsContext.restoreGraphicsState()
+                let name = "icon\(badge ? "-needs-you" : "")-\(size).png"
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appending(path: name))
             }
         }
     }

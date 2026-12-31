@@ -9,6 +9,7 @@ macOS 14 or later, Apple silicon. No third-party packages.
 npm ci && npm run build        # in the repository root
 macos/build.sh                 # macos/dist/Switchboard.app, signed ad hoc, for this machine only
 swift test --package-path macos
+SWITCHBOARD_BIN="$PWD/dist/cli.js" swift test --package-path macos   # also against the real engine
 ```
 
 A packaged build passes `--engine`, `--node` and `--no-sign`; see the top of `build.sh`.

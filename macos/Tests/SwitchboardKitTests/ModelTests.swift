@@ -60,6 +60,15 @@ struct SetupTests {
         #expect(model.agentLines.first?.hint?.contains("/login") == true)
     }
 
+    @Test func showsWhatInitFoundBeforeTheEngineRuns() throws {
+        let found = try JSONDecoder().decode(InitResult.self, from: Data(#"{"config":"/c","agents":[{"id":"opencode","driver":"acp","executable":"/bin/opencode"}],"workspaces":[{"id":"site","path":"/site"}]}"#.utf8))
+        let model = SetupModel(.init(configExists: true, registration: .off, phase: .off, found: found))
+        #expect(model.agentLines.map(\.name) == ["OpenCode"])
+        #expect(model.agentLines.map(\.detail) == ["found"])
+        #expect(model.workspaces.map(\.path) == ["/site"])
+        #expect(model.signInUnchecked)
+    }
+
     @Test func flagsAnAgentThatCannotBeFound() {
         let model = SetupModel(.init(configExists: true, registration: .on, phase: running, checks: checks(executable: nil)))
         #expect(model.agents == .attention)
@@ -69,8 +78,8 @@ struct SetupTests {
     @Test func doesNotFightAnEngineItDidNotStart() {
         let outside = SetupModel(.init(configExists: true, registration: .off, phase: running))
         #expect(outside.background == .attention)
-        let clash = SetupModel(.init(configExists: true, registration: .on, phase: .starting, conflict: true))
-        #expect(clash.background == .attention)
+        let clash = SetupModel(.init(configExists: true, registration: .on, phase: .running(EngineStatus(service: false))))
+        #expect(clash.backgroundNote == MenuModel.conflictNotice)
         #expect(!clash.complete)
     }
 }
@@ -83,7 +92,7 @@ struct MenuTests {
     }
 
     @Test func putsTheSessionsThatNeedYouFirst() throws {
-        let status = try JSONDecoder().decode(EngineStatus.self, from: Fixture.data("status"))
+        let status = try JSONDecoder().decode(EngineStatus.self, from: Data(Fixture.line("status").utf8))
         var shuffled = status
         shuffled.sessions.reverse()
         let now = try #require(Timestamp.parse("2026-01-05T09:12:00.000Z"))
@@ -97,7 +106,9 @@ struct MenuTests {
 
     @Test func doesNotRestartAnEngineThatNothingWouldStartAgain() {
         #expect(!MenuModel(phase: running, registration: .off).canRestart)
-        #expect(!MenuModel(phase: running, registration: .on, conflict: true).canRestart)
+        let other = MenuModel(phase: .running(EngineStatus(service: false)), registration: .on)
+        #expect(!other.canRestart)
+        #expect(other.notice == MenuModel.conflictNotice)
     }
 
     @Test(arguments: [(30.0, "<1m"), (240, "4m"), (3600, "1h"), (8040, "2h 14m"), (200_000, "2d")])
