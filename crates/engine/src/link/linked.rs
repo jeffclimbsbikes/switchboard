@@ -139,6 +139,12 @@ impl Linked {
         self.fleet.open();
     }
 
+    /// Returns once every machine below has answered or failed to, so that the first to ask after a
+    /// start does not hear that a machine which is there is not.
+    pub async fn settled(&self) {
+        self.fleet.settled(self.times.remote.probe).await;
+    }
+
     /// Waits for the main switchboard, if there is one, also in the background.
     pub fn listen(&self) {
         self.server.open();

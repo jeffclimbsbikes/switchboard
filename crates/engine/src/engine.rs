@@ -312,6 +312,8 @@ impl Engine for Running {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         let mut serving = self.serving.lock().await;
+        self.linked.dial();
+        self.linked.settled().await;
         if let Some(Listeners { web, door }) = listeners {
             if let Some(web) = web {
                 let app = crate::http::app(self.pages())?;
@@ -325,7 +327,6 @@ impl Engine for Running {
             }
             self.linked.listen();
         }
-        self.linked.dial();
         self.usage.start();
         self.models.prices.start();
         self.models.bench.start();

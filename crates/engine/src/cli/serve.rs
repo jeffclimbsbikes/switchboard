@@ -130,9 +130,9 @@ async fn supervise(
         links,
         engine,
     } = parts;
-    engine.open().await?;
     // Before the socket appears: whoever sees it may signal us.
     let mut signals = signals()?;
+    engine.open().await?;
     let (restart, mut restarts) = mpsc::unbounded_channel();
     let options = control::Options {
         config,
