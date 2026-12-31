@@ -6,9 +6,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
-use super::{
-    Lab, Notes, basics, config, link, open_code, pair, until, upstream, url,
-};
+use super::{Lab, Notes, basics, config, link, open_code, pair, pair_with, until, upstream, url};
 use crate::lab::Account;
 
 fn email(user: &str) -> String {
@@ -231,16 +229,22 @@ impl Door {
                 "cd \"$HOME\"; nohup {program} >>serve.log 2>&1 </dev/null & echo $! >\"$HOME/serve.pid\""
             ))
             .await?;
-        until("the door to answer 401", Duration::from_secs(10), async || {
-            if !self.account.alive().await? {
-                bail!("the door exited:\n{}", self.account.log().await);
-            }
-            let out = self
-                .account
-                .sh(&format!("curl -s -o /dev/null -w '%{{http_code}}' -X POST {DOOR}/mcp"))
-                .await?;
-            Ok((out.stdout == "401").then_some(()))
-        })
+        until(
+            "the door to answer 401",
+            Duration::from_secs(10),
+            async || {
+                if !self.account.alive().await? {
+                    bail!("the door exited:\n{}", self.account.log().await);
+                }
+                let out = self
+                    .account
+                    .sh(&format!(
+                        "curl -s -o /dev/null -w '%{{http_code}}' -X POST {DOOR}/mcp"
+                    ))
+                    .await?;
+                Ok((out.stdout == "401").then_some(()))
+            },
+        )
         .await
     }
 
@@ -284,7 +288,10 @@ pub async fn door(lab: Lab) -> Result<Notes> {
 
     door.keys().await?;
     door.write("dev", &["alex", "sam"]).await?;
-    let dev = door.account.sh(&format!("cd \"$HOME\" && {SHIPPED}")).await?;
+    let dev = door
+        .account
+        .sh(&format!("cd \"$HOME\" && {SHIPPED}"))
+        .await?;
     ensure!(
         dev.code != 0 && dev.all().contains("cloudflare-access"),
         "a door with dev login: exit {} {}",
@@ -352,7 +359,10 @@ pub async fn door(lab: Lab) -> Result<Notes> {
     );
 
     let unlisted = door.sign_in(&sam, "mallory", "signing").await?;
-    ensure!(unlisted["access_token"].is_null(), "someone not listed got a token");
+    ensure!(
+        unlisted["access_token"].is_null(),
+        "someone not listed got a token"
+    );
     ensure!(
         !unlisted.to_string().contains(&email("alex")),
         "the refusal names who exists: {unlisted}"
@@ -577,15 +587,27 @@ pub async fn attack(lab: Lab) -> Result<Notes> {
     // everything and calls itself allowed, so only the main one's check of its proof is in the way.
     basics::certificate(&intruder, "impostor").await?;
     intruder
-        .write("$HOME/impostor.sh", &IMPOSTOR.replace("PROOF", &"A".repeat(43)))
+        .write(
+            "$HOME/impostor.sh",
+            &IMPOSTOR.replace("PROOF", &"A".repeat(43)),
+        )
         .await?;
     intruder
         .ok("chmod +x \"$HOME/impostor.sh\" && nohup socat -d -d OPENSSL-LISTEN:8789,reuseaddr,fork,cert=\"$HOME/impostor.crt\",key=\"$HOME/impostor.key\",verify=0 \
              EXEC:\"$HOME/impostor.sh\" >\"$HOME/impostor.log\" 2>&1 </dev/null &")
         .await?;
-    until("the impostor to listen", Duration::from_secs(5), async || {
-        Ok((intruder.sh("grep -q listening \"$HOME/impostor.log\"").await?.code == 0).then_some(()))
-    })
+    until(
+        "the impostor to listen",
+        Duration::from_secs(5),
+        async || {
+            Ok((intruder
+                .sh("grep -q listening \"$HOME/impostor.log\"")
+                .await?
+                .code
+                == 0)
+                .then_some(()))
+        },
+    )
     .await?;
     let code = open_code(&far).await?;
     ensure!(
@@ -596,7 +618,10 @@ pub async fn attack(lab: Lab) -> Result<Notes> {
         .ok("grep -q 'POST /link/v1/pair ' \"$HOME/asked.log\"")
         .await
         .context("the impostor was never asked, so this proved nothing")?;
-    ensure!(machines(&main).await? == json!([]), "an impostor became a machine");
+    ensure!(
+        machines(&main).await? == json!([]),
+        "an impostor became a machine"
+    );
 
     // Someone who knows no code and speaks the protocol by hand: the machine's own check has to stop it,
     // since there is no honest main one here to notice.
@@ -616,23 +641,35 @@ pub async fn attack(lab: Lab) -> Result<Notes> {
     );
 
     let code = open_code(&far).await?;
-    for _ in 0..5 {
-        ensure!(
-            !add(&main, "workstation:8788", &wrong(&code)).await?,
-            "a wrong code was taken"
-        );
-    }
+    ensure!(
+        !add(&main, "workstation:8788", &wrong(&code)).await?,
+        "a wrong code was taken"
+    );
     let asked = upstream(&far).await?;
     ensure!(
         asked.get("request").is_none_or(Value::is_null),
         "a wrong code reached the person to ask: {asked}"
     );
+    // A stranger guessing fast is slowed, and does not use up the code for the one who has it.
+    // The main one has not tried for 10 s by then, so its turn is not the stranger's to take.
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    let flood = intruder
+        .ok(&format!(
+            "for i in $(seq 100); do curl -sk -m 5 -o /dev/null -w '%{{http_code}}\\n' \
+             --cert \"$HOME/guesser.crt\" --key \"$HOME/guesser.key\" -H 'content-type: application/json' \
+             https://workstation:8788/link/v1/pair \
+             -d '{{\"name\":\"homeserver\",\"account\":\"alex\",\"nonce\":\"{zeros}\",\"proof\":\"{zeros}\"}}'; done; true"
+        ))
+        .await?;
+    let tried = flood.lines().filter(|l| *l == "403").count();
+    let slowed = flood.lines().filter(|l| *l == "429").count();
     ensure!(
-        !add(&main, "workstation:8788", &code).await?,
-        "the code survived five wrong tries"
+        (10..=60).contains(&tried) && tried + slowed == 100,
+        "of 100 guesses {tried} were looked at and {slowed} slowed down"
     );
-
-    pair(&main, &far, "workstation:8788").await?;
+    pair_with(&main, &far, "workstation:8788", &code)
+        .await
+        .context("after many wrong tries from a stranger the right code did not pair")?;
 
     basics::certificate(&intruder, "stranger").await?;
     for request in [

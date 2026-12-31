@@ -151,19 +151,36 @@ pub async fn setup(lab: Lab) -> Result<Notes> {
         bare.code,
         bare.all()
     );
-    ensure!(paths().await?["configExists"] == false, "a refused setup wrote a config");
+    ensure!(
+        paths().await?["configExists"] == false,
+        "a refused setup wrote a config"
+    );
 
-    let answers = "--folder \"$HOME/ws\" --agent claude --owner alex@example.com --no-control --yes";
+    let answers =
+        "--folder \"$HOME/ws\" --agent claude --owner alex@example.com --no-control --yes";
     let setup = alex.cli(&format!("setup {answers} </dev/null")).await?;
-    ensure!(setup.code == 0, "setup exited {}: {}", setup.code, setup.all());
-    let config = paths().await?["config"].as_str().context("no config path")?.to_owned();
+    ensure!(
+        setup.code == 0,
+        "setup exited {}: {}",
+        setup.code,
+        setup.all()
+    );
+    let config = paths().await?["config"]
+        .as_str()
+        .context("no config path")?
+        .to_owned();
     let before = alex.ok(&format!("cat '{config}'")).await?;
     ensure!(
         before.contains("[agents.claude]") && before.contains("/home/alex/ws"),
         "setup wrote {before}"
     );
     let again = alex.cli(&format!("setup {answers} </dev/null")).await?;
-    ensure!(again.code == 0, "setup again exited {}: {}", again.code, again.all());
+    ensure!(
+        again.code == 0,
+        "setup again exited {}: {}",
+        again.code,
+        again.all()
+    );
     ensure!(
         alex.ok(&format!("cat '{config}'")).await? == before,
         "setup changed a config that was already right"
@@ -190,9 +207,15 @@ pub async fn setup(lab: Lab) -> Result<Notes> {
     );
     // Nobody signs in to this one, so setup leaves the web listener off; the control socket is the way in.
     let dashboard = alex.control("/v1/dashboard").await?;
-    ensure!(dashboard["agents"][0]["id"] == "claude", "dashboard: {dashboard}");
     ensure!(
-        alex.sh("curl -s -m 3 http://127.0.0.1:8787/mcp").await?.code != 0,
+        dashboard["agents"][0]["id"] == "claude",
+        "dashboard: {dashboard}"
+    );
+    ensure!(
+        alex.sh("curl -s -m 3 http://127.0.0.1:8787/mcp")
+            .await?
+            .code
+            != 0,
         "setup opened a port that asks for no sign-in"
     );
     alex.stop().await?;

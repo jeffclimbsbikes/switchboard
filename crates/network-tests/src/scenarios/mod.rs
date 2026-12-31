@@ -243,6 +243,11 @@ pub async fn upstream(machine: &Account) -> Result<serde_json::Value> {
 /// Pairs through the command line, as two people at two terminals would.
 pub async fn pair(main: &Account, machine: &Account, address: &str) -> Result<()> {
     let code = open_code(machine).await?;
+    pair_with(main, machine, address, &code).await
+}
+
+/// The same with a code that is already open.
+pub async fn pair_with(main: &Account, machine: &Account, address: &str, code: &str) -> Result<()> {
     let add = async {
         let out = main
             .feed(&format!("switchboard add {address}"), &format!("{code}\n"))
