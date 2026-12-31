@@ -293,7 +293,10 @@ describe.concurrent("checks", () => {
     chmodSync(locked, 0o000);
     try {
       const body = await checks(box);
-      expect(body.config).toEqual({ path: server.config, warnings: [] });
+      expect(body.config).toEqual({
+        path: server.config,
+        warnings: [expect.stringMatching(/^agent gone: Claude Code was not found/)],
+      });
       const agents = Object.fromEntries(body.agents.map((a) => [a.id, a]));
       expect(agents.in).toMatchObject({ driver: "claude", executable: signedIn, signedIn: true });
       expect(agents.out).toMatchObject({ executable: signedOut, signedIn: false });
