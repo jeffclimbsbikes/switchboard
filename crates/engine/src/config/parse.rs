@@ -731,17 +731,7 @@ fn door(root: At<'_>, p: &mut Problems) -> Option<DoorSocket> {
     root.section("door", p, |d, p| {
         let socket = match d.string("socket", p) {
             Some(path) => Some(expand_home(path)),
-            None => std::env::var("USER")
-                .ok()
-                .filter(|u| !u.is_empty() && !u.contains('/'))
-                .map(|user| {
-                    let run = if cfg!(target_os = "macos") {
-                        "/var/run"
-                    } else {
-                        "/run"
-                    };
-                    PathBuf::from(format!("{run}/switchboard/{user}/engine.sock"))
-                }),
+            None => crate::net::account().map(|a| crate::door::engine_socket(&a.name)),
         };
         if socket.is_none() && d.get("socket").is_none() {
             p.add(
@@ -753,7 +743,7 @@ fn door(root: At<'_>, p: &mut Problems) -> Option<DoorSocket> {
             socket: socket.unwrap_or_default(),
             user: d
                 .bounded("user", 1, 64, p)
-                .unwrap_or_else(|| "switchboard-door".into()),
+                .unwrap_or_else(|| crate::door::DOOR_ACCOUNT.into()),
         }
     })
 }
@@ -863,6 +853,12 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
             "user is gone: give this client its own `agents` and `workspaces` instead",
             p,
         );
+        if name.contains('/') {
+            p.add(
+                &format!("machine_clients.{name}"),
+                "a name with \"/\" stands for a program on another machine; choose one without it",
+            );
+        }
         let token_file = expand_home(m.required("token_file", p).unwrap_or_default());
         machine_clients.insert(
             name.to_owned(),
@@ -925,6 +921,16 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
             Auth::Dev { .. } => Some("dev"),
             Auth::CloudflareAccess { .. } => None,
         };
+        if let Some(login) = login
+            && door.is_some()
+        {
+            p.add(
+                "door",
+                format_args!(
+                    "every account on this computer could use {listen} with auth.login = \"{login}\"; the front door signs people in, so set enabled = false in [http]"
+                ),
+            );
+        }
         if let Some(login) = login
             && !crate::net::is_loopback(listen.ip())
         {

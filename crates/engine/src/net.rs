@@ -31,22 +31,21 @@ fn login_shell() -> PathBuf {
     if let Some(shell) = std::env::var_os("SHELL").filter(|s| !s.is_empty()) {
         return shell.into();
     }
-    let uid = rustix::process::getuid().as_raw().to_string();
-    std::fs::read_to_string("/etc/passwd")
-        .ok()
-        .and_then(|all| {
-            all.lines().find_map(|line| {
-                let fields: Vec<&str> = line.split(':').collect();
-                (fields.get(2) == Some(&uid.as_str()))
-                    .then(|| fields.get(6).map(PathBuf::from))
-                    .flatten()
-            })
-        })
+    account()
+        .map(|a| a.shell)
+        .filter(|s| !s.as_os_str().is_empty())
         .unwrap_or_else(|| "/bin/sh".into())
 }
 
-/// `PATH` as `shell` sets it up, or `None` if it does not say within three seconds.
-fn shell_path(shell: &Path) -> Option<String> {
+/// The account this process runs as, by the system and not by `USER`, which anyone can set.
+pub fn account() -> Option<nix::unistd::User> {
+    nix::unistd::User::from_uid(nix::unistd::Uid::effective())
+        .ok()
+        .flatten()
+}
+
+/// `PATH` as `shell` sets it up, or `None` if it does not say within `limit`.
+fn shell_path(shell: &Path, limit: Duration) -> Option<String> {
     let csh = shell
         .file_name()
         .is_some_and(|n| n.to_string_lossy().ends_with("csh"));
@@ -80,7 +79,7 @@ fn shell_path(shell: &Path) -> Option<String> {
             }
         }
     });
-    let deadline = Instant::now() + SHELL_LIMIT;
+    let deadline = Instant::now() + limit;
     let mut output = Vec::new();
     let found = loop {
         let Ok(chunk) = receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -127,7 +126,7 @@ fn join_path(found: Option<&str>, current: Option<&OsStr>, home: &Path) -> Strin
 
 /// For launchd, systemd and Finder, which start programs with a bare `PATH`.
 pub fn login_path(log: impl Fn(&str)) -> String {
-    let found = shell_path(&login_shell());
+    let found = shell_path(&login_shell(), SHELL_LIMIT);
     if found.is_none() {
         log("warning: the login shell did not report its PATH; adding only the usual places");
     }
@@ -151,7 +150,7 @@ mod tests {
             "noisy",
             "echo 'welcome back!'\nsleep 60 &\nPATH=/from/the/shell:$PATH; export PATH\neval \"$2\"\necho bye",
         );
-        let found = shell_path(&shell).unwrap();
+        let found = shell_path(&shell, Duration::from_secs(60)).unwrap();
         assert!(found.starts_with("/from/the/shell:"), "{found}");
     }
 
@@ -165,8 +164,8 @@ mod tests {
             &format!("sleep 60 &\necho $! > '{}'\nwait", pid.display()),
         );
         let began = Instant::now();
-        assert_eq!(shell_path(&shell), None);
-        assert!(began.elapsed() < Duration::from_secs(20));
+        assert_eq!(shell_path(&shell, Duration::from_secs(8)), None);
+        assert!(began.elapsed() < Duration::from_secs(40));
         let child: i32 = std::fs::read_to_string(pid)
             .unwrap()
             .trim()

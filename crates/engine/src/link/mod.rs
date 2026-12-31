@@ -1,11 +1,47 @@
 //! One switchboard controlling another: pairing, the connection, and the fleet that joins them.
 //! The protocol is `docs/link.md`.
 
+mod client;
+mod events;
+mod fleet;
+mod keys;
+mod linked;
+mod pair;
+mod remote;
+mod server;
+mod store;
+mod tls;
+mod wire;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 
-use crate::api::Result;
+pub use fleet::Fleet;
+pub use linked::{LinkOptions, Linked, Times};
+pub use store::migrate;
+
+use crate::api::{Attention, Result};
+
+/// A session on another machine needs someone, is done or has failed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    /// As it is called here.
+    pub session: String,
+    pub attention: Attention,
+}
+
+/// Tells a person. Sessions of this machine are not passed to it: their own manager does that.
+pub type Notify = Arc<dyn Fn(Notice) + Send + Sync>;
+
+/// A session name that is not in the set.
+pub type PickName = Arc<dyn Fn(&HashSet<String>) -> String + Send + Sync>;
 
 /// A machine this switchboard controls.
 #[skip_serializing_none]

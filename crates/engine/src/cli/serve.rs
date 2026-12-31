@@ -17,6 +17,7 @@ use crate::api::Core;
 use crate::config::Config;
 use crate::control::{self, status::printable};
 use crate::db::Db;
+use crate::http::auth;
 use crate::link::Links;
 
 /// How long a drain lets running turns finish.
@@ -48,13 +49,17 @@ pub fn parts(_config: Arc<Config>) -> anyhow::Result<Parts> {
 }
 
 /// One connected client, as `grants` prints it: a line of JSON each.
-fn connected_clients(_db: &Db) -> anyhow::Result<Vec<String>> {
-    anyhow::bail!("the OAuth store is not wired in yet")
+fn connected_clients(db: &Db) -> anyhow::Result<Vec<String>> {
+    let grants = auth::list_grants(db)?;
+    Ok(grants
+        .iter()
+        .map(serde_json::to_string)
+        .collect::<Result<_, _>>()?)
 }
 
 /// Signs every connected client out and says how many tokens that ended.
-fn revoke_clients(_db: &Db) -> anyhow::Result<usize> {
-    anyhow::bail!("the OAuth store is not wired in yet")
+fn revoke_clients(db: &Db) -> anyhow::Result<usize> {
+    Ok(auth::revoke_all(db)?)
 }
 
 pub struct ArchivedSession {
