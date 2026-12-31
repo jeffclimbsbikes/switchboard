@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, bail};
-use nix::unistd::{Group, Uid, User};
+use nix::unistd::Group;
 
 use super::super::config::{account_of, own_uid};
 use super::plan::HERE;
@@ -38,14 +38,7 @@ impl Trusted {
             return Ok(trusted);
         };
         trusted.caller = Some(uid);
-        if let Some(user) = User::from_uid(Uid::from_raw(uid))?
-            && let Some(group) = Group::from_gid(user.gid)?
-            && group.name == user.name
-            && group.mem.iter().all(|member| *member == user.name)
-        {
-            // Many Linux systems give each account a group of its own.
-            trusted.groups.push(group.gid.as_raw());
-        }
+        trusted.groups.extend(crate::files::own_group(uid)?);
         Ok(trusted)
     }
 

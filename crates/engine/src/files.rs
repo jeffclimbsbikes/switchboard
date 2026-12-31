@@ -6,7 +6,19 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail, ensure};
+use nix::unistd::{Group, Uid, User};
 use rustix::fs::OFlags;
+
+/// The group of this account alone, if it has one: many Linux systems give each account its own, and make new
+/// files writable by it.
+pub fn own_group(uid: u32) -> nix::Result<Option<u32>> {
+    let Some(user) = User::from_uid(Uid::from_raw(uid))? else {
+        return Ok(None);
+    };
+    Ok(Group::from_gid(user.gid)?
+        .filter(|g| g.name == user.name && g.mem.iter().all(|member| *member == user.name))
+        .map(|g| g.gid.as_raw()))
+}
 
 fn own_uid() -> u32 {
     rustix::process::geteuid().as_raw()
@@ -47,6 +59,10 @@ pub enum Kind {
     Token,
 }
 
+fn only_the_owner(meta: &Metadata) -> bool {
+    own_group(meta.uid()).is_ok_and(|group| group == Some(meta.gid()))
+}
+
 fn refusal(path: &Path, meta: &Metadata, kind: Kind) -> Option<String> {
     let shown = path.display();
     if meta.uid() != own_uid() && meta.uid() != 0 {
@@ -56,8 +72,9 @@ fn refusal(path: &Path, meta: &Metadata, kind: Kind) -> Option<String> {
         ));
     }
     match kind {
-        Kind::Config => (meta.mode() & 0o022 != 0)
-            .then(|| format!("others can change {shown}; run: chmod go-w {shown}")),
+        Kind::Config => (meta.mode() & 0o002 != 0
+            || meta.mode() & 0o020 != 0 && !only_the_owner(meta))
+        .then(|| format!("others can change {shown}; run: chmod go-w {shown}")),
         Kind::Token => (meta.mode() & 0o066 != 0)
             .then(|| format!("others can read or change {shown}; run: chmod 600 {shown}")),
     }
@@ -124,8 +141,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("f");
         std::fs::write(&file, "text").unwrap();
+        // Where this account has a group of its own, that group is nobody else.
+        let shared = own_group(own_uid()).unwrap().is_none();
+        let by_group = if shared { 0o664 } else { 0o666 };
         for (kind, fine, bad, fix) in [
-            (Kind::Config, [0o600, 0o644], [0o664, 0o646], "chmod go-w "),
+            (
+                Kind::Config,
+                [0o600, 0o644],
+                [by_group, 0o646],
+                "chmod go-w ",
+            ),
             (Kind::Token, [0o600, 0o400], [0o640, 0o604], "chmod 600 "),
         ] {
             for bits in fine {
@@ -139,5 +164,7 @@ mod tests {
             }
         }
         assert!(read_guarded(root.path(), Kind::Config, 100).is_err());
+        set(&file, 0o664);
+        assert_eq!(read_guarded(&file, Kind::Config, 100).is_ok(), !shared);
     }
 }
