@@ -136,7 +136,8 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 
 ## Setup, in a terminal or a window (proposed 2026-12-31)
 
-- `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, on its own or connected. Both call the
+- `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, and whether another switchboard
+  should control this one. Both call the
   same engine code. Running it again changes nothing that is already right.
 - It is interactive only when stdin and stdout are a terminal. Otherwise every answer comes from an option and a missing one is an
   error. `NO_COLOR` and a dumb terminal get plain text. The pairing code is asked for or read from stdin, not passed as an argument.
@@ -144,7 +145,9 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 
 ## Connecting machines (proposed 2026-12-31)
 
-- Every switchboard is the same program and works alone. The one others connect to is the **main** one. A machine has at most one
+- Every switchboard is the same program and works alone. The **main** one is upstream: it can run agents on the machines below it.
+  Control goes down only. Progress, questions and answers go up on the same connection. Screens always say who controls whom,
+  never just "connect". A machine has at most one
   main one, and only one level is supported.
 - `switchboard pair` on the main one opens the listener for machines, the first time it is used, and shows an address and a code:
   12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
