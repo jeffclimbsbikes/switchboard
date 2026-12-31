@@ -13,6 +13,10 @@ export RIG_SUBNET="${RIG_SUBNET:-$((200 + RANDOM % 55))}"
 compose() { docker compose -p "$project" -f test/network/compose.yaml "$@"; }
 cleanup() {
   compose --profile '*' down -v --remove-orphans -t 1 >/dev/null 2>&1 || echo "could not remove $project" >&2
+  # A failed `up` can finish creating networks after `down` has looked.
+  for network in $(docker network ls -q --filter "label=com.docker.compose.project=$project"); do
+    docker network rm "$network" >/dev/null
+  done
   rm -f "$log"
 }
 trap cleanup EXIT
