@@ -377,7 +377,9 @@ describe.concurrent("run as a service", () => {
     const server = await serveWith(box, shell);
     expect(Date.now() - began).toBeLessThan(20_000);
     expect(await server.found()).toBe(tool);
-    expect(server.proc.stderr).toContain("login shell");
+    // The Mac app's launcher sends a service's output to a log file.
+    const log = join(box.root, "home/Library/Logs/Switchboard/engine.log");
+    expect(existsSync(log) ? readFileSync(log, "utf8") : server.proc.stderr).toContain("login shell");
     const child = Number(readFileSync(pid, "utf8"));
     await until("the shell's own child to be killed", () => {
       try {
