@@ -1,0 +1,15 @@
+{
+  "config": {
+    "path": "/Users/alice/.config/switchboard/config.toml",
+    "warnings": []
+  },
+  "agents": [
+    { "id": "claude", "driver": "claude", "executable": "/Users/alice/.local/bin/claude", "signedIn": true },
+    { "id": "opencode", "driver": "acp", "executable": null, "signedIn": null }
+  ],
+  "workspaces": [
+    { "id": "site", "path": "/Users/alice/src/site", "state": "ok" },
+    { "id": "old", "path": "/Users/alice/src/old", "state": "missing" }
+  ],
+  "fullDiskAccess": "missing"
+}
