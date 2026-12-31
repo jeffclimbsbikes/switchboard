@@ -199,7 +199,12 @@ Day-one spike: stub connector on switchboard.example.com to test voice + timeout
 - Leftover agents: `agent_processes` holds pid, server pid and start time of each agent.
   Recovery ends those whose pid and start time match and whose parent is no longer that
   server, with their children, before any session resumes. systemd and launchd already
-  do most of this; a server started by hand has nobody else to do it.
+  do most of this; a server started by hand has nobody else to do it. An agent whose
+  server still runs is that server's: its session and record are left alone, so a second
+  `stdio` client does not take over the first one's turns.
+- Until its turn in recovery comes, a session queues messages and can be closed, and it
+  stays `carry_on`, so being stopped again in between loses nothing. `resume` marks the
+  session `starting` before it awaits anything, so two messages at once start one agent.
 - `serve` claims the state directory (an exclusive SQLite transaction on `serve.lock`,
   released by the kernel however the process ends) before recovery, because recovery
   used to park and resume the sessions of a server that was still running. `stdio` does

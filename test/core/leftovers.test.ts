@@ -63,4 +63,28 @@ describe("agents left behind by a server that died", () => {
     expect(await endLeftovers([launched(pid, 999_999, Date.now() - 60_000)])).toEqual([]);
     expect(alive(pid)).toBe(true);
   });
+
+  it("spares a server that was started from inside such an agent", async () => {
+    const leftovers = new URL("../../src/core/leftovers.ts", import.meta.url).href;
+    const inside = `
+      const { endLeftovers } = await import(${JSON.stringify(leftovers)});
+      const startedAt = new Date().toISOString();
+      await endLeftovers([{ session: "otter", pid: process.ppid, server: 999999, startedAt }]);
+      console.log("still here");`;
+    const agent = spawn("sh", [
+      "-c",
+      `trap "" TERM; "$0" --experimental-strip-types --input-type=module -e "$1"; :`,
+      process.execPath,
+      inside,
+    ]);
+    children.push(agent);
+    const said = await new Promise<string>((resolve) => {
+      let out = "";
+      agent.stdout.on("data", (d) => {
+        out += d;
+      });
+      agent.stdout.on("close", () => resolve(out));
+    });
+    expect(said.trim()).toBe("still here");
+  });
 });
