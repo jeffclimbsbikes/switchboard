@@ -84,7 +84,7 @@ pub(super) struct Turn {
     pub text: String,
     /// The queued messages in it, which go back to the queue if the agent does not accept them.
     pub taken: Vec<QueuedRow>,
-    /// It continues work that a restart cut short, which stays to be done if the agent does not accept it.
+    /// It continues work that was cut short, which stays to be done if the agent does not accept it.
     pub carries_on: bool,
     pub accepted: bool,
     /// An interrupt came before the agent accepted the prompt, and may have missed it.

@@ -70,7 +70,7 @@ async fn a_death_while_still_starting_is_retried_too() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn queued_messages_survive_an_agent_that_cannot_be_started_again() {
+async fn messages_survive_an_agent_that_dies_and_cannot_be_started_again() {
     let (rig, puppet) = puppet_rig().await;
     let name = rig.begin("one").await;
     puppet.say(DriverEvent::Session {
@@ -79,7 +79,6 @@ async fn queued_messages_survive_an_agent_that_cannot_be_started_again() {
     rig.tell(&name, "reply A").await;
     puppet.cancel_turn();
     rig.reach_after(&name, SessionState::Parked, 1900).await;
-    // Two failed launches: one that dies, and one that does not start.
     rig.tell(&name, "reply B").await;
     assert_eq!(rig.queued(&name), 0);
     puppet.bad_starts.store(1, Ordering::SeqCst);
@@ -87,6 +86,15 @@ async fn queued_messages_survive_an_agent_that_cannot_be_started_again() {
     rig.reach(&name, SessionState::Failed).await;
     let error = rig.waits(&name).await.error.unwrap();
     assert_eq!(error, "Could not start the agent: no such program");
+    rig.tell(&name, "reply C").await;
+    let told = puppet.prompts().pop().unwrap();
+    assert!(
+        told.contains("before you acted on the message below"),
+        "{told}"
+    );
+    for message in ["reply A", "reply B", "reply C"] {
+        assert_eq!(told.matches(message).count(), 1, "{told}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

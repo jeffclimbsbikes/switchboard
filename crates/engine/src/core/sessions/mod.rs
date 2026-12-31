@@ -39,8 +39,6 @@ use crate::types::{
 /// How long a restart lets running turns finish before it interrupts them to go on afterwards.
 pub const DRAIN_LIMIT: Duration = Duration::from_secs(10 * 60);
 const TITLE_WORDS: usize = 6;
-/// The database counts no further, and callers can send any cursor.
-const LAST_SEQ: u64 = i64::MAX as u64;
 
 /// Cheap to clone; all clones are the same manager.
 #[derive(Clone)]
@@ -363,7 +361,7 @@ impl Core for SessionManager {
         let shared = &self.0;
         shared.visible(session, caller)?;
         let cursor = match options.cursor {
-            Some(cursor) => cursor.min(LAST_SEQ),
+            Some(cursor) => cursor,
             None => shared
                 .store
                 .read(|rows| rows.last_prompt_seq(session))?

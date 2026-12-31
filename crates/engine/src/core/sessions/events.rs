@@ -316,6 +316,8 @@ impl Shared {
         proc.retried = true;
         proc.turn = old.turn.take().map(|mut turn| {
             turn.accepted = false;
+            // Its sender may have been told that it arrived: if this fails too, the next message brings it.
+            turn.carries_on = true;
             turn
         });
         let launching = Launching {

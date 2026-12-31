@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use super::LAST_SEQ;
 use super::recovery::is_executing;
 use super::state::{Shared, not_found, view_of};
 use crate::api::{Caller, DetailOptions, Error, ErrorCode, Result};
@@ -410,7 +409,7 @@ impl Shared {
         Ok(self.store.read(|rows| {
             let last_seq = rows.last_seq(name)?;
             let page = match options.since {
-                Some(since) => rows.events_page(name, since.min(LAST_SEQ), limit)?,
+                Some(since) => rows.events_page(name, since, limit)?,
                 None => rows.last_events(name, limit)?,
             };
             Ok(SessionDetail {

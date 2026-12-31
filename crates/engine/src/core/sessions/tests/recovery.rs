@@ -347,3 +347,28 @@ async fn sessions_another_engine_still_attends_are_left_alone() {
         [theirs]
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_message_to_a_session_whose_turn_to_be_continued_has_not_come_waits_for_it() {
+    let first = boot(&memory(), fake()).await;
+    let mut names = [first.begin("slow 600000").await, String::new()];
+    names[1] = first.begin("slow 600000").await;
+    let (_dir, db) = first.killed();
+    let puppet = Arc::new(Puppet::default());
+    puppet.starting.send_replace(true);
+    let second = boot(&db, Arc::new(PuppetDriver(puppet.clone()))).await;
+    until("the first start", || puppet.started() == 1).await;
+    for name in &names {
+        let sent = timeout(Duration::from_secs(60), second.tell(name, "precious")).await;
+        assert_eq!(sent.unwrap().delivery, Some(Delivery::Queued));
+    }
+    assert_eq!(puppet.started(), 1);
+    let busy = second.refresh(&names[1], &me()).await;
+    assert_eq!(code(busy), ErrorCode::Busy);
+    puppet.starting.send_replace(false);
+    second.when_recovered().await;
+    assert_eq!(puppet.started(), 2);
+    for told in puppet.prompts() {
+        assert!(told.starts_with("Switchboard restarted") && told.ends_with("precious"));
+    }
+}

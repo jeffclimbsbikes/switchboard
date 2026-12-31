@@ -311,3 +311,83 @@ async fn a_full_disk_delays_what_the_agent_said_but_does_not_lose_it() {
         .usage;
     assert_eq!(usage.turns, 1);
 }
+
+/// Real threads and real time: many callers at once, more sessions than places, and interrupts and
+/// refreshes in between. Every message must reach an agent exactly once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn under_load_every_message_arrives_exactly_once() {
+    const SENDERS: usize = 4;
+    const EACH: usize = 25;
+    let small = Config {
+        max_live_sessions: 2,
+        ..config()
+    };
+    let rig = boot_with(small, memory(), fake()).await;
+    let mut names = Vec::new();
+    for _ in 0..3 {
+        names.push(rig.finished("count").await);
+    }
+    let deliver = async |manager: &SessionManager, name: &str, text: &str, now: bool| loop {
+        let options = SendOptions {
+            now,
+            ..SendOptions::default()
+        };
+        match manager.send(name, text, options, &me()).await {
+            Ok(_) => return,
+            Err(err) if err.code == ErrorCode::Capacity => {
+                sleep(Duration::from_millis(2)).await;
+            }
+            Err(err) => panic!("{err}"),
+        }
+    };
+    let mut work = tokio::task::JoinSet::new();
+    for name in &names {
+        for sender in 0..SENDERS {
+            let (manager, name) = (rig.manager.clone(), name.clone());
+            work.spawn(async move {
+                for n in 0..EACH {
+                    let text = format!("slow 3 <{sender}.{n}>");
+                    deliver(&manager, &name, &text, n % 5 == 0).await;
+                    if n % 7 == 0 {
+                        manager
+                            .stop(&name, StopMode::Interrupt, &me())
+                            .await
+                            .unwrap();
+                    }
+                    if n % 9 == 0 {
+                        let _ = manager.refresh(&name, &me()).await;
+                    }
+                }
+            });
+        }
+    }
+    let all = async {
+        while let Some(done) = work.join_next().await {
+            done.unwrap();
+        }
+        for name in &names {
+            deliver(&rig, name, "reply last", false).await;
+            until("the queue", || rig.queued(name) == 0).await;
+        }
+    };
+    timeout(Duration::from_secs(60), all).await.unwrap();
+    for name in &names {
+        let told = rig.prompts(name).join("\n");
+        for sender in 0..SENDERS {
+            let places: Vec<usize> = (0..EACH)
+                .map(|n| {
+                    let found: Vec<_> = told.match_indices(&format!("<{sender}.{n}>")).collect();
+                    assert_eq!(found.len(), 1, "{name} {sender}.{n}");
+                    found[0].0
+                })
+                .collect();
+            assert!(
+                places.is_sorted(),
+                "{name}: {sender}'s messages out of order"
+            );
+        }
+    }
+    timeout(Duration::from_secs(20), rig.shutdown())
+        .await
+        .unwrap();
+}
