@@ -40,7 +40,7 @@ const AGENTS: [(&str, DriverKind); 2] = [
     ("opencode", DriverKind::Acp),
 ];
 
-fn workspace_ids(dirs: &[PathBuf]) -> Vec<AddedWorkspace> {
+pub(crate) fn workspace_ids(dirs: &[PathBuf]) -> Vec<AddedWorkspace> {
     let mut taken = BTreeSet::new();
     dirs.iter()
         .map(|path| {
@@ -167,6 +167,10 @@ pub fn write(
         }
         agent_tables.insert(a.id.clone(), t.into());
     }
+    // Without a sign-in, every account on this computer could use a web listener.
+    let mut http = Table::new();
+    http.insert("enabled".into(), false.into());
+    settings.insert("http".into(), http.into());
     settings.insert("agents".into(), agent_tables.into());
     let mut folder_table = Table::new();
     for w in &workspaces {
@@ -202,4 +206,20 @@ pub fn write(
         workspaces,
         content,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_first_config_opens_no_web_listener() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::testing::script(dir.path(), "claude", "");
+        let config = dir.path().join("config.toml");
+        let search = dir.path().as_os_str();
+        let made = write(&config, &[dir.path().to_owned()], None, search).unwrap();
+        let read = crate::config::parse::parse(&made.content).unwrap();
+        assert!(!read.http_enabled, "{}", made.content);
+    }
 }

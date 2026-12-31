@@ -106,7 +106,7 @@ fn full_disk_access() -> Option<DiskAccess> {
 }
 
 /// What `claude auth status` says. Nothing but the two flags is read from it.
-async fn signed_in(executable: &Path) -> Option<bool> {
+pub(crate) async fn signed_in(executable: &Path) -> Option<bool> {
     let ask = async {
         let mut child = Command::new(executable)
             .args(["auth", "status", "--json"])
