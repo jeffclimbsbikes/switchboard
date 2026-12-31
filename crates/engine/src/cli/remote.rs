@@ -1,0 +1,285 @@
+//! The commands that talk to the running engine through its control socket.
+
+use std::io::{BufRead, IsTerminal, Read, Write};
+use std::path::Path;
+use std::time::Duration;
+
+use clap::Subcommand;
+use serde_json::{Value, json};
+
+use super::EXIT_NOT_RUNNING;
+use crate::control::client::{Reply, request};
+use crate::control::status::{Status, describe, printable};
+use crate::link::{Added, ControlRequest, Invitation, Machine, UpstreamState};
+
+const QUICK: Duration = Duration::from_secs(10);
+/// Dialling another machine, or waiting for something there to change.
+const SLOW: Duration = Duration::from_secs(60);
+const INPUT_CAP: u64 = 512;
+
+#[derive(Subcommand)]
+pub enum MachinesAction {
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
+pub enum ControlAction {
+    Open,
+    Allow,
+    Deny,
+    Leave,
+}
+
+/// `None`, after saying so, when no engine is running.
+async fn call(
+    socket: &Path,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    limit: Duration,
+) -> anyhow::Result<Option<Reply>> {
+    let reply = request(socket, method, path, body, limit).await?;
+    match &reply {
+        Some(reply) => reply.check()?,
+        None => eprintln!("switchboard is not running"),
+    }
+    Ok(reply)
+}
+
+macro_rules! ask {
+    ($socket:expr, $method:expr, $path:expr, $body:expr, $limit:expr) => {
+        match call($socket, $method, $path, $body, $limit).await? {
+            Some(reply) => reply,
+            None => return Ok(EXIT_NOT_RUNNING),
+        }
+    };
+}
+
+/// One path segment, with everything else percent-encoded.
+fn segment(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+pub async fn status(socket: &Path, json: bool) -> anyhow::Result<u8> {
+    let reply = ask!(socket, "GET", "/v1/status", None, QUICK);
+    if json {
+        println!("{}", reply.text());
+    } else {
+        println!("{}", describe(&reply.read::<Status>()?));
+    }
+    Ok(0)
+}
+
+fn machine_line(m: &Machine) -> String {
+    let state = if m.reachable {
+        "answering".to_owned()
+    } else {
+        format!(
+            "not answering ({})",
+            m.reason.as_deref().unwrap_or("unknown")
+        )
+    };
+    printable(&format!("{}  {}  {state}", m.name, m.address))
+}
+
+pub async fn machines(
+    socket: &Path,
+    action: Option<MachinesAction>,
+    json: bool,
+) -> anyhow::Result<u8> {
+    if let Some(MachinesAction::Remove { name }) = action {
+        let path = format!("/v1/machines/{}", segment(&name));
+        ask!(socket, "DELETE", &path, None, SLOW);
+        if !json {
+            println!("Removed {}.", printable(&name));
+        }
+        return Ok(0);
+    }
+    let reply = ask!(socket, "GET", "/v1/machines", None, QUICK);
+    if json {
+        println!("{}", reply.text());
+        return Ok(0);
+    }
+    let machines: Vec<Machine> = reply.read()?;
+    if machines.is_empty() {
+        println!("No machines yet. Add one with: switchboard add <address>");
+    }
+    for m in &machines {
+        println!("{}", machine_line(m));
+    }
+    Ok(0)
+}
+
+/// Asks on a terminal, else takes the next line of stdin.
+fn read_line(prompt: &str) -> anyhow::Result<String> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        eprint!("{prompt}");
+        std::io::stderr().flush()?;
+    }
+    let mut line = String::new();
+    stdin.lock().take(INPUT_CAP).read_line(&mut line)?;
+    Ok(line.trim().to_owned())
+}
+
+pub async fn add(socket: &Path, address: Option<String>, json: bool) -> anyhow::Result<u8> {
+    // Before asking for anything, so nothing is typed for nothing.
+    ask!(socket, "GET", "/v1/status", None, QUICK);
+    let address = match address {
+        Some(address) => address,
+        None if std::io::stdin().is_terminal() => read_line("Address of that machine: ")?,
+        None => String::new(),
+    };
+    if address.is_empty() {
+        eprintln!("Say which machine: switchboard add <address>");
+        return Ok(super::EXIT_USAGE);
+    }
+    let code = read_line("Code shown on that machine: ")?;
+    if code.is_empty() {
+        eprintln!("No code was given.");
+        return Ok(1);
+    }
+    let body = json!({ "address": address, "code": code });
+    let mut reply = ask!(socket, "POST", "/v1/machines", Some(body), SLOW);
+    let mut said = false;
+    loop {
+        match reply.read::<Added>()? {
+            Added::WaitingForApproval { id, name } => {
+                if !said {
+                    eprintln!("Waiting for a yes on {}…", printable(&name));
+                    said = true;
+                }
+                let path = format!("/v1/machines/added/{}", segment(&id));
+                reply = ask!(socket, "GET", &path, None, SLOW);
+            }
+            Added::Connected { machine } => {
+                if json {
+                    println!("{}", reply.text());
+                } else {
+                    println!(
+                        "Connected to {}. Its agents: {}",
+                        printable(&machine.name),
+                        printable(&machine.agents.join(", "))
+                    );
+                }
+                return Ok(0);
+            }
+            Added::Refused { reason } => {
+                if json {
+                    println!("{}", reply.text());
+                } else {
+                    eprintln!("Not added: {}", printable(&reason));
+                }
+                return Ok(1);
+            }
+        }
+    }
+}
+
+fn who(name: &str, owner: Option<&str>) -> String {
+    match owner {
+        Some(owner) => printable(&format!("{name} ({owner})")),
+        None => printable(name),
+    }
+}
+
+fn asking(r: &ControlRequest) -> String {
+    format!(
+        "{}, account {} at {}, asks to control this machine.\nAllow with `switchboard control allow`, refuse with `switchboard control deny`.",
+        who(&r.name, r.owner.as_deref()),
+        printable(&r.account),
+        printable(&r.from)
+    )
+}
+
+fn describe_upstream(state: &UpstreamState) -> String {
+    let mut lines = vec![match &state.upstream {
+        Some(u) => format!(
+            "Controlled by {}, {}.",
+            who(&u.name, u.owner.as_deref()),
+            if u.connected {
+                "connected"
+            } else {
+                "not connected"
+            }
+        ),
+        None => "Nobody controls this machine.".into(),
+    }];
+    if let Some(i) = &state.invitation {
+        lines.push(format!(
+            "A code is open: {} at {}, until {}.",
+            printable(&i.code),
+            printable(&i.address),
+            printable(&i.expires_at)
+        ));
+    }
+    if let Some(r) = &state.request {
+        lines.push(asking(r));
+    }
+    lines.join("\n")
+}
+
+pub async fn control(
+    socket: &Path,
+    action: Option<ControlAction>,
+    json: bool,
+) -> anyhow::Result<u8> {
+    match action {
+        None => {
+            let reply = ask!(socket, "GET", "/v1/upstream", None, QUICK);
+            if json {
+                println!("{}", reply.text());
+            } else {
+                println!("{}", describe_upstream(&reply.read()?));
+            }
+        }
+        Some(ControlAction::Open) => {
+            let reply = ask!(socket, "POST", "/v1/upstream/invitation", None, QUICK);
+            if json {
+                println!("{}", reply.text());
+            } else {
+                let i: Invitation = reply.read()?;
+                println!(
+                    "Code: {}\nOn the other computer run: switchboard add {}\nThe code works once, until {}.",
+                    printable(&i.code),
+                    printable(&i.address),
+                    printable(&i.expires_at)
+                );
+            }
+        }
+        Some(verdict @ (ControlAction::Allow | ControlAction::Deny)) => {
+            let allow = matches!(verdict, ControlAction::Allow);
+            let state: UpstreamState = ask!(socket, "GET", "/v1/upstream", None, QUICK).read()?;
+            let Some(asked) = state.request else {
+                eprintln!("Nobody is asking to control this machine.");
+                return Ok(1);
+            };
+            let body = json!({ "id": asked.id, "allow": allow });
+            let reply = ask!(socket, "POST", "/v1/upstream/answer", Some(body), SLOW);
+            if json {
+                println!("{}", reply.text());
+            } else {
+                println!(
+                    "{} {}.",
+                    if allow { "Allowed" } else { "Refused" },
+                    who(&asked.name, asked.owner.as_deref())
+                );
+            }
+        }
+        Some(ControlAction::Leave) => {
+            ask!(socket, "DELETE", "/v1/upstream", None, SLOW);
+            if !json {
+                println!("This machine is no longer controlled.");
+            }
+        }
+    }
+    Ok(0)
+}

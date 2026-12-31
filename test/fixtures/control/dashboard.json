@@ -1,0 +1,93 @@
+{
+  "viewer": { "email": "alex@example.com", "restricted": false },
+  "agents": [
+    {
+      "id": "claude",
+      "driver": "claude",
+      "model": "opus",
+      "description": "Strongest model",
+      "workspace": "site",
+      "default": true,
+      "configDefault": "opus",
+      "defaultOverridden": false,
+      "live": 1,
+      "liveSessions": ["heron"]
+    },
+    {
+      "id": "mini/opencode",
+      "driver": "acp",
+      "host": "mini",
+      "unreachable": true,
+      "default": false,
+      "defaultOverridden": false,
+      "live": 0,
+      "liveSessions": []
+    }
+  ],
+  "catalog": {
+    "claude": [
+      { "id": "opus", "label": "Opus", "inputPrice": 5.5, "outputPrice": 27.5, "priceSource": "config", "default": true }
+    ]
+  },
+  "usage": {
+    "claude": {
+      "subscriptionType": "max",
+      "windows": [
+        {
+          "window": "five_hour",
+          "label": "5-hour",
+          "utilization": 0.42,
+          "resetsAt": "2026-01-05T12:00:00.000Z",
+          "status": "allowed",
+          "seenAt": "2026-01-05T09:00:00.000Z",
+          "source": "session"
+        }
+      ],
+      "lastSeenAt": "2026-01-05T09:00:00.000Z",
+      "source": "session",
+      "probe": false
+    },
+    "agents": [],
+    "sessions": []
+  },
+  "workspaces": [{ "id": "site", "path": "/Users/alex/src/site", "description": "The site", "default": true }],
+  "sessions": [
+    {
+      "name": "heron",
+      "agent": "claude",
+      "workspace": "site",
+      "title": "Packing list app",
+      "state": "waiting",
+      "createdAt": "2026-01-05T09:00:00.000Z",
+      "updatedAt": "2026-01-05T09:10:00.000Z",
+      "cwd": "/Users/alex/src/site",
+      "model": "opus",
+      "owner": "alex@example.com",
+      "live": true,
+      "stateSince": "2026-01-05T09:10:00.000Z",
+      "lastActivity": "asked: Which database should it use?",
+      "activity": ["asked: Which database should it use?"],
+      "pending": {
+        "kind": "question",
+        "id": "q1",
+        "questions": [
+          {
+            "question": "Which database should it use?",
+            "header": "Database",
+            "options": [{ "label": "SQLite", "description": "One file" }, { "label": "Postgres" }],
+            "multiSelect": false
+          }
+        ]
+      },
+      "subagents": { "running": 0, "total": 1 }
+    }
+  ],
+  "counts": {
+    "total": 1,
+    "live": 1,
+    "maxLive": 10,
+    "byState": { "starting": 0, "working": 0, "waiting": 1, "idle": 0, "parked": 0, "failed": 0, "closed": 0 },
+    "executing": 0,
+    "subagentsRunning": 0
+  }
+}
