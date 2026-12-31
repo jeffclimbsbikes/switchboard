@@ -118,7 +118,7 @@ export interface View {
   session: string;
   state: string;
   queued?: number;
-  pending?: { id: string; kind: string; tool?: string; input?: { command?: string } };
+  pending?: { id: string; kind: string; summary?: string; tool?: string; input?: { command?: string } };
 }
 
 export interface Waited extends View {

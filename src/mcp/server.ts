@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AttachmentInput, Caller, SessionManagerApi } from "../core/api.js";
@@ -13,7 +14,7 @@ import type {
   WaitResult,
 } from "../types.js";
 
-export const VERSION = "0.1.0";
+export const VERSION: string = createRequire(import.meta.url)("../../package.json").version;
 
 export const INSTRUCTIONS = `switchboard runs real coding agents (Claude Code, OpenCode, …) on the user's machine. Each session is a live agent working in a repository: it reads code, runs commands, edits files, deploys. Treat it like a capable colleague you are pairing with, not a form to fill in.
 

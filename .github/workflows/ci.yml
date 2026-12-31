@@ -31,3 +31,24 @@ jobs:
       - run: npm run test:blackbox
         env:
           BLACKBOX_SMALL_DISK: /smalldisk
+
+  mac:
+    name: macOS app
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: swift test --package-path macos
+        env:
+          SWITCHBOARD_BIN: ${{ github.workspace }}/dist/cli.js
+      - run: packaging/engine.sh darwin-arm64 out
+      - run: macos/build.sh --engine out/engine --node out/node --licences out/licences
+      - name: Black-box tests against the app
+        run: npm run test:blackbox
+        env:
+          SWITCHBOARD_BIN: macos/dist/Switchboard.app/Contents/MacOS/switchboard-engine

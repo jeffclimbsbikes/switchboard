@@ -22,8 +22,9 @@ describe.skipIf(!configured)("control socket", () => {
     expect(asked.sessions[0]).toMatchObject({
       name: session,
       state: "waiting",
-      question: expect.stringContaining("touch"),
+      question: (await agent.info(session)).pending?.summary,
     });
+    expect(asked.sessions[0]?.question).toBeTruthy();
     stream.close();
   });
 });
