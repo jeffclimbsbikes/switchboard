@@ -1274,8 +1274,7 @@ mod tests {
 
     #[tokio::test]
     async fn asks_claude_itself_when_enabled() {
-        let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test/fixtures/fake-claude.mjs");
+        let fake = crate::fakes::fake("fake-claude");
         let mut config = config(false, true);
         config.agents = vec![Agent {
             id: "cl".into(),
@@ -1285,7 +1284,7 @@ mod tests {
             description: None,
             default: false,
             kind: AgentKind::Claude {
-                executable: Some(fake.display().to_string()),
+                executable: Some(fake),
                 permission_mode: "default".into(),
                 append_system_prompt: None,
             },

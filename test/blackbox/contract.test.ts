@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { call, test } from "./harness.js";
 
-const FILE = join(import.meta.dirname, "contract.json");
+const FILE = join(import.meta.dirname, "../../crates/blackbox/contract.json");
 const UPDATE = process.env.UPDATE_CONTRACT === "1";
 
 describe("contract", () => {

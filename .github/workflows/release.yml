@@ -54,6 +54,10 @@ jobs:
       - run: rustup toolchain install
       - run: cargo test --locked
       - run: packaging/linux/make-tarball.sh arm64 out && packaging/linux/make-tarball.sh x86_64 out
+      - name: Black-box tests against the package
+        run: |
+          mkdir installed && tar -xzf out/*-linux-x86_64.tar.gz -C installed --strip-components=1
+          SWITCHBOARD_BIN="$PWD/installed/bin/switchboard" cargo test --locked -p blackbox --test blackbox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -159,8 +163,11 @@ jobs:
           ditto /tmp/image/Switchboard.app /Applications/Switchboard.app
           hdiutil detach -quiet /tmp/image
           spctl --assess --type execute --verbose /Applications/Switchboard.app
-      - name: The signed engine runs
-        run: packaging/smoke.sh /Applications/Switchboard.app/Contents/Helpers/switchboard
+      - run: rustup toolchain install
+      - name: Black-box tests against the signed app
+        run: cargo test --locked -p blackbox --test blackbox
+        env:
+          SWITCHBOARD_BIN: /Applications/Switchboard.app/Contents/Helpers/switchboard
 
   publish:
     needs: [linux-test, mac-test]

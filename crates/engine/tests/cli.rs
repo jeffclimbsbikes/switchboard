@@ -480,4 +480,5 @@ async fn control_shows_a_code_answers_who_asks_and_leaves() {
     let ran = run(&["control", "leave"]).await;
     assert_eq!(ran.code, 0);
     assert!(ran.out.contains("no longer controlled"));
+    assert!(ran.out.contains("not undone"));
 }

@@ -1,4 +1,4 @@
-//! What is particular to the ACP driver, against the repo's fake agent (the official TypeScript SDK).
+//! What is particular to the ACP driver, against the fake agent.
 
 mod drivers_support;
 

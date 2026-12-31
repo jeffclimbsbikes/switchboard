@@ -1,13 +1,16 @@
-//! What the driver tests share: the repo's fake agents (Node scripts, so `node` on `PATH` and `npm ci`),
+//! What the driver tests share: the fake agents (`examples/fake-*.rs`),
 //! and a recorder of a session's events.
 
 #![allow(dead_code)]
 
+#[path = "../../examples/support/find.rs"]
+mod find;
+
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use find::fake;
 use switchboard::drivers::acp::AcpDriver;
 use switchboard::drivers::claude::ClaudeDriver;
 use switchboard::drivers::{AgentSession, Driver, DriverEvent, DriverStart};
@@ -16,11 +19,6 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 
 pub const WAIT: Duration = Duration::from_secs(20);
-
-pub fn fixture(name: &str) -> String {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures");
-    root.join(name).to_string_lossy().into_owned()
-}
 
 pub fn claude(executable: String) -> ClaudeDriver {
     ClaudeDriver {
@@ -32,11 +30,7 @@ pub fn claude(executable: String) -> ClaudeDriver {
 }
 
 pub fn acp(env: BTreeMap<String, String>) -> AcpDriver {
-    AcpDriver::new(
-        vec!["node".to_owned(), fixture("fake-acp-agent.mjs")],
-        env,
-        None,
-    )
+    AcpDriver::new(vec![fake("fake-acp-agent")], env, None)
 }
 
 pub fn vars(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -94,7 +88,7 @@ impl Rig {
 }
 
 pub fn claude_rig() -> Rig {
-    claude_rig_with(claude(fixture("fake-claude.mjs")))
+    claude_rig_with(claude(fake("fake-claude")))
 }
 
 pub fn claude_rig_with(driver: ClaudeDriver) -> Rig {

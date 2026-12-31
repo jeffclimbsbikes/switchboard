@@ -54,6 +54,11 @@ jobs:
             target
           key: cargo-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: rustup toolchain install
+      # For the black-box tests of a full disk.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo mkdir /smalldisk && sudo mount -t tmpfs -o size=4m,mode=1777 tmpfs /smalldisk
+          echo BLACKBOX_SMALL_DISK=/smalldisk >> "$GITHUB_ENV"
       - run: cargo test --locked
 
   swift:
@@ -137,6 +142,10 @@ jobs:
           key: cargo-package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'packaging/tools.env') }}
       - run: rustup toolchain install
       - run: packaging/linux/make-tarball.sh ${{ matrix.arch }} out
+      - name: Black-box tests against the package
+        run: |
+          mkdir installed && tar -xzf out/*.tar.gz -C installed --strip-components=1
+          SWITCHBOARD_BIN="$PWD/installed/bin/switchboard" cargo test --locked -p blackbox --test blackbox
       - run: packaging/linux/smoke-images.sh out/*.tar.gz ${{ matrix.platform }} debian:11 ubuntu:20.04 fedora:latest
 
   package-mac:
@@ -157,6 +166,10 @@ jobs:
       - run: packaging/engine.sh darwin-arm64 out
       - run: macos/build.sh --engine out/switchboard --licences out/licences
       - run: packaging/smoke.sh macos/dist/Switchboard.app/Contents/Helpers/switchboard
+      - name: Black-box tests against the app
+        run: cargo test --locked -p blackbox --test blackbox
+        env:
+          SWITCHBOARD_BIN: ${{ github.workspace }}/macos/dist/Switchboard.app/Contents/Helpers/switchboard
 
   # The TypeScript engine, until its sources are removed: delete this job with them.
   typescript:
