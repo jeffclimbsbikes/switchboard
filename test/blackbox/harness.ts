@@ -9,13 +9,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, connect as tcp } from "node:net";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { stringify } from "smol-toml";
 import { test as base } from "vitest";
+import { ask } from "./socket.js";
 
 const REPO = resolve(import.meta.dirname, "../..");
 export const EMAIL = "owner@example.com";
@@ -56,17 +57,6 @@ export function freePort(): Promise<number> {
   });
 }
 
-const accepting = (port: number) =>
-  new Promise<boolean>((done) => {
-    const socket = tcp(port, "127.0.0.1");
-    const answer = (ok: boolean) => {
-      socket.destroy();
-      done(ok);
-    };
-    socket.once("connect", () => answer(true));
-    socket.once("error", () => answer(false));
-  });
-
 export interface Exit {
   code: number | null;
   signal: NodeJS.Signals | null;
@@ -83,14 +73,17 @@ export class Proc {
     readonly args: string[],
     cwd: string,
     env: NodeJS.ProcessEnv,
+    input?: string,
   ) {
     const [command, ...rest] = program();
     this.child = spawn(command, [...rest, ...args], {
       cwd,
       env,
       detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
+    this.child.stdin?.on("error", () => {});
+    this.child.stdin?.end(input);
     this.child.stdout?.on("data", (d) => {
       this.stdout += d;
     });
@@ -222,8 +215,8 @@ export class Box {
     return { PATH: this.path, HOME: join(this.root, "home"), ...extra };
   }
 
-  spawn(args: string[], env: NodeJS.ProcessEnv = {}): Proc {
-    const proc = new Proc(args, this.root, this.env(env));
+  spawn(args: string[], env: NodeJS.ProcessEnv = {}, input?: string): Proc {
+    const proc = new Proc(args, this.root, this.env(env), input);
     this.procs.push(proc);
     return proc;
   }
@@ -237,16 +230,19 @@ export class Box {
   async server(over: Settings = {}, port?: number): Promise<Server> {
     const at = port ?? (await freePort());
     const settings = this.settings(at, over);
-    const peerListen = (settings.peer_server as { listen?: string } | undefined)?.listen;
     const httpOff = (settings.http as { enabled?: boolean } | undefined)?.enabled === false;
-    const probe =
-      httpOff && peerListen
-        ? () => accepting(Number(peerListen.split(":").pop()))
-        : () =>
-            fetch(`http://127.0.0.1:${at}/mcp`).then(
-              () => true,
-              () => false,
-            );
+    const socket = join(settings.state_dir as string, "control.sock");
+    const probe = httpOff
+      ? () =>
+          ask(socket, "/v1/status").then(
+            () => true,
+            () => false,
+          )
+      : () =>
+          fetch(`http://127.0.0.1:${at}/mcp`).then(
+            () => true,
+            () => false,
+          );
     return new Server(this, this.writeConfig(settings), at, probe).start();
   }
 
