@@ -1,0 +1,1104 @@
+//! The machine's side: it waits for its main switchboard, and listens only while there is one or a code is open.
+//! Anyone on the network can connect then, so all they get before a key is known is a short, small, single request.
+
+use std::collections::{HashMap, VecDeque};
+use std::convert::Infallible;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use http::{Method, Request, Response, StatusCode, header};
+use http_body_util::combinators::UnsyncBoxBody;
+use http_body_util::{BodyExt, Full, Limited, StreamBody};
+use hyper::body::{Frame, Incoming};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{sleep, timeout};
+use tokio_rustls::TlsAcceptor;
+use tokio_util::sync::CancellationToken;
+
+use super::events::{Event, Events, KEPT};
+use super::keys::{KeyHash, Keys};
+use super::pair::{Denied, PairTimes, Pairing};
+use super::store::{self, Peer, Role};
+use super::wire::{
+    Address, BODY_LIMIT, CodeBody, DEFAULT_PORT, Decision, ErrorBody, FOR_HEADER, Hello, ModelBody,
+    NOT_OPEN, NOT_PAIRED, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof, PairState, RespondBody,
+    SendBody, StopBody, UsageAnswer, WRONG_CODE, Who, code_name, machine_name, plain_text,
+    unsegment,
+};
+use super::{ControlRequest, Invitation, Upstream, UpstreamState, tls};
+use crate::api::{
+    AccountError, AccountErrorCode, Accounts, Caller, Core, DetailOptions, Error, ErrorCode,
+    Program, SendOptions, StartInput, WaitOptions,
+};
+use crate::config::LinkConfig;
+use crate::db::Db;
+use crate::types::HistoryQuery;
+
+#[derive(Debug, Clone)]
+pub struct Limits {
+    pub handshake: Duration,
+    pub headers: Duration,
+    pub body: Duration,
+    /// How long a connection of someone unknown may last, whatever it does.
+    pub stranger: Duration,
+    /// The same for the main one, except for its event stream.
+    pub request: Duration,
+    /// How long `pair/<id>` waits for a decision.
+    pub poll: Duration,
+    pub ping: Duration,
+    /// Connections of strangers at once, over all and per address; the oldest makes room for a new one. The main
+    /// one counts as a stranger until its handshake is done, and opens several at a time.
+    pub strangers: usize,
+    pub per_address: usize,
+    pub connections: usize,
+    /// Before trying again to listen on a port that was taken.
+    pub listen_again: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            handshake: Duration::from_secs(5),
+            headers: Duration::from_secs(5),
+            body: Duration::from_secs(60),
+            stranger: Duration::from_secs(30),
+            request: Duration::from_secs(15 * 60),
+            poll: Duration::from_secs(20),
+            ping: Duration::from_secs(15),
+            strangers: 64,
+            per_address: 16,
+            connections: 64,
+            listen_again: Duration::from_secs(10),
+        }
+    }
+}
+
+const MAX_WAIT_MS: u64 = 5 * 60 * 1000;
+const FAREWELL: Duration = Duration::from_secs(1);
+
+pub struct ServerOptions {
+    pub config: LinkConfig,
+    pub keys: Arc<Keys>,
+    pub db: Db,
+    pub core: Arc<dyn Core>,
+    pub accounts: Arc<dyn Accounts>,
+    pub limits: Limits,
+    pub times: PairTimes,
+}
+
+struct Slot {
+    group: IpAddr,
+    key: Option<KeyHash>,
+    known: bool,
+    stream: bool,
+    cancel: CancellationToken,
+}
+
+struct State {
+    upstream: Option<Peer>,
+    pairing: Pairing,
+    slots: HashMap<u64, Slot>,
+    next: u64,
+    listening: Option<SocketAddr>,
+}
+
+impl State {
+    fn controls(&self, key: KeyHash) -> bool {
+        self.upstream.as_ref().is_some_and(|u| u.key == key)
+    }
+
+    fn strangers(&self, group: Option<IpAddr>) -> (usize, Option<u64>) {
+        let mut count = 0;
+        let mut oldest = None;
+        for (id, slot) in &self.slots {
+            if !slot.known && group.is_none_or(|g| g == slot.group) {
+                count += 1;
+                oldest = Some(oldest.map_or(*id, |o: u64| o.min(*id)));
+            }
+        }
+        (count, oldest)
+    }
+
+    fn evict(&mut self, limit: usize, group: Option<IpAddr>) {
+        if let (count, Some(oldest)) = self.strangers(group)
+            && count >= limit
+            && let Some(slot) = self.slots.remove(&oldest)
+        {
+            slot.cancel.cancel();
+        }
+    }
+}
+
+struct Listener {
+    cancel: CancellationToken,
+    task: JoinHandle<()>,
+}
+
+pub struct Server {
+    o: ServerOptions,
+    state: Mutex<State>,
+    /// Bumped when pairing or the upstream changes.
+    changed: watch::Sender<u64>,
+    events: Events,
+    listener: tokio::sync::Mutex<Option<Listener>>,
+    cancel: CancellationToken,
+}
+
+impl Server {
+    pub fn new(o: ServerOptions) -> anyhow::Result<Arc<Self>> {
+        let upstream = store::list(&o.db, Role::Upstream)?.into_iter().next();
+        Ok(Arc::new(Self {
+            state: Mutex::new(State {
+                upstream,
+                pairing: Pairing::new(o.times),
+                slots: HashMap::new(),
+                next: 0,
+                listening: None,
+            }),
+            changed: watch::Sender::new(0),
+            events: Events::new(KEPT),
+            listener: tokio::sync::Mutex::new(None),
+            cancel: CancellationToken::new(),
+            o,
+        }))
+    }
+
+    /// From now on it listens whenever this machine has a main switchboard or a code is open.
+    pub fn open(self: &Arc<Self>) {
+        tokio::spawn(self.clone().housekeeping());
+        tokio::spawn(self.clone().follow(self.o.core.changes()));
+    }
+
+    pub async fn shutdown(&self) {
+        self.cancel.cancel();
+        self.stop_listening(&mut *self.listener.lock().await).await;
+        for slot in self.lock().slots.values() {
+            slot.cancel.cancel();
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn bump(&self) {
+        self.changed.send_modify(|n| *n += 1);
+    }
+
+    async fn follow(self: Arc<Self>, mut changes: broadcast::Receiver<crate::api::SessionChange>) {
+        loop {
+            let change = tokio::select! {
+                () = self.cancel.cancelled() => return,
+                change = changes.recv() => change,
+            };
+            match change {
+                Ok(change) => self.events.push(change),
+                Err(RecvError::Lagged(_)) => self.events.gap(),
+                Err(RecvError::Closed) => return,
+            }
+        }
+    }
+
+    async fn housekeeping(self: Arc<Self>) {
+        let mut changed = self.changed.subscribe();
+        let mut complained = false;
+        loop {
+            let listening = self.settle().await;
+            if let Err(e) = &listening
+                && !complained
+            {
+                tracing::warn!("cannot listen for the main switchboard: {e}");
+            }
+            complained = listening.is_err();
+            let mut next = self.lock().pairing.next();
+            if listening.is_err() {
+                next = Some(next.map_or(self.o.limits.listen_again, |n| {
+                    n.min(self.o.limits.listen_again)
+                }));
+            }
+            tokio::select! {
+                () = self.cancel.cancelled() => return,
+                _ = changed.changed() => {}
+                () = async {
+                    match next {
+                        Some(next) => sleep(next + Duration::from_millis(1)).await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+            }
+            if self.lock().pairing.expire() {
+                self.bump();
+            }
+        }
+    }
+
+    /// Listens exactly while there is someone to listen for.
+    async fn settle(self: &Arc<Self>) -> anyhow::Result<()> {
+        let mut listener = self.listener.lock().await;
+        let wanted = {
+            let state = self.lock();
+            !self.cancel.is_cancelled() && (state.upstream.is_some() || state.pairing.active())
+        };
+        match (wanted, listener.is_some()) {
+            (true, false) => {
+                let acceptor = TlsAcceptor::from(tls::server(&*self.o.keys.get()?)?);
+                let socket = TcpListener::bind(self.o.config.listen)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{}: {e}", self.o.config.listen))?;
+                self.lock().listening = Some(socket.local_addr()?);
+                let cancel = self.cancel.child_token();
+                let task = tokio::spawn(self.clone().accept(socket, acceptor, cancel.clone()));
+                *listener = Some(Listener { cancel, task });
+            }
+            (false, true) => self.stop_listening(&mut listener).await,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn stop_listening(&self, listener: &mut Option<Listener>) {
+        if let Some(Listener { cancel, task }) = listener.take() {
+            cancel.cancel();
+            let _ = task.await;
+            self.lock().listening = None;
+        }
+    }
+
+    async fn accept(
+        self: Arc<Self>,
+        socket: TcpListener,
+        acceptor: TlsAcceptor,
+        cancel: CancellationToken,
+    ) {
+        loop {
+            let accepted = tokio::select! {
+                () = cancel.cancelled() => return,
+                accepted = socket.accept() => accepted,
+            };
+            match accepted {
+                Ok((tcp, from)) => {
+                    let connection = self.admit(from.ip());
+                    tokio::spawn(connection.serve(tcp, acceptor.clone()));
+                }
+                // Out of file descriptors, most likely: give others time to finish.
+                Err(_) => sleep(Duration::from_millis(200)).await,
+            }
+        }
+    }
+
+    fn admit(self: &Arc<Self>, from: IpAddr) -> Connection {
+        let from = from.to_canonical();
+        let group = match from {
+            IpAddr::V4(_) => from,
+            IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+        };
+        let mut state = self.lock();
+        state.evict(self.o.limits.per_address, Some(group));
+        state.evict(self.o.limits.strangers, None);
+        let id = state.next;
+        state.next += 1;
+        let cancel = CancellationToken::new();
+        state.slots.insert(
+            id,
+            Slot {
+                group,
+                key: None,
+                known: false,
+                stream: false,
+                cancel: cancel.clone(),
+            },
+        );
+        Connection {
+            server: self.clone(),
+            id,
+            from,
+            cancel,
+        }
+    }
+
+    // ---- what a person here does ---------------------------------------------------------------------------
+
+    pub fn view(&self) -> UpstreamState {
+        let address = self.address();
+        let state = self.lock();
+        UpstreamState {
+            upstream: state.upstream.as_ref().map(|u| Upstream {
+                name: u.name.clone(),
+                owner: u.owner.clone(),
+                account: u.account.clone().unwrap_or_default(),
+                since: u.added_at.clone(),
+                connected: state
+                    .slots
+                    .values()
+                    .any(|s| s.stream && s.key == Some(u.key)),
+            }),
+            invitation: state.pairing.invitation().map(|(code, until)| Invitation {
+                address,
+                code: code.to_string(),
+                expires_at: crate::time::iso(until),
+            }),
+            request: state.pairing.waiting().map(|r| ControlRequest {
+                id: r.id,
+                name: r.who.name,
+                owner: r.who.owner,
+                account: r.who.account,
+                from: r.from,
+            }),
+        }
+    }
+
+    fn address(&self) -> String {
+        let port = self
+            .lock()
+            .listening
+            .map_or(self.o.config.listen.port(), |a| a.port());
+        let text = self.o.config.address.clone().unwrap_or_else(own_host_name);
+        match Address::parse(&text) {
+            Some(address) if address.port == DEFAULT_PORT && !text.ends_with(":8788") => {
+                Address { port, ..address }.to_string()
+            }
+            _ => text,
+        }
+    }
+
+    pub async fn invite(self: &Arc<Self>) -> Result<Invitation, Error> {
+        if machine_name(&self.o.config.name).is_none() {
+            return Err(Error::new(
+                ErrorCode::BadInput,
+                "This machine needs a name with only letters, digits, - and _: set name under [link] in the config.",
+            ));
+        }
+        {
+            let mut state = self.lock();
+            if let Some(upstream) = &state.upstream {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    format!(
+                        "{} already controls this machine. Remove it here first.",
+                        upstream.name
+                    ),
+                ));
+            }
+            state.pairing.open().map_err(internal)?;
+        }
+        self.bump();
+        if let Err(e) = self.settle().await {
+            self.lock().pairing.close();
+            self.bump();
+            return Err(Error::new(
+                ErrorCode::BadInput,
+                format!("This machine cannot listen for a main switchboard: {e}"),
+            ));
+        }
+        self.view().invitation.ok_or_else(|| {
+            Error::new(
+                ErrorCode::Busy,
+                "Another code was made just now; try again.",
+            )
+        })
+    }
+
+    pub async fn uninvite(self: &Arc<Self>) -> Result<(), Error> {
+        self.lock().pairing.close();
+        self.bump();
+        self.settle().await.map_err(internal)
+    }
+
+    pub async fn answer(self: &Arc<Self>, id: &str, allow: bool) -> Result<UpstreamState, Error> {
+        {
+            let mut state = self.lock();
+            state.pairing.expire();
+            let asking = state.pairing.waiting().filter(|r| r.id == id);
+            let Some(asking) = asking else {
+                return Err(Error::new(
+                    ErrorCode::NotFound,
+                    "That request is no longer waiting. Make a new code and try again.",
+                ));
+            };
+            if allow {
+                let peer = Peer {
+                    name: asking.who.name,
+                    address: asking.from,
+                    key: asking.key,
+                    owner: asking.who.owner,
+                    account: Some(asking.who.account),
+                    added_at: crate::time::now(),
+                };
+                store::add(&self.o.db, Role::Upstream, &peer).map_err(internal)?;
+                state.upstream = Some(peer);
+            }
+            state.pairing.decide(id, allow);
+        }
+        self.bump();
+        Ok(self.view())
+    }
+
+    /// Ends all access of the main one now. `except` is the connection it asked on, which still gets its answer.
+    pub async fn leave(self: &Arc<Self>, except: Option<u64>) -> Result<(), Error> {
+        let stored = {
+            let mut state = self.lock();
+            let Some(upstream) = state.upstream.take() else {
+                return Err(Error::new(
+                    ErrorCode::NotFound,
+                    "No other switchboard controls this machine.",
+                ));
+            };
+            state.pairing.forget();
+            self.events.removed();
+            let mut streams = Vec::new();
+            for (id, slot) in &state.slots {
+                if slot.key != Some(upstream.key) || Some(*id) == except {
+                    continue;
+                }
+                if slot.stream {
+                    streams.push(slot.cancel.clone());
+                } else {
+                    slot.cancel.cancel();
+                }
+            }
+            tokio::spawn(async move {
+                sleep(FAREWELL).await;
+                streams.iter().for_each(CancellationToken::cancel);
+            });
+            store::remove(&self.o.db, Role::Upstream, upstream.key)
+        };
+        self.bump();
+        stored.map_err(|e| {
+            Error::new(
+                ErrorCode::BadInput,
+                format!("It is out for now, but that could not be saved and it would be back after a restart: {e}"),
+            )
+        })
+    }
+}
+
+fn own_host_name() -> String {
+    let uname = rustix::system::uname();
+    let full = uname.nodename().to_string_lossy();
+    if cfg!(target_os = "macos") {
+        let short = full.split('.').next().unwrap_or_default();
+        return format!("{short}.local");
+    }
+    full.into_owned()
+}
+
+fn internal(error: impl std::fmt::Display) -> Error {
+    tracing::error!("link: {error}");
+    Error::new(ErrorCode::BadInput, format!("That did not work: {error}"))
+}
+
+// ---- one connection ----------------------------------------------------------------------------------------
+
+type Body = UnsyncBoxBody<Bytes, Infallible>;
+
+struct Connection {
+    server: Arc<Server>,
+    id: u64,
+    from: IpAddr,
+    cancel: CancellationToken,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.server.lock().slots.remove(&self.id);
+    }
+}
+
+impl Connection {
+    async fn serve(self, tcp: TcpStream, acceptor: TlsAcceptor) {
+        let connection = Arc::new(self);
+        let cancel = connection.cancel.clone();
+        tokio::select! {
+            () = cancel.cancelled() => {}
+            () = connection.talk(tcp, acceptor) => {}
+        }
+    }
+
+    async fn talk(self: Arc<Self>, tcp: TcpStream, acceptor: TlsAcceptor) {
+        let limits = &self.server.o.limits;
+        let _ = tcp.set_nodelay(true);
+        let Ok(Ok(stream)) = timeout(limits.handshake, acceptor.accept(tcp)).await else {
+            return;
+        };
+        let Some(key) = tls::peer_key(stream.get_ref().1) else {
+            return;
+        };
+        let Some(known) = self.identify(key) else {
+            return;
+        };
+        let progress = Arc::new(Progress::new());
+        let service = {
+            let (this, progress) = (self.clone(), progress.clone());
+            service_fn(move |request| {
+                let (this, progress) = (this.clone(), progress.clone());
+                async move { Ok::<_, Infallible>(this.handle(key, request, &progress).await) }
+            })
+        };
+        let served = http1::Builder::new()
+            .timer(TokioTimer::new())
+            .header_read_timeout(limits.headers)
+            .max_headers(32)
+            .max_buf_size(16 * 1024)
+            .keep_alive(false)
+            .serve_connection(TokioIo::new(stream), service);
+        let life = if known {
+            limits.request
+        } else {
+            limits.stranger
+        };
+        tokio::select! {
+            _ = served => {}
+            () = progress.end(life, limits.ping) => {}
+        }
+    }
+
+    /// `None` when the main one has too many connections already.
+    fn identify(&self, key: KeyHash) -> Option<bool> {
+        let mut state = self.server.lock();
+        let known = state.controls(key) || state.pairing.asks(key);
+        let open = state.slots.values().filter(|s| s.known).count();
+        if known && open >= self.server.o.limits.connections {
+            return None;
+        }
+        let slot = state.slots.get_mut(&self.id)?;
+        slot.key = Some(key);
+        slot.known = known;
+        Some(known)
+    }
+
+    async fn handle(
+        &self,
+        key: KeyHash,
+        request: Request<Incoming>,
+        progress: &Arc<Progress>,
+    ) -> Response<Body> {
+        let answered = self.route(key, request, progress).await;
+        answered.unwrap_or_else(|failure| failure.response())
+    }
+
+    async fn route(
+        &self,
+        key: KeyHash,
+        request: Request<Incoming>,
+        progress: &Arc<Progress>,
+    ) -> Result<Response<Body>, Failure> {
+        let (head, body) = request.into_parts();
+        let path = head
+            .uri
+            .path()
+            .strip_prefix(PREFIX)
+            .and_then(|rest| rest.split('/').map(unsegment).collect::<Option<Vec<_>>>())
+            .ok_or(Failure::NoRoute)?;
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        if path[0] == "pair" {
+            return self.pair(key, &head.method, &path[1..], body).await;
+        }
+        if !self.server.lock().controls(key) {
+            return Err(Failure::NotPaired);
+        }
+        let server = &self.server;
+        let core = server.o.core.clone();
+        let accounts = server.o.accounts.clone();
+        let query = Query(head.uri.query().unwrap_or_default());
+        let caller = caller(&head, core.as_ref())?;
+        let owner = Caller::owner();
+        let read = Upload {
+            body,
+            time: server.o.limits.body,
+        };
+
+        match (head.method.as_str(), path.as_slice()) {
+            ("GET", ["hello"]) => json(&Hello {
+                protocol: PROTOCOL,
+                version: crate::VERSION.into(),
+                boot: server.events.boot.clone(),
+                name: server.o.config.name.clone(),
+            }),
+            ("GET", ["agents"]) => json(&core.agents(&owner)),
+            ("GET", ["workspaces"]) => json(&core.workspaces(&owner)),
+            ("GET", ["sessions"]) => json(&core.dashboard_sessions()),
+            ("GET", ["usage"]) => json(&UsageAnswer {
+                usage: core.usage(),
+                hint: core.usage_hint(&owner),
+            }),
+            ("GET", ["accounts"]) => json(&accounts.accounts()),
+            ("GET", ["accounts", id]) => json(&accounts.status(id).await?),
+            ("GET", ["events"]) => {
+                let last = head.headers.get("last-event-id");
+                self.stream(key, last.map(|v| v.to_str().unwrap_or("?")), progress)
+            }
+            ("GET", ["sessions", session, "wait"]) => {
+                let options = WaitOptions {
+                    cursor: query.number("cursor"),
+                    max_wait_ms: query.number("max_wait_ms").map(|ms| ms.min(MAX_WAIT_MS)),
+                };
+                json(&core.wait(session, options, &caller).await?)
+            }
+            ("GET", ["sessions", session, "detail"]) => {
+                let options = DetailOptions {
+                    since: query.number("since"),
+                    limit: query.number("limit").and_then(|n| n.try_into().ok()),
+                };
+                json(&core.detail(session, options, &caller).await?)
+            }
+            ("POST", ["start"]) => {
+                let input: StartInput = read.json().await?;
+                if input.prompt.is_empty() {
+                    return Err(bad("What should the agent do? The prompt is empty."));
+                }
+                finish(async move { core.start(input, &caller).await }).await
+            }
+            ("POST", ["refresh"]) => finish(async move { core.refresh_all(&caller).await }).await,
+            ("POST", ["history"]) => {
+                let input: HistoryQuery = read.json().await?;
+                json(&core.history(input, &caller).await?)
+            }
+            ("POST", ["sessions", session, action]) => {
+                let session = (*session).to_owned();
+                match *action {
+                    "send" => {
+                        let input: SendBody = read.json().await?;
+                        if input.message.is_empty() {
+                            return Err(bad("There is no message to send."));
+                        }
+                        let options = SendOptions {
+                            now: input.now,
+                            attachments: input.attachments,
+                        };
+                        finish(async move {
+                            core.send(&session, &input.message, options, &caller).await
+                        })
+                        .await
+                    }
+                    "respond" => {
+                        let input: RespondBody = read.json().await?;
+                        finish(async move {
+                            core.respond(&session, &input.request_id, &input.answer, &caller)
+                                .await
+                        })
+                        .await
+                    }
+                    "stop" => {
+                        let input: StopBody = read.json().await?;
+                        finish(async move { core.stop(&session, input.mode, &caller).await }).await
+                    }
+                    "refresh" => finish(async move { core.refresh(&session, &caller).await }).await,
+                    _ => Err(Failure::NoRoute),
+                }
+            }
+            ("POST", ["agents", agent, "model"]) => {
+                let input: ModelBody = read.json().await?;
+                let agent = (*agent).to_owned();
+                finish(async move {
+                    core.set_default_model(&agent, input.model.as_deref(), &caller)
+                        .await
+                })
+                .await
+            }
+            ("POST", ["accounts", id, "login"]) => json(&accounts.start_login(id).await?),
+            ("POST", ["accounts", id, "code"]) => {
+                let input: CodeBody = read.json().await?;
+                json(
+                    &accounts
+                        .submit_code(id, &input.login_id, &input.code)
+                        .await?,
+                )
+            }
+            ("DELETE", ["me"]) => {
+                server.leave(Some(self.id)).await?;
+                json(&serde_json::json!({}))
+            }
+            _ => Err(Failure::NoRoute),
+        }
+    }
+
+    async fn pair(
+        &self,
+        key: KeyHash,
+        method: &Method,
+        path: &[&str],
+        body: Incoming,
+    ) -> Result<Response<Body>, Failure> {
+        let server = &self.server;
+        let read = Upload {
+            body,
+            time: server.o.limits.headers,
+        };
+        match (method.as_str(), path) {
+            ("POST", []) => {
+                let proof: PairProof = read.small_json().await?;
+                let mine = server.o.keys.get().map_err(internal)?.hash();
+                let answer = {
+                    let mut state = server.lock();
+                    let from = self.from.to_string();
+                    let name = &server.o.config.name;
+                    state.pairing.prove(mine, name, key, &from, &proof)
+                };
+                server.bump();
+                json(&answer.map_err(Failure::Denied)?)
+            }
+            ("POST", [id]) => {
+                let who: Who = read.small_json().await?;
+                let who = who.checked().ok_or_else(|| {
+                    bad("That name, owner or account is not one a person could read.")
+                })?;
+                if !server.lock().pairing.introduce(id, key, who) {
+                    return Err(Failure::NotPaired);
+                }
+                server.bump();
+                json(&PairState {
+                    state: Decision::Waiting,
+                })
+            }
+            ("GET", [id]) => {
+                let mut changed = server.changed.subscribe();
+                let end = tokio::time::Instant::now() + server.o.limits.poll;
+                loop {
+                    let decision = {
+                        let mut state = server.lock();
+                        if state.controls(key) {
+                            Decision::Allowed
+                        } else {
+                            let known = state.pairing.decision(id, key);
+                            known.ok_or(Failure::NotPaired)?
+                        }
+                    };
+                    let waited = tokio::time::timeout_at(end, changed.changed());
+                    if decision != Decision::Waiting || waited.await.is_err() {
+                        return json(&PairState { state: decision });
+                    }
+                }
+            }
+            _ => Err(Failure::NoRoute),
+        }
+    }
+
+    fn stream(
+        &self,
+        key: KeyHash,
+        last_id: Option<&str>,
+        progress: &Arc<Progress>,
+    ) -> Result<Response<Body>, Failure> {
+        let (missed, live) = self.server.events.subscribe(last_id);
+        {
+            let mut state = self.server.lock();
+            // Removed between the first look and the subscription.
+            if !state.controls(key) {
+                return Err(Failure::NotPaired);
+            }
+            if let Some(slot) = state.slots.get_mut(&self.id) {
+                slot.stream = true;
+            }
+        }
+        progress.stream();
+        let feed = Feed {
+            missed,
+            live,
+            ping: self.server.o.limits.ping,
+            progress: progress.clone(),
+            greeted: false,
+            done: false,
+        };
+        let frames = futures_util::stream::unfold(feed, |mut feed| async move {
+            let bytes = feed.next().await?;
+            Some((Ok(Frame::data(bytes)), feed))
+        });
+        let mut response = Response::new(StreamBody::new(frames).boxed_unsync());
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("text/event-stream"),
+        );
+        Ok(response)
+    }
+}
+
+/// Notices an event stream whose other end has stopped reading: hyper then no longer asks for the next piece.
+struct Progress {
+    start: Instant,
+    /// Milliseconds since `start` when a stream last moved; 0 while this is no stream.
+    moved: AtomicU64,
+}
+
+impl Progress {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            moved: AtomicU64::new(0),
+        }
+    }
+
+    fn stream(&self) {
+        let now = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.moved.store(now.max(1), Ordering::Relaxed);
+    }
+
+    async fn end(&self, life: Duration, ping: Duration) {
+        let started = tokio::time::Instant::now();
+        loop {
+            sleep(life.min(ping * 3)).await;
+            match self.moved.load(Ordering::Relaxed) {
+                0 if started.elapsed() >= life => return,
+                0 => {}
+                moved => {
+                    let still = self
+                        .start
+                        .elapsed()
+                        .saturating_sub(Duration::from_millis(moved));
+                    if still > ping * 3 {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct Feed {
+    missed: VecDeque<Event>,
+    live: broadcast::Receiver<Event>,
+    ping: Duration,
+    progress: Arc<Progress>,
+    greeted: bool,
+    done: bool,
+}
+
+impl Feed {
+    async fn next(&mut self) -> Option<Bytes> {
+        self.progress.stream();
+        if self.done {
+            return None;
+        }
+        if !self.greeted {
+            self.greeted = true;
+            return Some(Bytes::from_static(b": connected\n\n"));
+        }
+        let event = match self.missed.pop_front() {
+            Some(event) => event,
+            None => match timeout(self.ping, self.live.recv()).await {
+                Err(_) => return Some(Bytes::from_static(b": ping\n\n")),
+                Ok(Ok(event)) => event,
+                Ok(Err(RecvError::Lagged(_))) => Event::Resync,
+                Ok(Err(RecvError::Closed)) => return None,
+            },
+        };
+        Some(match event {
+            Event::Session(frame) => Bytes::copy_from_slice(frame.as_bytes()),
+            Event::Resync => Bytes::from_static(b"event: resync\ndata: {}\n\n"),
+            Event::Removed => {
+                self.done = true;
+                Bytes::from_static(b"event: removed\ndata: {}\n\n")
+            }
+        })
+    }
+}
+
+/// Who the main one asks for. One of its programs becomes a program here that sees only what it started itself.
+fn caller(head: &http::request::Parts, core: &dyn Core) -> Result<Caller, Failure> {
+    let Some(asked) = head.headers.get(FOR_HEADER) else {
+        return Ok(Caller::owner());
+    };
+    let asked = asked
+        .to_str()
+        .ok()
+        .and_then(unsegment)
+        .and_then(|text| plain_text(&text, 300))
+        .ok_or_else(|| bad("It is not clear who is asking."))?;
+    let Some(program) = asked.strip_prefix("program:") else {
+        return Ok(Caller {
+            email: Some(asked),
+            program: None,
+        });
+    };
+    let owner = Caller::owner();
+    Ok(Caller {
+        email: None,
+        program: Some(Arc::new(Program {
+            name: format!("main/{program}"),
+            agents: core.agents(&owner).into_iter().map(|a| a.id).collect(),
+            workspaces: core.workspaces(&owner).into_iter().map(|w| w.id).collect(),
+        })),
+    })
+}
+
+/// Runs a change to its end also when the main one hangs up in the middle.
+async fn finish<T: Serialize + Send + 'static>(
+    call: impl Future<Output = Result<T, Error>> + Send + 'static,
+) -> Result<Response<Body>, Failure> {
+    match tokio::spawn(call).await {
+        Ok(result) => json(&result?),
+        Err(_) => Err(Failure::Internal),
+    }
+}
+
+struct Query<'a>(&'a str);
+
+impl Query<'_> {
+    fn number(&self, name: &str) -> Option<u64> {
+        self.0
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .and_then(|(_, value)| value.parse().ok())
+    }
+}
+
+struct Upload {
+    body: Incoming,
+    time: Duration,
+}
+
+impl Upload {
+    async fn small_json<T: DeserializeOwned>(self) -> Result<T, Failure> {
+        self.up_to(PAIR_LIMIT).await
+    }
+
+    async fn json<T: DeserializeOwned>(self) -> Result<T, Failure> {
+        self.up_to(BODY_LIMIT).await
+    }
+
+    async fn up_to<T: DeserializeOwned>(self, limit: usize) -> Result<T, Failure> {
+        let read = timeout(self.time, Limited::new(self.body, limit).collect());
+        let bytes = match read.await {
+            Ok(Ok(body)) => body.to_bytes(),
+            Ok(Err(e)) if e.is::<http_body_util::LengthLimitError>() => {
+                return Err(Failure::TooLarge);
+            }
+            _ => return Err(bad("The request did not arrive completely.")),
+        };
+        serde_json::from_slice(&bytes)
+            .map_err(|e| bad(&format!("The request could not be read: {e}")))
+    }
+}
+
+enum Failure {
+    NoRoute,
+    NotPaired,
+    TooLarge,
+    Internal,
+    Denied(Denied),
+    Api(Error),
+    Account(AccountError),
+}
+
+fn bad(message: &str) -> Failure {
+    Failure::Api(Error::new(ErrorCode::BadInput, message))
+}
+
+impl From<Error> for Failure {
+    fn from(e: Error) -> Self {
+        Self::Api(e)
+    }
+}
+
+impl From<AccountError> for Failure {
+    fn from(e: AccountError) -> Self {
+        Self::Account(e)
+    }
+}
+
+impl Failure {
+    fn response(self) -> Response<Body> {
+        let plain = |status, code: &str, error: &str| {
+            let body = ErrorBody {
+                error: error.into(),
+                code: code.into(),
+                account: false,
+            };
+            (status, body)
+        };
+        let (status, body) = match self {
+            Self::NoRoute => plain(StatusCode::NOT_FOUND, "not_found", "not found"),
+            Self::NotPaired => plain(
+                StatusCode::FORBIDDEN,
+                NOT_PAIRED,
+                "This machine is not controlled by your switchboard.",
+            ),
+            Self::TooLarge => plain(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "bad_input",
+                "That is too large to send to this machine.",
+            ),
+            Self::Internal => plain(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "bad_input",
+                "Something went wrong on that machine.",
+            ),
+            Self::Denied(Denied::NotOpen) => plain(
+                StatusCode::FORBIDDEN,
+                NOT_OPEN,
+                "No code is open on this machine.",
+            ),
+            Self::Denied(Denied::WrongCode) => {
+                plain(StatusCode::FORBIDDEN, WRONG_CODE, "That code is not right.")
+            }
+            Self::Api(e) => {
+                let status = match e.code {
+                    ErrorCode::NotFound => StatusCode::NOT_FOUND,
+                    ErrorCode::BadInput | ErrorCode::BadAnswer => StatusCode::BAD_REQUEST,
+                    ErrorCode::Forbidden => StatusCode::FORBIDDEN,
+                    ErrorCode::Unreachable => StatusCode::SERVICE_UNAVAILABLE,
+                    _ => StatusCode::CONFLICT,
+                };
+                (
+                    status,
+                    ErrorBody {
+                        code: code_name(e.code),
+                        error: e.message,
+                        account: false,
+                    },
+                )
+            }
+            Self::Account(e) => {
+                let status = match e.code {
+                    AccountErrorCode::NotFound => StatusCode::NOT_FOUND,
+                    AccountErrorCode::BadInput => StatusCode::BAD_REQUEST,
+                    AccountErrorCode::Expired => StatusCode::CONFLICT,
+                    AccountErrorCode::NoUrl => StatusCode::BAD_GATEWAY,
+                    AccountErrorCode::Unreachable => StatusCode::SERVICE_UNAVAILABLE,
+                };
+                (
+                    status,
+                    ErrorBody {
+                        code: code_name(e.code),
+                        error: e.message,
+                        account: true,
+                    },
+                )
+            }
+        };
+        let mut response = to_json(&body);
+        *response.status_mut() = status;
+        response
+    }
+}
+
+fn json(value: &impl Serialize) -> Result<Response<Body>, Failure> {
+    Ok(to_json(value))
+}
+
+fn to_json(value: &impl Serialize) -> Response<Body> {
+    let mut response = match serde_json::to_vec(value) {
+        Ok(text) => Response::new(Full::new(Bytes::from(text)).boxed_unsync()),
+        Err(_) => {
+            let mut failed = Response::new(Full::default().boxed_unsync());
+            *failed.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+            failed
+        }
+    };
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    );
+    response
+}
