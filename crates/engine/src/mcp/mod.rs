@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::api::{Caller, Core};
 
-pub use stdio::stdio;
+pub use stdio::{Answer, Local, stdio};
 
 pub const INSTRUCTIONS: &str = include_str!("instructions.txt");
 

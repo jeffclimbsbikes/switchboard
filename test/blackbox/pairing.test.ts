@@ -90,8 +90,10 @@ describe.concurrent("pairing", () => {
   test("a paired machine answers no one else", async ({ box }) => {
     const { machines } = await paired(box, "a");
     const port = machines[0]?.port as number;
-    expect(await hello(port, stranger(box))).not.toBe(200);
-    await expect(hello(port).then((status) => status === 200)).resolves.not.toBe(true);
+    // Turned away in the handshake or by the answer: either is no.
+    const refused = (status: Promise<number>) => status.then((s) => s !== 200).catch(() => true);
+    expect(await refused(hello(port, stranger(box)))).toBe(true);
+    expect(await refused(hello(port))).toBe(true);
   });
 
   test("a killed machine shows as unreachable, the main one stays quick, and it comes back", async ({

@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 use std::io;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -13,6 +15,25 @@ use crate::api::Caller;
 
 const MAX_LINE: usize = 12 * 1024 * 1024;
 const MAX_IN_FLIGHT: usize = 64;
+
+/// Whoever answers the messages: this process, or the engine that is already running.
+#[async_trait]
+pub trait Answer: Send + Sync {
+    async fn answer(&self, message: Value) -> Handled;
+}
+
+/// This process's own engine, acting for `caller`.
+pub struct Local {
+    pub mcp: Mcp,
+    pub caller: Caller,
+}
+
+#[async_trait]
+impl Answer for Local {
+    async fn answer(&self, message: Value) -> Handled {
+        self.mcp.handle(message, &self.caller).await
+    }
+}
 
 enum Line {
     Message(Vec<u8>),
@@ -59,10 +80,9 @@ async fn write(output: &mut (impl AsyncWrite + Unpin), message: &Value) -> io::R
 
 /// Serves until `input` ends, then finishes the calls still running.
 pub async fn stdio(
-    mcp: Mcp,
+    server: Arc<dyn Answer>,
     mut input: impl AsyncBufRead + Unpin,
     mut output: impl AsyncWrite + Unpin,
-    caller: Caller,
 ) -> io::Result<()> {
     let (replies, mut outbox) = mpsc::channel::<(Option<String>, Value)>(MAX_IN_FLIGHT);
     let mut running = JoinSet::new();
@@ -98,9 +118,9 @@ pub async fn stdio(
                 }
                 let id = message.get("id").map(Value::to_string);
                 waiting.extend(id.clone());
-                let (mcp, caller, replies) = (mcp.clone(), caller.clone(), replies.clone());
+                let (server, replies) = (server.clone(), replies.clone());
                 running.spawn(async move {
-                    match mcp.handle(message, &caller).await {
+                    match server.answer(message).await {
                         Handled::Reply(reply) | Handled::Invalid(reply) => {
                             let _ = replies.send((id, reply)).await;
                         }

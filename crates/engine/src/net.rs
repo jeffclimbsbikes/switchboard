@@ -17,6 +17,30 @@ pub fn is_loopback(ip: IpAddr) -> bool {
     ip.to_canonical().is_loopback()
 }
 
+/// The addresses of this computer's network interfaces.
+pub fn own_addresses() -> std::io::Result<Vec<IpAddr>> {
+    let interfaces = nix::ifaddrs::getifaddrs()?;
+    let address = |i: nix::ifaddrs::InterfaceAddress| {
+        let address = i.address?;
+        let v4 = address.as_sockaddr_in().map(|a| a.ip().into());
+        v4.or_else(|| address.as_sockaddr_in6().map(|a| a.ip().into()))
+    };
+    Ok(interfaces.filter_map(address).collect())
+}
+
+/// Whether `ip` is one of the `own` addresses, or on the same IPv6 network as one of them. Those are public
+/// addresses as well, so nothing in the address itself says so.
+pub fn is_near(ip: IpAddr, own: &[IpAddr]) -> bool {
+    let network = |ip: IpAddr| match ip.to_canonical() {
+        IpAddr::V6(ip) if !ip.is_loopback() => Some(ip.to_bits() >> 64),
+        _ => None,
+    };
+    own.iter().any(|own| {
+        own.to_canonical() == ip.to_canonical()
+            || network(ip).is_some_and(|theirs| network(*own) == Some(theirs))
+    })
+}
+
 /// The first runnable file called `name` in the folders of `path`, as an absolute path.
 pub fn find_on_path(name: &str, path: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path).find_map(|dir| {
@@ -141,6 +165,25 @@ pub fn login_path(log: impl Fn(&str)) -> String {
 mod tests {
     use super::*;
     use crate::testing::script;
+
+    #[test]
+    fn near_is_this_computer_and_its_ipv6_network() {
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let own = ["::1", "192.0.2.7", "2001:db8:1::7"].map(ip);
+        for near in [
+            "192.0.2.7",
+            "::ffff:192.0.2.7",
+            "2001:db8:1::7",
+            "2001:db8:1::8",
+        ] {
+            assert!(is_near(ip(near), &own), "{near}");
+        }
+        for far in ["192.0.2.8", "2001:db8:2::7", "::2", "::ffff:198.51.100.1"] {
+            assert!(!is_near(ip(far), &own), "{far}");
+        }
+        let own = own_addresses().unwrap();
+        assert!(own.contains(&ip("127.0.0.1")), "{own:?}");
+    }
 
     #[test]
     fn takes_the_path_from_the_shell_whatever_else_it_prints() {

@@ -73,6 +73,22 @@ pub fn row(name: &str, state: SessionState, since: &str) -> StatusRow {
 /// Sessions are whatever the test puts here. Calls that change something are recorded, and the session
 /// named `missing` does not exist.
 pub struct StubCore {
+    /// The error every call that can fail returns while it is set.
+    pub fails: Mutex<Option<Error>>,
+    pub no_history: Mutex<bool>,
+    pub history: Mutex<HistoryResult>,
+    pub agents: Mutex<Vec<AgentInfo>>,
+    pub workspaces: Mutex<Vec<WorkspaceInfo>>,
+    pub usage_hint: Mutex<Option<String>>,
+    pub listed: Mutex<Vec<SessionSummary>>,
+    pub refreshed: Mutex<RefreshReport>,
+    /// What `wait` answers; unset, there is no session. The waits asked for are in `waits`.
+    pub waited: Mutex<Option<WaitResult>>,
+    pub waits: Mutex<Vec<WaitOptions>>,
+    /// Makes `wait` never return.
+    pub hangs: Mutex<bool>,
+    /// Makes `send` say the message is number 2 in line.
+    pub queues: Mutex<bool>,
     pub rows: Mutex<Vec<StatusRow>>,
     pub snapshot: Mutex<DashboardSnapshot>,
     pub detail: Mutex<Option<SessionDetail>>,
@@ -84,6 +100,18 @@ pub struct StubCore {
 impl Default for StubCore {
     fn default() -> Self {
         Self {
+            fails: Mutex::default(),
+            no_history: Mutex::default(),
+            history: Mutex::default(),
+            agents: Mutex::default(),
+            workspaces: Mutex::default(),
+            usage_hint: Mutex::default(),
+            listed: Mutex::default(),
+            refreshed: Mutex::default(),
+            waited: Mutex::default(),
+            waits: Mutex::default(),
+            hangs: Mutex::default(),
+            queues: Mutex::default(),
             rows: Mutex::default(),
             snapshot: Mutex::new(DashboardSnapshot {
                 viewer: Viewer::default(),
@@ -120,11 +148,16 @@ impl StubCore {
         locked(&self.calls).clone()
     }
 
+    fn failing(&self) -> Result<()> {
+        locked(&self.fails).clone().map_or(Ok(()), Err)
+    }
+
     fn called(&self, session: &str, what: String) -> Result<SessionView> {
         if session == "missing" {
             return Err(Error::new(ErrorCode::NotFound, "no session \"missing\""));
         }
         locked(&self.calls).push(what);
+        self.failing()?;
         Ok(view(session))
     }
 }
@@ -132,14 +165,19 @@ impl StubCore {
 #[async_trait]
 impl Core for StubCore {
     fn agents(&self, _: &Caller) -> Vec<AgentInfo> {
-        Vec::new()
+        locked(&self.agents).clone()
     }
     fn workspaces(&self, _: &Caller) -> Vec<WorkspaceInfo> {
-        Vec::new()
+        locked(&self.workspaces).clone()
     }
     async fn start(&self, input: StartInput, caller: &Caller) -> Result<SessionView> {
         let email = caller.email.clone().unwrap_or_default();
-        self.called("heron", format!("start {} as {email}", input.prompt))
+        let who = caller.owner_tag().filter(|_| caller.program.is_some());
+        let mut what = format!("start {} as {}", input.prompt, who.unwrap_or(email));
+        if !input.attachments.is_empty() {
+            what += &format!(" with {} files", input.attachments.len());
+        }
+        self.called("heron", what)
     }
     async fn send(
         &self,
@@ -148,10 +186,19 @@ impl Core for StubCore {
         options: SendOptions,
         _: &Caller,
     ) -> Result<SendResult> {
+        let mut what = format!("send {session} {message} {}", options.now);
+        if !options.attachments.is_empty() {
+            what += &format!(" with {} files", options.attachments.len());
+        }
+        let queued = *locked(&self.queues);
         Ok(SendResult {
-            view: self.called(session, format!("send {session} {message} {}", options.now))?,
-            delivery: Some(Delivery::Sent),
-            position: None,
+            view: self.called(session, what)?,
+            delivery: Some(if queued {
+                Delivery::Queued
+            } else {
+                Delivery::Sent
+            }),
+            position: queued.then_some(2),
         })
     }
     async fn respond(
@@ -169,11 +216,18 @@ impl Core for StubCore {
         }
         self.called(session, format!("respond {session} {request_id} {answer}"))
     }
-    async fn wait(&self, _: &str, _: WaitOptions, _: &Caller) -> Result<WaitResult> {
-        Err(Error::new(ErrorCode::NotFound, "no session"))
+    async fn wait(&self, _: &str, options: WaitOptions, _: &Caller) -> Result<WaitResult> {
+        locked(&self.waits).push(options);
+        if *locked(&self.hangs) {
+            std::future::pending::<()>().await;
+        }
+        self.failing()?;
+        locked(&self.waited)
+            .clone()
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "no session"))
     }
     fn list(&self, _: Option<SessionState>, _: &Caller) -> Vec<SessionSummary> {
-        Vec::new()
+        locked(&self.listed).clone()
     }
     async fn stop(&self, session: &str, mode: StopMode, _: &Caller) -> Result<SessionView> {
         self.called(session, format!("stop {session} {mode:?}"))
@@ -182,20 +236,29 @@ impl Core for StubCore {
         self.called(session, format!("refresh {session}"))
     }
     async fn refresh_all(&self, _: &Caller) -> Result<RefreshReport> {
-        Ok(RefreshReport::default())
+        self.failing()?;
+        Ok(locked(&self.refreshed).clone())
     }
     fn has_history(&self) -> bool {
-        true
+        !*locked(&self.no_history)
     }
     async fn history(&self, query: HistoryQuery, _: &Caller) -> Result<HistoryResult> {
         locked(&self.calls).push(format!("history {query:?}"));
-        Ok(HistoryResult::default())
+        self.failing()?;
+        Ok(locked(&self.history).clone())
     }
     fn usage_hint(&self, _: &Caller) -> Option<String> {
-        None
+        locked(&self.usage_hint).clone()
     }
-    fn snapshot(&self, _: &Caller) -> DashboardSnapshot {
-        locked(&self.snapshot).clone()
+    fn snapshot(&self, caller: &Caller) -> DashboardSnapshot {
+        let mut snapshot = locked(&self.snapshot).clone();
+        if caller.email.is_some() || caller.restricted() {
+            snapshot.viewer = Viewer {
+                email: caller.email.clone(),
+                restricted: caller.restricted(),
+            };
+        }
+        snapshot
     }
     async fn detail(
         &self,
@@ -207,13 +270,27 @@ impl Core for StubCore {
             "detail {session} {:?} {:?}",
             options.since, options.limit
         ));
+        self.failing()?;
         locked(&self.detail)
             .clone()
             .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("no session \"{session}\"")))
     }
     fn touch_usage(&self) {}
-    async fn set_default_model(&self, _: &str, _: Option<&str>, _: &Caller) -> Result<AgentInfo> {
-        Err(Error::new(ErrorCode::NotFound, "no agent"))
+    async fn set_default_model(
+        &self,
+        id: &str,
+        model: Option<&str>,
+        _: &Caller,
+    ) -> Result<AgentInfo> {
+        self.failing()?;
+        let mut agent = locked(&self.agents)
+            .iter()
+            .find(|a| a.id == id)
+            .cloned()
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "no agent"))?;
+        locked(&self.calls).push(format!("default_model {id} {model:?}"));
+        agent.model = model.map(str::to_string);
+        Ok(agent)
     }
     fn status_rows(&self) -> Vec<StatusRow> {
         locked(&self.rows).clone()

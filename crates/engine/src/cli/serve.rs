@@ -130,9 +130,9 @@ async fn supervise(
         links,
         engine,
     } = parts;
-    engine.open().await?;
     // Before the socket appears: whoever sees it may signal us.
     let mut signals = signals()?;
+    engine.open().await?;
     let (restart, mut restarts) = mpsc::unbounded_channel();
     let options = control::Options {
         config,
@@ -196,7 +196,18 @@ async fn supervise(
     Ok(0)
 }
 
+/// MCP over stdin and stdout: through the running engine when there is one, else with one of its own.
 pub async fn stdio(config: Arc<Config>) -> anyhow::Result<u8> {
+    if let Some(running) = control::mcp::Running::find(&config).await {
+        let mut signals = signals()?;
+        let input = tokio::io::BufReader::new(tokio::io::stdin());
+        tokio::select! {
+            served = crate::mcp::stdio(Arc::new(running), input, tokio::io::stdout()) => served?,
+            // A read of stdin cannot be called off, and would hold up a plain return.
+            _ = signals.recv() => std::process::exit(0),
+        }
+        return Ok(0);
+    }
     // Two engines on one database would both pick up its sessions.
     let claim = claim_state(&config.state_dir)?;
     let engine = engine::quiet(config).await?.engine;

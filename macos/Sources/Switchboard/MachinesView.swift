@@ -238,6 +238,7 @@ struct ControlMeView: View {
         plain((upstream.owner.map { "\($0) can" } ?? "Its owner can") + " run agents on this Mac from \(upstream.name)."
             + (upstream.connected ? "" : " It is not connected right now."))
         warningBox
+        plain("Stopping ends this from now on. It does not undo what was already done here.")
         HStack {
             Button("Stop Being Controlled", role: .destructive) { Task { await model.leave() } }.disabled(model.busy)
             Spacer()

@@ -76,7 +76,7 @@ impl Usage for UsageService {
                 agent: s.agent.clone(),
                 title: s.title.clone(),
                 updated_at: s.updated_at.clone(),
-                usage: s.usage.clone(),
+                usage: s.usage,
             })
             .collect();
         Self::snapshot(self, &agents, &rows, scope.claude, scope.ollama)
@@ -265,6 +265,12 @@ async fn assemble(config: Arc<Config>, listeners: Option<Listeners>) -> anyhow::
                 );
             })
         },
+        archive: config.archive.as_ref().map(|a| a.dir.clone()),
+        programs: config
+            .machine_clients
+            .iter()
+            .map(|(name, client)| (name.clone(), client.agents.clone()))
+            .collect(),
         times: Times::default(),
     })?;
     let archive = archive(&config, db.clone(), notifier, Some(&sessions));
@@ -312,6 +318,8 @@ impl Engine for Running {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         let mut serving = self.serving.lock().await;
+        self.linked.dial();
+        self.linked.settled().await;
         if let Some(Listeners { web, door }) = listeners {
             if let Some(web) = web {
                 let app = crate::http::app(self.pages())?;
@@ -325,7 +333,6 @@ impl Engine for Running {
             }
             self.linked.listen();
         }
-        self.linked.dial();
         self.usage.start();
         self.models.prices.start();
         self.models.bench.start();
@@ -361,7 +368,8 @@ impl Engine for Running {
             program: None,
         };
         let input = BufReader::new(tokio::io::stdin());
-        crate::mcp::stdio(mcp, input, tokio::io::stdout(), caller).await?;
+        let server = Arc::new(crate::mcp::Local { mcp, caller });
+        crate::mcp::stdio(server, input, tokio::io::stdout()).await?;
         Ok(())
     }
 }

@@ -677,7 +677,7 @@ async fn a_machine_client_signs_in_with_the_token_in_its_file_from_this_computer
 
     let reply = served.web.mcp(&[("authorization", &bearer)], &start).await;
     assert_eq!(reply.status, 200);
-    assert_eq!(served.stub.took()[0], "start go by program:ops files 0");
+    assert_eq!(served.stub.calls(), ["start go as program:ops"]);
     for header in ["cf-ray", "cf-connecting-ip"] {
         let tunnelled = served
             .web
@@ -690,7 +690,7 @@ async fn a_machine_client_signs_in_with_the_token_in_its_file_from_this_computer
     assert_eq!(served.web.mcp_status(Some("short")).await, 401);
     std::fs::remove_file(&file).unwrap();
     assert_eq!(served.web.mcp_status(Some(&token)).await, 401);
-    assert!(served.stub.took().is_empty());
+    assert_eq!(served.stub.calls().len(), 1);
 }
 
 /// What the front door does: sign people in with its own list and hand on who it is.
@@ -756,4 +756,57 @@ async fn many_clients_at_once_each_get_their_own_answers() {
     for call in calls.collect::<Vec<_>>() {
         call.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_stranger_filling_the_registrations_does_not_lock_out_a_new_client() {
+    let served = Setup::new(access_login()).serve().await;
+    let (granted, _, _) = served.sign_in(OWNER).await;
+    served
+        .db
+        .lock()
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 999)
+             INSERT INTO oauth_clients
+             SELECT 'junk' || i, '', '[]', 9999999999999 + i FROM n;",
+        )
+        .unwrap();
+    let new = served.register().await;
+    let has = |id: &str| -> bool {
+        served
+            .db
+            .lock()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM oauth_clients WHERE client_id = ?1)",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert!(has(&new) && has(&granted));
+    assert!(!has("junk1") && has("junk2"));
+}
+
+#[tokio::test]
+async fn one_address_can_only_register_so_often() {
+    let served = Setup::new(access_login()).serve().await;
+    let body = json!({ "redirect_uris": [CALLBACK] });
+    let from = async |address: &str| {
+        served
+            .web
+            .post_json("/register", &[("cf-connecting-ip", address)], &body)
+            .await
+            .status
+    };
+    for _ in 0..30 {
+        assert_eq!(from("203.0.113.7").await, 201);
+    }
+    assert_eq!(from("203.0.113.7").await, 429);
+    assert_eq!(from("203.0.113.8").await, 201);
+    for i in 0..30 {
+        assert_eq!(from(&format!("2001:db8:1:2::{i}")).await, 201);
+    }
+    assert_eq!(from("2001:db8:1:2::ffff").await, 429);
+    served.later(3_600_000);
+    assert_eq!(from("203.0.113.7").await, 201);
 }

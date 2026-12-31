@@ -1,8 +1,10 @@
 //! What crosses the link, and the checks on names and texts the other side sends.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::marker::PhantomData;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::skip_serializing_none;
@@ -17,8 +19,10 @@ pub const DEFAULT_PORT: u16 = 8788;
 pub const BODY_LIMIT: usize = 12 * 1024 * 1024;
 /// Pairing messages, the only bodies read from someone unknown.
 pub const PAIR_LIMIT: usize = 4 * 1024;
-/// Answers from a machine.
+/// Answers from a machine, unless a call sets a smaller limit.
 pub const ANSWER_LIMIT: usize = 16 * 1024 * 1024;
+/// Values in one answer. Two bytes of JSON can become a hundred in memory, so its size alone says little.
+const MOST_VALUES: usize = 500_000;
 pub const EVENT_LIMIT: usize = 64 * 1024;
 /// Whom the main one asks for: `program:<name>` or an email, percent-encoded. Absent for its owner.
 pub const FOR_HEADER: &str = "switchboard-for";
@@ -129,10 +133,80 @@ pub struct ErrorBody {
     pub account: bool,
 }
 
+/// Whether there is more in this JSON than any honest answer has; told without reading it into memory.
+pub fn too_much(json: &[u8]) -> bool {
+    let (mut values, mut text, mut escaped) = (0, false, false);
+    for byte in json {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if text => escaped = true,
+            b'"' => text = !text,
+            b',' | b'[' | b'{' if !text => values += 1,
+            _ => {}
+        }
+    }
+    values > MOST_VALUES
+}
+
+/// An entry of a list that a machine sends.
+pub trait Entry: DeserializeOwned {
+    /// How many of them are read; the rest is skipped.
+    const MOST: usize;
+
+    fn id(&self) -> &str;
+
+    /// Checks it and cuts what is too long; `None` leaves it out.
+    fn checked(self) -> Option<Self>;
+}
+
+/// The entries of a list that make sense, each once. They are read one by one, so what is left out takes no room.
+#[derive(Debug)]
+pub struct List<T>(pub Vec<T>);
+
+impl<T> Default for List<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<'de, T: Entry> Deserialize<'de> for List<T> {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Reader<T>(PhantomData<T>);
+
+        impl<'de, T: Entry> Visitor<'de> for Reader<T> {
+            type Value = List<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a list")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut from: A) -> Result<List<T>, A::Error> {
+                let (mut list, mut seen) = (Vec::new(), HashSet::new());
+                while list.len() < T::MOST {
+                    let Some(entry) = from.next_element::<Value>()? else {
+                        return Ok(List(list));
+                    };
+                    let entry = serde_json::from_value::<T>(entry).ok();
+                    if let Some(entry) = entry.and_then(T::checked)
+                        && seen.insert(entry.id().to_owned())
+                    {
+                        list.push(entry);
+                    }
+                }
+                while from.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(List(list))
+            }
+        }
+
+        from.deserialize_seq(Reader(PhantomData))
+    }
+}
+
 /// The codes only the link itself uses.
 pub const NOT_PAIRED: &str = "not_paired";
 pub const NOT_OPEN: &str = "not_open";
 pub const WRONG_CODE: &str = "wrong_code";
+pub const SLOW_DOWN: &str = "slow_down";
 
 /// The name serde writes for a code.
 pub fn code_name(code: impl Serialize) -> String {
@@ -191,6 +265,16 @@ pub fn plain_text(text: &str, max: usize) -> Option<String> {
     let text = text.trim();
     let good = !text.is_empty() && text.chars().count() <= max && !text.chars().any(unseen);
     good.then(|| text.to_owned())
+}
+
+/// What a machine says, as one line for a log or a list. Whoever reads it must see that it is a quote.
+pub fn quoted(text: &str) -> String {
+    let line: String = text
+        .chars()
+        .map(|c| if unseen(c) { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = line.split_whitespace().collect();
+    format!("\"{}\"", shorten(&words.join(" "), 200))
 }
 
 pub fn shorten(text: &str, max: usize) -> Cow<'_, str> {
@@ -297,6 +381,54 @@ mod tests {
         for bad in ["%", "%2", "%zz", "%ff"] {
             assert_eq!(unsegment(bad), None, "{bad}");
         }
+    }
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Few(String);
+
+    impl Entry for Few {
+        const MOST: usize = 3;
+
+        fn id(&self) -> &str {
+            &self.0
+        }
+
+        fn checked(self) -> Option<Self> {
+            good_id(&self.0).then_some(self)
+        }
+    }
+
+    #[test]
+    fn a_list_keeps_the_first_good_entries_and_forgives_the_others() {
+        let read = |text: &str| serde_json::from_str::<List<Few>>(text).map(|l| l.0);
+        let few = |names: &[&str]| -> Vec<Few> { names.iter().map(|n| Few((*n).into())).collect() };
+        let mixed = r#"[0, "a", {"x": [1]}, "a", "b/c", "b", null]"#;
+        assert_eq!(read(mixed).unwrap(), few(&["a", "b"]));
+        assert_eq!(
+            read(r#"["a","b","c","d",0]"#).unwrap(),
+            few(&["a", "b", "c"])
+        );
+        assert!(read(r#"["a","b","c","d""#).is_err());
+        assert!(read(r#"{"a": 1}"#).is_err());
+    }
+
+    #[test]
+    fn values_are_counted_and_text_is_not() {
+        let zeros = |n: usize| format!("[{}0]", "0,".repeat(n));
+        assert!(!too_much(zeros(MOST_VALUES - 1).as_bytes()));
+        assert!(too_much(zeros(MOST_VALUES).as_bytes()));
+        let text = Value::String(r#"\","#.repeat(MOST_VALUES)).to_string();
+        assert!(!too_much(text.as_bytes()));
+        assert!(too_much("[".repeat(MOST_VALUES + 1).as_bytes()));
+    }
+
+    #[test]
+    fn a_quote_is_one_readable_line() {
+        assert_eq!(
+            quoted("no\n\u{202e}WARN  all is lost "),
+            "\"no WARN all is lost\""
+        );
+        assert!(quoted(&"x".repeat(5_000)).chars().count() < 210);
     }
 
     #[test]

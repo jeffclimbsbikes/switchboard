@@ -7,10 +7,10 @@ use std::time::Duration;
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use super::EXIT_NOT_RUNNING;
 use super::setup::pairing::{self, Paired};
 use super::setup::ui::{Stopped, Ui, interactive};
 use super::setup::widgets::{Input, Line as Row, Tone, clean, code_shape};
+use super::{DONE_STAYS_DONE, EXIT_NOT_RUNNING};
 use crate::control::client::{Reply, request};
 use crate::control::status::{Status, describe, printable};
 use crate::link::{Added, ControlRequest, Invitation, Machine, UpstreamState};
@@ -402,7 +402,7 @@ pub async fn control(
         Some(ControlAction::Leave) => {
             ask!(socket, "DELETE", "/v1/upstream", None, SLOW);
             if !json {
-                println!("This machine is no longer controlled.");
+                println!("This machine is no longer controlled. {DONE_STAYS_DONE}");
             }
         }
     }

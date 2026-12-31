@@ -51,8 +51,12 @@ deployer's own repo, not here.
   `SWITCHBOARD_BIN` to test a different program. It needs no model. The disk-full
   tests only run in Compose: `docker compose -p <name> run --rm blackbox` (or
   `check`), then `docker compose -p <name> down -v`. After an intended change to
-  the tools, schemas or instructions, update `test/blackbox/contract.json` with
+  the tools, schemas or instructions, update `crates/blackbox/contract.json` with
   `npm run test:blackbox:contract` and review its diff.
+- `crates/blackbox/` is the same suite in Rust, which stays when Node goes: `cargo build -p switchboard &&
+  cargo test -p blackbox --test blackbox` (`SWITCHBOARD_BIN` for another program, `UPDATE_CONTRACT=1` to rewrite
+  `contract.json`); with the disk-full tests on Linux, `docker compose -p <name> run --rm blackbox-rs`. Its
+  `agents` target (Compose service `agents-rs`) is the real-model half.
 - `test/blackbox/agents/` is the other half: a real Claude Code on a real model
   served by Ollama, never a scripted or recorded one. Run
   `npm run build && npm run test:blackbox:agents` with `BLACKBOX_MODEL_URL` and
