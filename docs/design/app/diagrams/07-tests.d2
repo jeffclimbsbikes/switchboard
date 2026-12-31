@@ -1,0 +1,67 @@
+...@harbor
+vars: {
+  d2-config: {
+    layout-engine: elk
+  }
+}
+direction: down
+
+tests: |md
+  **Black-box tests**\
+  start the real program, act like a client
+| {class: strong}
+does: |md
+  **What the tests do**\
+  `kill -9` mid-turn, stop twice,\
+  full disk, many clients,\
+  a peer that drops and returns,\
+  a database written by the other engine
+| {class: note}
+
+surfaces: Outside surfaces {
+  class: lane
+  mcp: |md
+    **MCP over HTTP**\
+    with sign-in
+  | {class: soft}
+  peer: |md
+    **Peer API**\
+    mutual TLS
+  | {class: soft}
+  sock: |md
+    **Control socket**\
+    HTTP + JSON
+  | {class: soft}
+  cli: |md
+    **Command line**\
+    `switchboard`
+  | {class: soft}
+}
+under: Engine under test {
+  class: lane-strong
+  ts: |md
+    **TypeScript engine**\
+    today
+  | {class: mid}
+  rust: |md
+    **Rust engine**\
+    later
+  | {
+    class: mid
+    style.stroke-dash: 4
+  }
+}
+real: |md
+  **Real agents**\
+  Claude Code and OpenCode,\
+  on a cheap real model
+| {class: mid}
+disk: |md
+  **State on disk**\
+  SQLite, reopened after every kill
+| {class: plain}
+
+tests -> surfaces: {class: edge}
+surfaces -> under: {class: edge}
+under -> real: starts {class: edge}
+under -> disk: reads, writes {class: edge}

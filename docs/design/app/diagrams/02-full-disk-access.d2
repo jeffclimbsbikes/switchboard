@@ -1,0 +1,70 @@
+...@harbor
+vars: {d2-config: {layout-engine: elk}}
+
+grid-columns: 1
+grid-gap: 20
+
+today: Today {
+  class: lane
+  grid-rows: 1
+  horizontal-gap: 50
+  vertical-gap: 16
+
+  launchd: |md
+    **launchd**\
+    starts at login
+  | {class: mid; width: 128; height: 64}
+  node: |md
+    **node**\
+    a bare copy of Node
+  | {class: plain; width: 358; height: 64}
+  claude: |md
+    **Claude Code**\
+    runs the session
+  | {class: mid; width: 140; height: 64}
+  messages: |md
+    **Messages**\
+    protected data
+  | {class: plain; width: 128; height: 64}
+  says: |md
+    The switch in System\
+    Settings says **node**
+  | {class: note; width: 172; height: 64}
+
+  launchd -> node -> claude: {class: edge}
+  claude -> messages: works {class: edge}
+}
+app: With the app {
+  class: lane-strong
+  grid-rows: 1
+  horizontal-gap: 50
+  vertical-gap: 16
+
+  launchd: |md
+    **launchd**\
+    starts at login
+  | {class: mid; width: 128; height: 64}
+  launcher: |md
+    **Launcher**\
+    signed as Switchboard
+  | {class: soft; width: 188; height: 64}
+  engine: |md
+    **Engine**\
+    the server
+  | {class: strong; width: 120; height: 64}
+  claude: |md
+    **Claude Code**\
+    runs the session
+  | {class: mid; width: 140; height: 64}
+  messages: |md
+    **Messages**\
+    protected data
+  | {class: plain; width: 128; height: 64}
+  says: |md
+    The switch says\
+    **Switchboard**
+  | {class: note; width: 172; height: 64}
+
+  launchd -> launcher -> engine -> claude: {class: edge}
+  claude -> messages: works {class: edge}
+}

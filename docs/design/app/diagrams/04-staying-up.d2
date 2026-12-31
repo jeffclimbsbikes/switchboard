@@ -1,0 +1,41 @@
+...@harbor
+vars: {d2-config: {layout-engine: dagre}}
+direction: right
+
+off: |md
+  **Off**\
+  nobody logged in
+| {class: quiet}
+starting: |md
+  **Starting**\
+  launchd runs the engine
+| {class: soft}
+running: |md
+  **Running**\
+  serving sessions
+| {class: strong}
+finishing: |md
+  **Finishing up**\
+  turns finish,\
+  new messages queue
+| {class: soft}
+waiting: |md
+  **Waiting for approval**\
+  Login Items switch is off
+| {class: plain}
+
+off -> starting: you log in {class: edge}
+starting -> running: "ready, cut-off\nsessions carry on" {class: edge}
+running -> starting: "crash: launchd\nrestarts it" {class: edge}
+running -> finishing: "restart, upgrade\nor logout" {class: edge}
+finishing -> starting: "restart, upgrade" {class: edge}
+finishing -> off: "logout, shutdown" {class: edge}
+starting -> waiting: not allowed yet {class: edge}
+waiting -> starting: you allow it {class: edge}
+
+caption: Locking the screen changes nothing. {
+  shape: text
+  near: bottom-center
+  style.font-size: 13
+  style.font-color: "#36546f"
+}
