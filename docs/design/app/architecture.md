@@ -150,7 +150,8 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
   never just "connect". A machine has at most one main one, and only one level is supported.
 - **The main one dials.** It has to reach the downstream machines; they never need to reach it. There is no second way around.
 - The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
-  It listens from then on. `switchboard add` on the main one, or its web dashboard, asks for both.
+  It listens from then on. On the main one, "Control another machine" in the Mac app or the web dashboard, or
+  `switchboard add` in a terminal, asks for both.
 - Then the downstream machine shows who is asking and which switchboard, and nothing happens until someone there allows it. So a
   main one can never add a machine by itself.
 - Each side makes a long-term key once. Both prove they know the code with an HMAC over both public keys and the certificate

@@ -139,6 +139,7 @@
   <li><b>Every switchboard is the same program</b> and works on its own. The <b>main one</b> is upstream: it can run agents on the machines below it.</li>
   <li><b>Control goes one way, down.</b> A machine below cannot run agents on the main one or on the others. Progress, questions and answers travel back up.</li>
   <li><b>The downstream machine shows a code</b> that works once, for 10 minutes. You type it on the main one. No certificates to make.</li>
+  <li><b>In the app or in a terminal, on either side.</b> In the Mac app it is <b>Control another machine</b> (<a href="#dashboard">section 6</a>). A main one without a screen uses <code>switchboard add</code> or its web dashboard.</li>
   <li><b>The main one makes the connection</b> and keeps it open, so it has to be able to reach the others. They never need to reach it.</li>
   <li>Names are <code>machine/agent</code>: <code>mini/claude</code>, <code>workstation/claude</code>. An agent on the machine you are on is just <code>claude</code>.</li>
   <li>If the main one is down, each machine keeps working by itself until it is back.</li>
@@ -148,13 +149,13 @@
 <div class="mock"><h3>1 · Downstream: show the code</h3>
 <div class="win"><div class="bar"><span></span><span></span><span></span><em>Set up Switchboard</em></div><div class="pad">
 <p><b>Which switchboard may control this Mac?</b></p>
-<p class="small">On that machine, run <code>switchboard add</code> and enter this:</p>
+<p class="small">On that machine, choose "Control another machine" in the app, or run <code>switchboard add</code>. Then enter:</p>
 <b>Address</b><span class="field">mini.local</span>
 <b>Code</b><span class="field" style="font-size:17px;font-weight:700">7F3K-92QM-XD4T</span>
 <p class="small">Works once · 9:41 left · waiting…</p>
 <div class="btns"><div class="btn">Back</div></div>
 </div></div></div>
-<div class="mock"><h3>2 · Upstream: type it in</h3>
+<div class="mock"><h3>2 · Upstream: type it in (here in a terminal)</h3>
 <pre class="term"><i>$</i> switchboard add
 
   <b>Control another machine from homeserver</b>
@@ -173,7 +174,7 @@
 <div class="btns"><div class="btn">Don't Allow</div><div class="btn go">Allow</div></div>
 </div></div></div>
 </div>
-<figcaption><b>Figure 5.</b> Proposed. It works the same in two terminals.</figcaption>
+<figcaption><b>Figure 5.</b> Proposed. Every step works in the app and in a terminal.</figcaption>
 </figure>
 <ul class="points">
   <li><b>Why it is safe:</b> both sides prove they know the code without sending it, and tie that proof to the encrypted connection. Someone in the middle fails the check.</li>
