@@ -151,11 +151,14 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
   main one, and only one level is supported.
 - `switchboard pair` on the main one opens the listener for machines, the first time it is used, and shows an address and a code:
   12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
-- The other machine dials the main one over TLS. Each side makes a long-term key once. Both prove they know the code with an HMAC
+- **Who dials is separate from who controls.** Either side can dial, over TLS; what flows afterwards is the same. The default is that
+  the downstream machine dials. If it cannot reach the main one, setup says so at once and offers the reverse: the downstream machine
+  shows the code and listens, and `switchboard pair <address>` on the main one asks for it. Showing or entering the code on the
+  downstream machine is its consent, so the main one can never add a machine by itself. Each side makes a long-term key once. Both prove they know the code with an HMAC
   over both public keys and the certificate actually seen, the joining side first, so the code never travels and a relay in the
   middle fails. After that both sides pin the other's key and accept nothing else. No certificate authority, nothing expires.
-- The connection stays open, and the main one sends its requests back over it. So a connected machine opens no port, and its address
-  may change. When the line drops it reconnects with growing pauses, and both sides keep working.
+- The connection stays open, and the main one sends its requests over it. A downstream machine that dials opens no port, and its
+  address may change. One that is dialed needs a port open and an address that stays put. When the line drops the dialing side reconnects with growing pauses, and both sides keep working.
 - An agent is `machine/agent` on the main one (`mini/claude`) and just `claude` on its own machine. `/` is not allowed in ids today,
   so the names cannot clash. Two machines cannot have the same name.
 - Before connecting, setup says plainly who will be able to run agents on this machine, and that nobody else can.

@@ -138,8 +138,9 @@
 <ul class="points">
   <li><b>Every switchboard is the same program</b> and works on its own. The <b>main one</b> is upstream: it can run agents on the machines below it.</li>
   <li><b>Control goes one way, down.</b> A machine below cannot run agents on the main one or on the others. Progress, questions and answers travel back up.</li>
-  <li>The main one shows a <b>code that works once</b>, for 10 minutes. You type it on the other machine. No certificates to make.</li>
-  <li><b>The other machine calls the main one</b> and stays connected, so it needs no open port and its address can change.</li>
+  <li>One side shows a <b>code that works once</b>, for 10 minutes. You type it on the other. No certificates to make.</li>
+  <li><b>Either side can make the call.</b> Use whichever can reach the other. It never changes who is in control.</li>
+  <li>Usually the downstream machine calls, so it needs no open port and its address can change. If it cannot reach the main one, it shows the code and the main one calls it.</li>
   <li>Names are <code>machine/agent</code>: <code>mini/claude</code>, <code>workstation/claude</code>. An agent on the machine you are on is just <code>claude</code>.</li>
   <li>If the main one is down, each machine keeps working by itself and reconnects later.</li>
 </ul>
@@ -169,10 +170,11 @@
 <b>Code</b><span class="field">7F3K-92QM-XD4T</span>
 <b>Name of this Mac</b><span class="field">mini</span>
 <div class="warn">Alex will be able to run agents on this Mac from homeserver, with the access they have here. Nobody else can.</div>
+<p class="small"><a>Can't reach it from here? Show a code on this Mac instead</a></p>
 <div class="btns"><div class="btn">Back</div><div class="btn go">Allow</div></div>
 </div></div></div>
 </div>
-<figcaption><b>Figure 5.</b> Proposed. The same can be done entirely in two terminals.</figcaption>
+<figcaption><b>Figure 5.</b> Proposed. The usual way, where the downstream machine calls. It also works in two terminals.</figcaption>
 </figure>
 <ul class="points">
   <li><b>Why it is safe:</b> both sides prove they know the code without sending it, and tie that proof to the encrypted connection. Someone in the middle fails the check.</li>
