@@ -1,44 +1,38 @@
-...@harbor
-vars: {
-  d2-config: {
-    layout-engine: elk
-  }
-}
-direction: right
+...@plain
+# render: --scale 1 --salt 10-test-network
+vars: {d2-config: {layout-engine: dagre}}
+direction: down
 
 net: A Docker network, thrown away after each run {
-  class: lane
-  main: homeserver, the main one {
-    class: lane-strong
-    alex: |md
-      **alex's switchboard**
-    | {class: strong}
-    sam: |md
-      **sam's switchboard**
-    | {class: soft}
+  class: box
+  main: "homeserver (main)" {
+    class: box
+    alex: "alex's switchboard" {class: blue}
+    sam: "sam's switchboard" {class: orange}
   }
   work: workstation {
-    class: lane-strong
+    class: box
     alex: |md
       **alex's switchboard**\
-      starts stand-in agents
-    | {class: strong}
+      stand-in agents
+    | {class: blue}
     sam: |md
       **sam's switchboard**\
-      starts stand-in agents
-    | {class: soft}
+      stand-in agents
+    | {class: orange}
   }
   intruder: |md
     **intruder**\
-    sits in the middle, guesses codes,\
+    sits in the middle,\
+    guesses codes,\
     poses as a machine
-  | {class: note}
-  main.alex -> work.alex: controls {class: edge}
-  main.sam -> work.sam: controls {class: edge}
-  intruder -> work: attacks {class: proposed}
+  | {class: red}
+  main.alex -> work.alex: controls {class: blue-edge}
+  main.sam -> work.sam: controls {class: orange-edge}
+  intruder -> work: attacks {class: broken}
 }
 mac: |md
   **mini, a real Mac**\
-  joins when asked: `MAC=1`
-| {class: mid}
-net.main.alex -> mac: controls {class: edge}
+  joins with MAC=1
+| {class: grey}
+net.main.alex -> mac: controls {class: blue-edge}
