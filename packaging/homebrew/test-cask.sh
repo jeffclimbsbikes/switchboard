@@ -1,12 +1,14 @@
 #!/bin/bash
 # packaging/homebrew/test-cask.sh <Switchboard.app>
 # Installs, reinstalls, upgrades and removes the app with Homebrew. Only in CI: it opens the app and replaces the
-# Switchboard of whoever runs it.
+# Switchboard of whoever runs it. The app given is gone afterwards.
 set -euo pipefail
 [ -n "${CI:-}" ] || { echo "test-cask.sh: only in CI" >&2; exit 64; }
 here=$(cd "$(dirname "$0")" && pwd -P)
 work=$(mktemp -d)
 ditto -c -k --keepParent "$1" "$work/Switchboard.zip"
+# Else macOS opens this copy, not the installed one.
+rm -rf "$1"
 sum=$(shasum -a 256 "$work/Switchboard.zip" | cut -d' ' -f1)
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 brew tap-new --no-git local/test >/dev/null
@@ -34,7 +36,7 @@ opened() {
     fi
     sleep 1
   done
-  echo "test-cask.sh: not open after $1" >&2
+  echo "test-cask.sh: not open after $1; running: $(pgrep -fl Switchboard.app || echo none)" >&2
   exit 1
 }
 
