@@ -1,0 +1,15 @@
+[Unit]
+Description=switchboard
+Documentation=https://github.com/jeffclimbsbikes/switchboard
+
+[Service]
+ExecStart="%h/.local/bin/switchboard" serve
+Environment=SWITCHBOARD_SERVICE=1
+Restart=always
+RestartSec=10
+# Longer than the 10 minute drain limit, and only the engine is signalled at first so running turns can finish.
+TimeoutStopSec=660
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

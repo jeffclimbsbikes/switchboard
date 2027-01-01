@@ -1,0 +1,269 @@
+# Every scenario has its own machines and network, so they run side by side. `run.sh` brings this up
+# under a project name of its own and removes it again. Nothing publishes a port.
+
+x-machine: &machine
+  image: switchboard-rig:machine
+  pull_policy: never
+  init: true
+  stop_grace_period: 1s
+  # This may be a computer somebody is working on. Raise the three RIG_*_CPUS where it is not.
+  cpus: ${RIG_MACHINE_CPUS:-0.5}
+  volumes:
+    - bin:/sb:ro
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+x-cargo: &cargo
+  image: rust:1.101.0-slim-trixie
+  profiles: [build]
+  working_dir: /app
+  # Jobs alone do not bind the C compiler and the linker.
+  cpus: ${RIG_BUILD_CPUS:-2}
+  volumes:
+    - ../..:/app:ro
+    - cargo-registry:/usr/local/cargo/registry
+    - cargo-target:/target
+    - bin:/sb
+  environment:
+    CARGO_TARGET_DIR: /target
+    # The image has the toolchain; this stops rustup fetching the other targets the toolchain file lists.
+    RUSTUP_TOOLCHAIN: 1.101.0
+    CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-2}
+
+services:
+  build:
+    <<: *cargo
+    command: sh -c "cargo build --release --locked -p switchboard && cargo build --release --locked -p network-tests && cp /target/release/switchboard /target/release/sb-net /sb/"
+
+  runner:
+    image: switchboard-rig:runner
+    pull_policy: never
+    profiles: [build]
+    network_mode: none
+    init: true
+    cpus: ${RIG_RUNNER_CPUS:-1}
+    volumes:
+      - bin:/sb:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      BLACKBOX_MODEL_URL:
+      BLACKBOX_MODEL:
+
+  rig-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      rig:
+        aliases: [homeserver]
+  rig-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      rig:
+        aliases: [workstation]
+  rig-intruder:
+    <<: *machine
+    hostname: intruder
+    networks:
+      rig:
+        aliases: [intruder]
+
+  setup-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      setup:
+        aliases: [homeserver]
+
+  memory-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      memory:
+        aliases: [homeserver]
+
+  pairing-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      pairing:
+        aliases: [homeserver]
+  pairing-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      pairing:
+        aliases: [workstation]
+  pairing-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      pairing:
+        aliases: [studio]
+
+  door-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      door:
+        aliases: [homeserver]
+
+  walls-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      walls:
+        aliases: [homeserver]
+
+  attack-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      attack:
+        aliases: [homeserver]
+  attack-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      attack:
+        aliases: [workstation]
+  attack-intruder:
+    <<: *machine
+    hostname: intruder
+    networks:
+      attack:
+        aliases: [intruder]
+
+  life-pause-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      life-pause:
+        aliases: [homeserver]
+  life-pause-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      life-pause:
+        aliases: [workstation]
+
+  life-cut-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      life-cut:
+        aliases: [homeserver]
+  life-cut-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      life-cut:
+        aliases: [workstation]
+
+  life-kill-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      life-kill:
+        aliases: [homeserver]
+  life-kill-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      life-kill:
+        aliases: [workstation]
+
+  upgrade-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      upgrade:
+        aliases: [homeserver]
+
+  mac-homeserver:
+    <<: *machine
+    profiles: [mac]
+    hostname: homeserver
+    networks:
+      mac:
+        aliases: [homeserver]
+
+  model-homeserver:
+    <<: *machine
+    profiles: [model]
+    hostname: homeserver
+    networks:
+      model:
+        aliases: [homeserver]
+  model-workstation:
+    <<: *machine
+    profiles: [model]
+    image: switchboard-rig:model
+    hostname: workstation
+    networks:
+      model:
+        aliases: [workstation]
+
+# Small subnets of our own: Docker's default pools run out on a machine with many projects.
+networks:
+  rig:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.0.0/28
+  setup:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.1.0/28
+  memory:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.2.0/28
+  pairing:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.3.0/28
+  door:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.4.0/28
+  walls:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.5.0/28
+  attack:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.6.0/28
+  life-pause:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.7.0/28
+  life-cut:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.8.0/28
+  life-kill:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.9.0/28
+  upgrade:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.10.0/28
+  mac:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.11.0/28
+  model:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.12.0/28
+
+volumes:
+  bin:
+  cargo-registry:
+    name: switchboard-cargo-registry
+    external: true
+  cargo-target:
+    name: ${SWITCHBOARD_RIG_TARGET:-switchboard-rig-target}
+    external: true

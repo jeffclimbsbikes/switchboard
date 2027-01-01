@@ -1,0 +1,174 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fmt:
+    name: Rust format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Clippy (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-clippy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  test:
+    name: Rust tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      # For the black-box tests of a full disk.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo mkdir /smalldisk && sudo mount -t tmpfs -o size=4m,mode=1777 tmpfs /smalldisk
+          echo BLACKBOX_SMALL_DISK=/smalldisk >> "$GITHUB_ENV"
+      - run: cargo test --locked
+
+  swift:
+    name: Swift
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-swift-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      - run: cargo build --locked -p switchboard
+      - run: swift test --package-path macos
+        env:
+          SWITCHBOARD_BIN: ${{ github.workspace }}/target/debug/switchboard
+      # Only here: it opens windows, which GitHub's machines have no one to disturb with.
+      - name: Open every window
+        run: swift build --package-path macos && macos/.build/debug/Switchboard --windows
+
+  lint:
+    name: Shell and workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: shellcheck -S warning packaging/*.sh packaging/*/*.sh macos/*.sh test/network/run.sh test/door/run.sh
+      - run: '"$(packaging/tools.sh actionlint)"'
+
+  network:
+    name: Network of machines
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/rig
+          key: rig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # The rig builds into Docker volumes, which would vanish with the job: point them at directories to cache.
+      - run: |
+          for name in cargo-registry rig-target; do
+            mkdir -p "$HOME/rig/$name"
+            docker volume create --opt type=none --opt o=bind --opt "device=$HOME/rig/$name" "switchboard-$name"
+          done
+      - run: make network-test
+        env:
+          SWITCHBOARD_RIG_TARGET: switchboard-rig-target
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" "$HOME/rig"
+
+  door:
+    name: Front door
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: test/door/run.sh
+
+  package-linux:
+    name: Linux package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, platform: amd64, os: ubuntu-latest }
+          - { arch: arm64, platform: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            packaging/.cache
+          key: cargo-package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'packaging/tools.env') }}
+      - run: rustup toolchain install
+      - run: packaging/linux/make-tarball.sh ${{ matrix.arch }} out
+      - name: Black-box tests against the package
+        run: |
+          mkdir installed && tar -xzf out/*.tar.gz -C installed --strip-components=1
+          SWITCHBOARD_BIN="$PWD/installed/bin/switchboard" cargo test --locked -p blackbox --test blackbox
+      - run: packaging/linux/smoke-images.sh out/*.tar.gz ${{ matrix.platform }} debian:11 ubuntu:20.04 fedora:latest
+
+  package-mac:
+    name: macOS package
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            packaging/.cache
+          key: cargo-package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'packaging/tools.env') }}
+      - run: rustup toolchain install
+      - run: packaging/engine.sh darwin-arm64 out
+      - run: macos/build.sh --engine out/switchboard --licences out/licences
+      - run: packaging/smoke.sh macos/dist/Switchboard.app/Contents/Helpers/switchboard
+      - name: Black-box tests against the app
+        run: cargo test --locked -p blackbox --test blackbox
+        env:
+          SWITCHBOARD_BIN: ${{ github.workspace }}/macos/dist/Switchboard.app/Contents/Helpers/switchboard
+      - run: macos/test-update.sh macos/dist/Switchboard.app
+      - run: packaging/homebrew/test-cask.sh macos/dist/Switchboard.app
