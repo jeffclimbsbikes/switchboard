@@ -1926,6 +1926,12 @@ a.ext{color:var(--copper-hi)}
     var box = el("div", "lg-acct");
     box.appendChild(top);
     box.appendChild(el("div", "sub", [m.address, m.version, m.reason, m.agents.join(", ")].filter(Boolean).join(" · ")));
+    (function below(machines) {
+      (machines || []).forEach(function (b) {
+        box.appendChild(el("div", "sub", [b.name, b.reachable ? "connected" : "not answering", b.reason, b.agents.join(", ")].filter(Boolean).join(" · ")));
+        below(b.below);
+      });
+    })(m.below);
     return box;
   }
 

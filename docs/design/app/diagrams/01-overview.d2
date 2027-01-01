@@ -1,71 +1,56 @@
-...@harbor
-# render: --scale 1 --salt 01-overview --dagre-nodesep 20 --dagre-edgesep 10
-vars: {d2-config: {layout-engine: dagre}}
+...@plain
+# render: --scale 1 --salt 01-overview
+vars: {d2-config: {layout-engine: tala}}
 direction: down
 
 clients: Clients {
-  class: lane
+  class: box
   claude: |md
     **Claude**\
     phone, desktop, voice
-  | {class: quiet}
+  | {class: grey}
   front: |md
     **Main switchboard**\
     optional, another machine
-  | {class: quiet}
+  | {class: blue}
 }
-app: "Switchboard.app (signed, one name in Privacy & Security)" {
-  class: lane-strong
-  menu: |md
-    **Menu bar app**\
-    state and setup
-  | {class: strong}
+app: "Switchboard.app (signed)\none name in Privacy & Security" {
+  class: blue-box
+  label.near: bottom-left
+  menu: "Menu bar app" {class: blue}
   engine: |md
     **Engine**\
     sessions, MCP, dashboard, machines
-  | {class: strong}
+  | {class: blue}
 }
 mac: macOS {
-  class: lane
-  launchd: |md
-    **launchd**\
-    runs background items
-  | {class: mid}
+  class: box
+  launchd: "launchd" {class: grey}
 }
-agents: Already on the machine {
-  class: lane
-  label.near: outside-right-center
-  opencode: |md
-    **OpenCode**\
-    never bundled
-  | {class: mid}
-  claude: |md
-    **Claude Code**\
-    never bundled
-  | {class: mid}
+agents: Never bundled {
+  class: box
+  claude: "Claude Code" {class: green}
+  opencode: "OpenCode" {class: green}
 }
 files: Your files {
-  class: lane
+  class: box
   config: |md
     **Config**\
-    `config.toml`
-  | {class: plain}
+    config.toml
+  | {class: grey}
   state: |md
     **State**\
     SQLite
-  | {class: plain}
-  workspaces: |md
-    **Workspaces**\
-    your repos and folders
-  | {class: plain}
+  | {class: grey}
+  workspaces: "Workspaces" {class: grey}
   messages: |md
     **Messages, Mail**\
-    only with Full Disk Access
-  | {class: plain}
+    needs Full Disk Access
+  | {class: grey}
 }
 
 clients.claude -> app.engine: MCP {class: edge}
-clients.front <-> app.engine: "stays connected" {class: edge}
+clients.front <-> app.engine: stays connected {class: edge}
 app.menu -> app.engine: control socket {class: edge}
 app.menu -> mac.launchd: registers {class: edge}
 mac.launchd -> app.engine: "starts, restarts" {class: edge}

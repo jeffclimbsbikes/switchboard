@@ -280,6 +280,8 @@ mod tests {
             since: String::new(),
             connected: true,
             others: None,
+            reason: None,
+            above: None,
         });
         let mut wanted = answers();
         wanted.service = Some(false);
