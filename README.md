@@ -162,14 +162,22 @@ Then, back on `mini`, allow it (`control open` asks right there on a terminal; o
 - **Names.** The main one sees the machine's agents and folders as `mini/claude` and `mini/dev`. On `mini` itself they stay `claude` and `dev`. Set the machine's name with `name` under `[link]`.
 - **Network.** The main one dials; the machine listens (port 8788) and never dials. The main one has to reach that address.
 - **The code** works once, for 10 minutes. After pairing each side accepts only the other's key.
-- **One main one per machine.** For now a machine offers only its own agents, not those of machines below it.
-- **Coming soon: any depth.** Your laptop controls the home server, the home server controls the workstation, and you run `homeserver/workstation/claude` from the laptop. As many links as you like. [How it will work](docs/design/app/architecture.md#any-depth).
-
-![The same agent, as each machine in a chain of four calls it](docs/design/app/diagrams/11-any-depth.svg)
+- **One main one per machine.**
 - **What it can do:** anything your account on that machine can do, through an agent.
 - **Ending it:** `switchboard control leave` on the machine, or `switchboard machines remove mini` on the main one. A machine that is off when the main one removes it is not told, so remove it there too. Ending control does not undo what was done while it lasted.
 
 `switchboard machines` and `switchboard control` show who controls whom. The protocol is [docs/link.md](docs/link.md).
+
+### Any depth
+
+A machine can control others too, and whoever controls it can use them through it. Your laptop controls `homeserver`, that controls `workstation`, that controls `studio`, and from the laptop you run `homeserver/workstation/studio/claude`. As many links as you like, and you can use every machine on the way directly as well.
+
+![The same agent, as each machine in a chain of four calls it](docs/design/app/diagrams/11-any-depth.svg)
+
+- **A yes covers everyone above.** Letting `workstation` control `studio` lets `homeserver` and the laptop do it too. The question names them, and every machine shows who is above it.
+- **Keys stay between neighbours.** The laptop never gets a key to `studio`, and need not be able to reach it.
+- **A cut in the middle** stops no work. What is beyond it shows as away, and what happened there arrives once when the link is back.
+- **Loops are refused.** [How it works](docs/design/app/architecture.md#any-depth).
 
 ## A computer shared by several people
 
@@ -266,6 +274,8 @@ Each scenario gets its own machines and network, so they all run at once, and ev
 - **Front door:** real sign-ins, forged ones, people who are not on the list, and someone who is removed.
 - **Attacks:** an intruder in the middle of the connection, wrong codes by the hundred, and a machine that only pretends.
 - **Life:** a machine is paused, cut off or killed in the middle of work. Nothing is lost and nothing runs twice.
+- **Four in a row:** each machine can reach only the next one. The first runs an agent on the last, all four are used at once, the ones in the middle are cut off, paused and killed with messages on their way, two people do it side by side, and a loop is refused.
+- **Eight in a row:** how much delay and memory each link adds.
 - **Upgrade and memory:** state written by an older version still opens, and an idle engine stays under 30 MB.
 
 macOS cannot run in Docker, so by hand, `MAC=1 make network-test` lets the Mac you run it on join as one more machine. Details: [test/network/README.md](test/network/README.md).

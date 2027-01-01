@@ -740,7 +740,7 @@ struct Armed {
 
 impl Armed {
     async fn new(account: &Account, script: &str) -> Result<Self> {
-        let mut child = account.spawn(&format!("echo armed; read -r _; {script}"))?;
+        let mut child = account.spawn(&format!("echo armed; read -r _ || exit; {script}"))?;
         let mut lines = BufReader::new(child.stdout.take().context("no stdout")?).lines();
         lines.next_line().await?.context("it did not start")?;
         Ok(Self { child, lines })
@@ -757,7 +757,7 @@ impl Armed {
     }
 }
 
-const LOST: u64 = 12;
+const LOST: u64 = 16;
 
 /// Kills the one in the middle while a message is on its way through it, a little later each time. The
 /// message may have arrived or not, and the answer has to be true to that. Every other time it goes through the
@@ -776,18 +776,21 @@ async fn lost_answers(row: &mut Row) -> Result<String> {
              -d '{{\"message\":\"reply {word}\"}}' http://x/v1/sessions/{}/send",
             segment(&session)
         );
-        let message = Armed::new(&row.at[0], &ask).await?;
+        let tool = round % 2 == 1;
+        let message = match tool {
+            true => None,
+            false => Some(Armed::new(&row.at[0], &ask).await?),
+        };
         let kill = "kill -9 \"$(cat \"$HOME/serve.pid\")\"";
         let kill = Armed::new(&row.at[1], kill).await?;
-        let tool = round % 2 == 1;
         let said = async {
-            if !tool {
+            if let Some(message) = message {
                 return message.fire(Duration::ZERO).await;
             }
             let args = json!({ "session": session, "message": format!("reply {word}") });
             Ok(row.top.raw("send", args).await?.to_string())
         };
-        let (answer, killed) = tokio::join!(said, kill.fire(Duration::from_millis(5 + round * 5)));
+        let (answer, killed) = tokio::join!(said, kill.fire(Duration::from_millis(5 + round * 4)));
         killed?;
         let answer = answer?;
         row.at[1].start().await?;

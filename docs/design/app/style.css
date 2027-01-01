@@ -68,4 +68,3 @@ section > h3 { color: var(--ink); font-size: 16px; margin: 24px 0 8px; }
 .dot.yellow { background: #fef9c3; border-color: #ca8a04; }
 .dot.red { background: #fee2e2; border-color: #dc2626; }
 .dot.grey { background: #f3f4f6; border-color: #6b7280; }
-.soon { font-size: 12px; font-weight: 600; color: #854d0e; background: #fef9c3; border: 1px solid #ca8a04; border-radius: 999px; padding: 2px 10px; margin-left: 6px; vertical-align: middle; }
