@@ -46,7 +46,7 @@ async fn hanging(main: &Node) -> tokio::task::JoinHandle<Result<crate::types::Wa
 async fn leaving_ends_everything_at_once() {
     let (main, mini) = two().await;
     let waiting = hanging(&main).await;
-    let address = main.machine("mini").address;
+    let address = main.machine("mini").address.unwrap();
     let began = Instant::now();
     mini.linked.leave().await.unwrap();
     assert!(waiting.await.unwrap().is_err());
@@ -108,6 +108,61 @@ async fn a_machine_that_left_is_not_taken_for_the_old_one_when_it_listens_again(
     mini.linked.leave().await.unwrap();
     mini.invite().await;
     eventually("it says no", || reason("no longer lets")).await;
+}
+
+#[tokio::test]
+async fn a_copied_key_ends_with_the_last_machine_that_knows_it() {
+    let (main, mini) = two().await;
+    let mut attic = Node::new("attic");
+    let mut shed = Node::new("shed");
+    pair(&mini, &mut attic, None).await;
+    pair(&mini, &mut shed, None).await;
+    let file = mini.dir.path().join("link/key.pem");
+    mini.linked.remove("shed").await.unwrap();
+    assert!(file.exists(), "its main one and attic know it");
+    mini.linked.leave().await.unwrap();
+    assert!(file.exists(), "attic knows it");
+    mini.linked.remove("attic").await.unwrap();
+    assert!(!file.exists());
+    drop(main);
+}
+
+#[tokio::test]
+async fn a_copied_key_ends_after_the_pairing_that_was_open_when_it_could_have() {
+    let (main, mut mini) = two().await;
+    let mut attic = Node::new("attic");
+    pair(&mini, &mut attic, None).await;
+    mini.linked.leave().await.unwrap();
+    let old = mini.key().hash();
+
+    let (address, _) = mini.invite().await;
+    mini.linked.remove("attic").await.unwrap();
+    assert_eq!(mini.key().hash(), old, "the code is about this key");
+    let seen = client(&Identity::generate().unwrap(), address, None);
+    assert_eq!(seen.key().await.unwrap(), old);
+    mini.linked.uninvite().await.unwrap();
+    let file = mini.dir.path().join("link/key.pem");
+    eventually("the old key is gone", || !file.exists()).await;
+    drop(main);
+}
+
+#[tokio::test]
+async fn adding_a_machine_keeps_the_key_until_it_is_settled() {
+    let (main, mini) = two().await;
+    let mut attic = Node::new("attic");
+    let old = main.key().hash();
+    let (address, code) = attic.invite().await;
+    waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    main.linked.remove("mini").await.unwrap();
+    assert_eq!(main.key().hash(), old);
+    let request = attic.linked.upstream().request.unwrap();
+    attic.linked.answer(&request.id, true).await.unwrap();
+    main.connected("attic").await;
+    assert_eq!(main.key().hash(), old);
+    main.linked.remove("attic").await.unwrap();
+    let file = main.dir.path().join("link/key.pem");
+    eventually("the old key is gone", || !file.exists()).await;
+    drop(mini);
 }
 
 #[tokio::test]
@@ -380,7 +435,7 @@ async fn a_main_one_that_stops_reading_is_dropped() {
 #[tokio::test]
 async fn a_crowd_of_strangers_does_not_lock_the_main_one_out() {
     let (main, _mini) = two().await;
-    let address = main.machine("mini").address;
+    let address = main.machine("mini").address.unwrap();
     let mut crowd = Vec::new();
     for _ in 0..120 {
         crowd.push(TcpStream::connect(&address).await.unwrap());

@@ -230,7 +230,7 @@ pub async fn setup(lab: Lab) -> Result<Notes> {
     ])
 }
 
-async fn rss(account: &Account) -> Result<u64> {
+pub async fn rss(account: &Account) -> Result<u64> {
     let pid = account.pid().await?;
     let line = account
         .ok(&format!("grep VmRSS /proc/{pid}/status"))
@@ -241,7 +241,7 @@ async fn rss(account: &Account) -> Result<u64> {
         .with_context(|| format!("no size in {line}"))
 }
 
-const LIMIT_KB: u64 = 30 * 1024;
+pub const LIMIT_KB: u64 = 30 * 1024;
 
 pub async fn memory(lab: Lab) -> Result<Notes> {
     let machine: Machine = lab.machine("homeserver").await?;

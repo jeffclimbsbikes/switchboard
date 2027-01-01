@@ -94,6 +94,51 @@ async fn the_main_one_lists_its_own_and_both_machines_agents_and_workspaces() {
 }
 
 #[tokio::test]
+async fn four_in_a_row_offer_the_last_one_to_the_first() {
+    let sandbox = Sandbox::new();
+    let main = sandbox.server(front_settings()).await;
+    let mut machines = Vec::new();
+    // An agent that gives up at once: how that ended has to come back from the last one.
+    let quits = sandbox.script("bin/quits", "exit 1");
+    let agents_there = json!({ "claude": { "driver": "claude", "executable": quits } });
+    for name in ["a", "b", "c"] {
+        let over = json!({ "agents": agents_there });
+        machines.push(start_machine(&sandbox, name, over).await);
+    }
+    pair(&sandbox, &main, &machines[0]).await;
+    pair(&sandbox, &machines[0].server, &machines[1]).await;
+    pair(&sandbox, &machines[1].server, &machines[2]).await;
+    until("the last one to show at the first", 10_000, async || {
+        agents(&main).await.get("a/b/c/claude").copied()
+    })
+    .await;
+
+    let client = main.client().await;
+    let started = client
+        .call("start", json!({ "prompt": "hi", "agent": "a/b/c/claude" }))
+        .await;
+    let session = started.data["session"].as_str().expect("a session");
+    assert!(session.starts_with("a/b/c/"), "{session}");
+    until("its end to show at the first", 10_000, async || {
+        let waited = client.call("wait", json!({ "session": session })).await;
+        (waited.data["state"] == "failed").then_some(())
+    })
+    .await;
+
+    machines[1].server.kill9().await;
+    until("what is beyond to stop answering", 10_000, async || {
+        (agents(&main).await.get("a/b/c/claude") == Some(&false)).then_some(())
+    })
+    .await;
+    assert!(agents(&main).await["a/claude"]);
+    machines[1].server.start(&sandbox).await;
+    until("it to come back", 20_000, async || {
+        (agents(&main).await.get("a/b/c/claude") == Some(&true)).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_wrong_code_pairs_nothing() {
     let sandbox = Sandbox::new();
     let machine = start_machine(&sandbox, "a", json!({})).await;

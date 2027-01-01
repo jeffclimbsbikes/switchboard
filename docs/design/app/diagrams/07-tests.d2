@@ -1,66 +1,57 @@
-...@harbor
-vars: {
-  d2-config: {
-    layout-engine: elk
-  }
-}
+...@plain
+# render: --scale 1 --salt 07-tests
+vars: {d2-config: {layout-engine: elk}}
 direction: down
 
 tests: |md
   **Black-box tests**\
-  start the real program, act like a client
-| {class: strong}
-does: |md
-  **What the tests do**\
-  `kill -9` mid-turn, stop twice,\
-  full disk, many clients,\
-  a machine that drops and returns,\
-  a state directory written by 0.1.0
-| {class: note}
-
+  act like a client
+| {class: grey}
 surfaces: Outside surfaces {
-  class: lane
+  class: blue-box
   mcp: |md
     **MCP over HTTP**\
     with sign-in
-  | {class: soft}
+  | {class: blue}
   peer: |md
     **Machine link**\
-    mutual TLS,\
-    pinned keys
-  | {class: soft}
+    mutual TLS, pinned keys
+  | {class: blue}
   sock: |md
     **Control socket**\
     HTTP + JSON
-  | {class: soft}
+  | {class: blue}
   cli: |md
     **Command line**\
-    `switchboard`
-  | {class: soft}
+    switchboard
+  | {class: blue}
 }
-under: Engine under test {
-  class: lane-strong
-  engine: |md
-    **Engine**\
-    the built program or a package
-  | {class: strong}
-}
+engine: |md
+  **Engine under test**\
+  built program or package
+| {class: blue; width: 280}
 fake: |md
   **Stand-in agents**\
   most tests, no model
-| {class: mid}
+| {class: green}
 real: |md
   **Real Claude Code**\
-  a separate group,\
-  on a cheap real model
-| {class: mid}
+  separate group, cheap model
+| {class: green}
 disk: |md
   **State on disk**\
-  SQLite, reopened after every kill
-| {class: plain}
+  SQLite, reopened after kills
+| {class: grey}
+does: |md
+  **What the tests do**\
+  kill -9 mid-turn, stop twice,\
+  full disk, many clients,\
+  a machine drops and returns,\
+  state written by 0.1.0
+| {class: grey; near: center-right}
 
 tests -> surfaces: {class: edge}
-surfaces -> under: {class: edge}
-under -> fake: starts {class: edge}
-under -> real: starts {class: edge}
-under -> disk: reads, writes {class: edge}
+surfaces -> engine: {class: edge}
+engine -> fake: starts {class: edge}
+engine -> real: starts {class: edge}
+engine -> disk: "reads, writes" {class: edge}

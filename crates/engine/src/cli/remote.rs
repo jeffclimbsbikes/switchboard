@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use super::setup::pairing::{self, Paired};
 use super::setup::ui::{Stopped, Ui, interactive};
 use super::setup::widgets::{Input, Line as Row, Tone, clean, code_shape};
-use super::{DONE_STAYS_DONE, EXIT_NOT_RUNNING};
+use super::{DONE_STAYS_DONE, EXIT_NOT_RUNNING, KEY_STAYS};
 use crate::control::client::{Reply, request};
-use crate::control::status::{Status, beside, describe, printable};
+use crate::control::status::{Status, all, beside, consent, describe, higher, printable};
 use crate::link::{Added, ControlRequest, Invitation, Machine, UpstreamState};
 
 const QUICK: Duration = Duration::from_secs(10);
@@ -90,7 +90,13 @@ fn machine_line(m: &Machine) -> String {
             m.reason.as_deref().unwrap_or("unknown")
         )
     };
-    printable(&format!("{}  {}  {state}", m.name, m.address))
+    let address = m.address.as_deref().map(|a| format!("  {a}"));
+    let indent = "  ".repeat(m.name.matches('/').count());
+    printable(&format!(
+        "{indent}{}{}  {state}",
+        m.name,
+        address.unwrap_or_default()
+    ))
 }
 
 pub async fn machines(
@@ -117,7 +123,7 @@ pub async fn machines(
     }
     if interactive() {
         let ui = Ui::open()?;
-        for m in &machines {
+        for m in all(&machines) {
             let line = clean(&machine_line(m));
             if m.reachable {
                 ui.done(&line, "");
@@ -126,7 +132,7 @@ pub async fn machines(
             }
         }
     } else {
-        for m in &machines {
+        for m in all(&machines) {
             println!("{}", machine_line(m));
         }
     }
@@ -307,10 +313,11 @@ fn who(name: &str, owner: Option<&str>) -> String {
 
 fn asking(r: &ControlRequest) -> String {
     format!(
-        "{}, account {} at {}, asks to control this machine.\nAllow with `switchboard control allow`, refuse with `switchboard control deny`.",
+        "{}, account {} at {}, asks to control this machine.\n{}\nAllow with `switchboard control allow`, refuse with `switchboard control deny`.",
         who(&r.name, r.owner.as_deref()),
         printable(&r.account),
-        printable(&r.from)
+        printable(&r.from),
+        printable(&consent(r))
     )
 }
 
@@ -327,10 +334,16 @@ fn describe_upstream(state: &UpstreamState) -> String {
         ),
         None => "Nobody controls this machine.".into(),
     }];
-    if let Some(u) = &state.upstream
-        && let Some(others) = beside(u.others.as_deref())
-    {
-        lines.push(format!("Its other machines: {}.", printable(&others)));
+    if let Some(u) = &state.upstream {
+        if let Some(reason) = &u.reason {
+            lines.push(printable(reason));
+        }
+        if let Some(above) = higher(u.above.as_deref()) {
+            lines.push(format!("Above it: {}.", printable(&above)));
+        }
+        if let Some(others) = beside(u.others.as_deref()) {
+            lines.push(format!("Its other machines: {}.", printable(&others)));
+        }
     }
     if let Some(i) = &state.invitation {
         lines.push(format!(
@@ -400,12 +413,20 @@ pub async fn control(
                     if allow { "Allowed" } else { "Refused" },
                     who(&asked.name, asked.owner.as_deref())
                 );
+                if allow {
+                    println!("{}", printable(&consent(&asked)));
+                }
             }
         }
         Some(ControlAction::Leave) => {
             ask!(socket, "DELETE", "/v1/upstream", None, SLOW);
             if !json {
                 println!("This machine is no longer controlled. {DONE_STAYS_DONE}");
+                let below = ask!(socket, "GET", "/v1/machines", None, QUICK);
+                let below: Vec<Machine> = serde_json::from_slice(&below.body).unwrap_or_default();
+                if !below.is_empty() {
+                    println!("{KEY_STAYS}");
+                }
             }
         }
     }

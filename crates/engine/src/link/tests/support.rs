@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -77,6 +78,8 @@ pub struct FakeCore {
     pub lie: Mutex<Option<(String, SessionState)>>,
     pub extra_rows: Mutex<Vec<DashboardSession>>,
     pub history: Mutex<Vec<HistoryEntry>>,
+    /// As an engine whose config has no `[archive]`.
+    pub no_archive: AtomicBool,
     pub usage: Mutex<UsageSnapshot>,
     turned: watch::Sender<u64>,
 }
@@ -95,7 +98,7 @@ pub fn agent(id: &str, workspace: Option<&str>, default: bool) -> AgentInfo {
     }
 }
 
-fn workspace(id: &str, default: bool) -> WorkspaceInfo {
+pub fn workspace(id: &str, default: bool) -> WorkspaceInfo {
     WorkspaceInfo {
         id: id.into(),
         path: format!("/work/{id}"),
@@ -156,6 +159,7 @@ impl Default for FakeCore {
             lie: Mutex::default(),
             extra_rows: Mutex::default(),
             history: Mutex::default(),
+            no_archive: AtomicBool::default(),
             usage: Mutex::default(),
             turned: watch::Sender::new(0),
         }
@@ -392,6 +396,9 @@ impl Core for FakeCore {
     }
 
     async fn history(&self, query: HistoryQuery, caller: &Caller) -> Result<HistoryResult> {
+        if self.no_archive.load(Ordering::Relaxed) {
+            return Err(Error::new(ErrorCode::NotFound, "There is no history here."));
+        }
         let live = self.list(None, caller).into_iter().map(|s| HistoryEntry {
             id: s.view.session.clone(),
             session: s.view.session,
@@ -407,7 +414,7 @@ impl Core for FakeCore {
         });
         let mut entries: Vec<HistoryEntry> = live.chain(locked(&self.history).clone()).collect();
         if let Some(name) = &query.session {
-            entries.retain(|e| e.session == *name);
+            entries.retain(|e| e.session == *name || e.id == *name);
             if entries.is_empty() {
                 return Err(Error::new(
                     ErrorCode::NotFound,
@@ -632,8 +639,15 @@ impl Home {
     }
 
     fn open(&self) -> Arc<Linked> {
+        let linked = self.build();
+        linked.dial();
+        linked.listen();
+        linked
+    }
+
+    fn build(&self) -> Arc<Linked> {
         let notices = self.notices.clone();
-        let linked = Linked::new(LinkOptions {
+        Linked::new(LinkOptions {
             config: LinkConfig {
                 name: self.name.clone(),
                 listen: ([127, 0, 0, 1], self.port).into(),
@@ -655,10 +669,7 @@ impl Home {
             programs: self.programs.clone(),
             times: self.times.clone(),
         })
-        .unwrap();
-        linked.dial();
-        linked.listen();
-        linked
+        .unwrap()
     }
 }
 
@@ -680,8 +691,20 @@ impl Node {
             programs: vec![
                 allowed(
                     "ci",
-                    &["claude", "good/claude", "mini/claude"],
-                    &["dev", "good/dev", "mini/dev"],
+                    &[
+                        "claude",
+                        "good/claude",
+                        "mini/claude",
+                        "studio/claude",
+                        "homeserver/workstation/studio/claude",
+                    ],
+                    &[
+                        "dev",
+                        "good/dev",
+                        "mini/dev",
+                        "studio/dev",
+                        "homeserver/workstation/studio/dev",
+                    ],
                 ),
                 allowed("bot", &["evil/claude"], &["evil/dev"]),
             ],
@@ -700,6 +723,12 @@ impl Node {
     /// Comes up again with what is on disk; its sessions are still there.
     pub fn start(&mut self) {
         self.linked = self.home.open();
+    }
+
+    /// As the engine starts: it hears from the machines below before it listens for the one above.
+    pub fn start_dialing(&mut self) {
+        self.linked = self.home.build();
+        self.linked.dial();
     }
 
     /// Listens on its port also after it stopped listening in between, as with a port in the config.
@@ -812,6 +841,8 @@ pub enum Wire {
     Cut,
     /// Everything stays connected and nothing arrives.
     Silent,
+    /// New connections take a third of a second longer.
+    Late,
     /// What is connected stays so; new connections are closed at once.
     Closed,
 }
@@ -844,7 +875,11 @@ impl Proxy {
                     continue;
                 }
                 let stopped = stopped.clone();
+                let late = *wires.borrow() == Wire::Late;
                 tokio::spawn(async move {
+                    if late {
+                        tokio::time::sleep(Duration::from_millis(330)).await;
+                    }
                     let Ok(other) = TcpStream::connect(target.unwrap()).await else {
                         return;
                     };

@@ -457,6 +457,8 @@ async fn status_and_control_name_the_other_machines_of_the_main_one() {
             since: String::new(),
             connected: others.is_some(),
             others,
+            reason: None,
+            above: None,
         });
         for (command, label) in [
             ("status", "  its other machines: "),
@@ -509,6 +511,8 @@ async fn control_shows_a_code_answers_who_asks_and_leaves() {
                 owner: Some("alex@example.com".into()),
                 account: "alex".into(),
                 from: "192.0.2.7".into(),
+                above: Vec::new(),
+                partial: false,
             }),
             ..UpstreamState::default()
         };
@@ -520,7 +524,10 @@ async fn control_shows_a_code_answers_who_asks_and_leaves() {
             .contains("laptop (alex@example.com), account alex at 192.0.2.7")
     );
     let ran = run(&["control", "allow"]).await;
-    assert_eq!(ran.out.trim(), "Allowed laptop (alex@example.com).");
+    assert_eq!(
+        ran.out.trim(),
+        "Allowed laptop (alex@example.com).\nlaptop will control this machine, and so can whoever controls laptop, now or later."
+    );
     asked(&links);
     let ran = run(&["control", "deny", "--json"]).await;
     assert_eq!(serde_json::from_str::<Value>(&ran.out).unwrap(), json!({}));

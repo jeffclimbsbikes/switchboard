@@ -43,6 +43,7 @@ step docker build --target runner -t switchboard-rig:runner test/network
 step compose run --rm -T build
 
 all="rig setup memory pairing door walls attack life-pause life-cut life-kill upgrade"
+all="$all chain chain-cut chain-pause chain-kill chain-ring chain-people chain-long"
 [ -n "${MAC:-}" ] && all="$all mac"
 [ -n "${MODEL:-}" ] && all="$all model"
 wanted="$(echo "${ONLY:-$all}" | tr ',' ' ')"
@@ -52,9 +53,7 @@ services=""
 profiles=""
 for scenario in $wanted; do
   for service in $known; do
-    case "$service" in
-      "$scenario"-homeserver | "$scenario"-workstation | "$scenario"-studio | "$scenario"-intruder) services="$services $service" ;;
-    esac
+    if [ "${service%-*}" = "$scenario" ]; then services="$services $service"; fi
   done
   case "$scenario" in mac | model) profiles="$profiles --profile $scenario" ;; esac
 done

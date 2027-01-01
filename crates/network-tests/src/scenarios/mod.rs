@@ -1,6 +1,7 @@
 //! One module per promise. Every scenario has machines and a network of its own, so all run at once.
 
 mod basics;
+mod chain;
 mod life;
 mod people;
 mod upgrade;
@@ -81,6 +82,13 @@ fn all(options: &Options) -> Vec<(&'static str, Scenario)> {
         scenario!("life-cut", life::cut),
         scenario!("life-kill", life::kill),
         scenario!("upgrade", upgrade::upgrade),
+        scenario!("chain", chain::chain),
+        scenario!("chain-cut", chain::cut),
+        scenario!("chain-pause", chain::pause),
+        scenario!("chain-kill", chain::kill),
+        scenario!("chain-ring", chain::ring),
+        scenario!("chain-people", chain::people),
+        scenario!("chain-long", chain::long),
     ];
     if options.mac.is_some() {
         list.push(scenario!("mac", life::mac));
@@ -122,14 +130,14 @@ pub async fn run(options: Options) -> Result<bool> {
         match result {
             Ok(notes) => {
                 passed += 1;
-                println!("PASS  {name:<11} {:>5.1}s", took.as_secs_f32());
+                println!("PASS  {name:<12} {:>5.1}s", took.as_secs_f32());
                 for note in notes {
                     println!("      {note}");
                 }
             }
             Err(error) => {
                 failed += 1;
-                println!("FAIL  {name:<11} {:>5.1}s", took.as_secs_f32());
+                println!("FAIL  {name:<12} {:>5.1}s", took.as_secs_f32());
                 println!("      {}", clip(&format!("{error:#}"), 700));
                 let accounts = used.lock().map(|u| u.clone()).unwrap_or_default();
                 let mut shown = Vec::new();
@@ -238,14 +246,19 @@ pub async fn upstream(machine: &Account) -> Result<serde_json::Value> {
     })
 }
 
-/// Pairs through the command line, as two people at two terminals would.
-pub async fn pair(main: &Account, machine: &Account, address: &str) -> Result<()> {
+/// Pairs through the command line, as two people at two terminals would. Returns what the one who said yes had read.
+pub async fn pair(main: &Account, machine: &Account, address: &str) -> Result<String> {
     let code = open_code(machine).await?;
     pair_with(main, machine, address, &code).await
 }
 
 /// The same with a code that is already open.
-pub async fn pair_with(main: &Account, machine: &Account, address: &str, code: &str) -> Result<()> {
+pub async fn pair_with(
+    main: &Account,
+    machine: &Account,
+    address: &str,
+    code: &str,
+) -> Result<String> {
     let add = async {
         let out = main
             .feed(&format!("switchboard add {address}"), &format!("{code}\n"))
@@ -271,9 +284,10 @@ pub async fn pair_with(main: &Account, machine: &Account, address: &str, code: &
             },
         )
         .await?;
+        let shown = machine.ok("switchboard control").await?;
         machine.ok("switchboard control allow").await?;
-        Ok::<_, anyhow::Error>(())
+        Ok::<_, anyhow::Error>(shown)
     };
-    tokio::try_join!(add, allow)?;
-    Ok(())
+    let ((), shown) = tokio::try_join!(add, allow)?;
+    Ok(shown)
 }

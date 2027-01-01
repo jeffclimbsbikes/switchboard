@@ -15,7 +15,7 @@ use subtle::ConstantTimeEq;
 
 use super::keys::KeyHash;
 use super::pace::Pace;
-use super::wire::{Decision, PairAnswer, PairProof, Who};
+use super::wire::{Decision, Introduction, PairAnswer, PairProof};
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LEN: usize = 12;
@@ -203,7 +203,7 @@ struct Request {
     id: String,
     key: KeyHash,
     from: String,
-    who: Option<Who>,
+    who: Option<Introduction>,
     decision: Decision,
     until: Deadline,
 }
@@ -213,7 +213,7 @@ struct Request {
 pub struct Asking {
     pub id: String,
     pub key: KeyHash,
-    pub who: Who,
+    pub who: Introduction,
     pub from: String,
 }
 
@@ -356,7 +356,7 @@ impl Pairing {
     }
 
     /// The one who proved the code says who it is; from then on a person sees it. Only once.
-    pub fn introduce(&mut self, id: &str, key: KeyHash, who: Who) -> bool {
+    pub fn introduce(&mut self, id: &str, key: KeyHash, who: Introduction) -> bool {
         let answer = self.times.answer;
         let Some(r) = self.asked(id, key) else {
             return false;
@@ -421,6 +421,7 @@ impl Pairing {
 mod tests {
     use super::*;
     use crate::link::keys::Identity;
+    use crate::link::wire::Who;
 
     const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 7));
 
@@ -428,11 +429,15 @@ mod tests {
         Identity::generate().unwrap().hash()
     }
 
-    fn who() -> Who {
-        Who {
-            name: "homeserver".into(),
-            owner: Some("alex@example.com".into()),
-            account: "alex".into(),
+    fn who() -> Introduction {
+        Introduction {
+            who: Who {
+                name: "homeserver".into(),
+                owner: Some("alex@example.com".into()),
+                account: "alex".into(),
+            },
+            above: Vec::new(),
+            partial: false,
         }
     }
 
