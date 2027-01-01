@@ -974,8 +974,10 @@ impl Someone {
         })
     }
 
-    /// From each of their machines: everything of theirs, and no trace of `other`.
-    async fn knows_nothing_of(&mut self, other: &Self) -> Result<()> {
+    /// From each of their machines: everything of theirs, and no trace of `other`. Says for how many of the
+    /// other's sessions that was tried, and how many have a name that is theirs too.
+    async fn knows_nothing_of(&mut self, other: &Self) -> Result<(u32, u32)> {
+        let (mut tried, mut alike) = (0, 0);
         for (i, mcp) in self.fronts.iter_mut().enumerate() {
             offers(mcp, &paths(&FOUR[i + 1..], self.who.agent)).await?;
             until("their own sessions", SOON, async || {
@@ -1008,9 +1010,12 @@ impl Someone {
                 let host = agent.rsplit_once('/').map(|(host, _)| format!("{host}/"));
                 let name = format!("{}{}", host.unwrap_or_default(), last(session));
                 let nobody = name.replace(last(session), "no-such-session");
+                // Every switchboard picks names of its own, so they can have one in common.
                 if self.sessions.iter().any(|s| last(s) == last(session)) {
+                    alike += 1;
                     continue;
                 }
+                tried += 1;
                 for (tool, args) in [
                     ("wait", json!({ "seconds": 0 })),
                     ("send", json!({ "message": "reply taken" })),
@@ -1034,15 +1039,19 @@ impl Someone {
                 mcp.refusal("start", start).await?;
             }
         }
-        Ok(())
+        ensure!(
+            tried > alike,
+            "only {tried} sessions tried, {alike} have the same name"
+        );
+        Ok((tried, alike))
     }
 }
 
 pub async fn people(lab: Lab) -> Result<Notes> {
     let (mut alex, mut sam) =
         tokio::try_join!(Someone::new(&lab, &ALEX), Someone::new(&lab, &SAM))?;
-    alex.knows_nothing_of(&sam).await?;
-    sam.knows_nothing_of(&alex).await?;
+    let one = alex.knows_nothing_of(&sam).await?;
+    let two = sam.knows_nothing_of(&alex).await?;
     for someone in [&mut alex, &mut sam] {
         for (i, session) in someone.sessions.clone().iter().enumerate() {
             let n = prompts(&someone.at[i], last(session), "reply taken").await?;
@@ -1053,6 +1062,7 @@ pub async fn people(lab: Lab) -> Result<Notes> {
     }
     Ok(vec![
         "two chains over the same four machines: from no machine does either person find the other's agents, sessions or names".into(),
+        format!("asked for the other's sessions by name: {} times, {} left out because both have one called that", one.0 + two.0, one.1 + two.1),
     ])
 }
 

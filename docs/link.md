@@ -8,7 +8,7 @@ can use itself. Each side belongs to one person's account. Code: `crates/engine/
 
 Each engine makes one ECDSA P-256 key the first time it needs one: `<state_dir>/link/key.pem` (0600, in a 0700 directory).
 It is refused when another account could have read it, and replaced by a new one when a main switchboard is removed, unless
-there are machines below, which know this one by its key; then it is replaced when the last of them is removed. The self-signed certificate is made from it at every start and not
+there are machines below, which know this one by its key; then it is replaced when the last of them is removed and no pairing is open. The self-signed certificate is made from it at every start and not
 stored. A certificate's names and dates mean nothing; the only identity is the **key hash**, SHA-256 of the certificate's
 SubjectPublicKeyInfo, read by the same parser that checks the handshake signature, so that both always mean the same key.
 

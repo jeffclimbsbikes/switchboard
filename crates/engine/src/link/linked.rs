@@ -14,7 +14,7 @@ use super::fleet::{Fleet, FleetOptions};
 use super::keys::{KeyHash, Keys, private_dir};
 use super::pair::{Code, PairTimes, Transcript, decode, encode, random, same};
 use super::remote::{Remote, RemoteTimes};
-use super::server::{Limits, Server, ServerOptions};
+use super::server::{KeyHold, Limits, Server, ServerOptions};
 use super::store::{self, Peer, Role};
 use super::tls::Expect;
 use super::wire::{
@@ -244,7 +244,7 @@ impl Linked {
     }
 
     /// Waits for the answer on the other machine and takes it from there, whether or not anyone still asks.
-    async fn follow(self: Arc<Self>, adding: Arc<Adding>, client: Client) {
+    async fn follow(self: Arc<Self>, adding: Arc<Adding>, client: Client, _hold: KeyHold) {
         let answer = tokio::select! {
             () = self.cancel.cancelled() => return,
             () = adding.replaced.cancelled() => return,
@@ -395,6 +395,7 @@ impl Links for Linked {
         let me = self.me.clone().checked().ok_or_else(|| {
             bad("This switchboard needs a name with only letters, digits, - and _: set name under [link] in the config.")
         })?;
+        let hold = self.server.hold_key();
         let mine = self.keys.get().map_err(failed)?.hash();
         let anyone = self
             .client(address.clone(), Expect::Anyone)
@@ -467,7 +468,7 @@ impl Links for Linked {
         }
         let id = adding.id.clone();
         if let Some(this) = self.this.upgrade() {
-            tokio::spawn(this.follow(adding, client));
+            tokio::spawn(this.follow(adding, client, hold));
         }
         Ok(Added::WaitingForApproval { id, name })
     }
@@ -512,10 +513,7 @@ impl Links for Linked {
         let client = remote.client.clone();
         let name = remote.name.clone();
         // Before this answers, so that what comes next has the new key. The goodbye still goes out with the old one.
-        let idle = self.adding().iter().all(|a| a.outcome.borrow().is_some());
-        if idle {
-            self.server.machine_removed();
-        }
+        self.server.machine_removed();
         // Its own list of who controls it is on the machine; it can only be told when it is there.
         let goodbye = async move {
             let call = Call::delete("me");

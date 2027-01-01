@@ -128,6 +128,44 @@ async fn a_copied_key_ends_with_the_last_machine_that_knows_it() {
 }
 
 #[tokio::test]
+async fn a_copied_key_ends_after_the_pairing_that_was_open_when_it_could_have() {
+    let (main, mut mini) = two().await;
+    let mut attic = Node::new("attic");
+    pair(&mini, &mut attic, None).await;
+    mini.linked.leave().await.unwrap();
+    let old = mini.key().hash();
+
+    let (address, _) = mini.invite().await;
+    mini.linked.remove("attic").await.unwrap();
+    assert_eq!(mini.key().hash(), old, "the code is about this key");
+    let seen = client(&Identity::generate().unwrap(), address, None);
+    assert_eq!(seen.key().await.unwrap(), old);
+    mini.linked.uninvite().await.unwrap();
+    let file = mini.dir.path().join("link/key.pem");
+    eventually("the old key is gone", || !file.exists()).await;
+    drop(main);
+}
+
+#[tokio::test]
+async fn adding_a_machine_keeps_the_key_until_it_is_settled() {
+    let (main, mini) = two().await;
+    let mut attic = Node::new("attic");
+    let old = main.key().hash();
+    let (address, code) = attic.invite().await;
+    waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    main.linked.remove("mini").await.unwrap();
+    assert_eq!(main.key().hash(), old);
+    let request = attic.linked.upstream().request.unwrap();
+    attic.linked.answer(&request.id, true).await.unwrap();
+    main.connected("attic").await;
+    assert_eq!(main.key().hash(), old);
+    main.linked.remove("attic").await.unwrap();
+    let file = main.dir.path().join("link/key.pem");
+    eventually("the old key is gone", || !file.exists()).await;
+    drop(mini);
+}
+
+#[tokio::test]
 async fn leaving_makes_a_new_key_unless_machines_know_the_old_one() {
     let (main, mut mini) = two().await;
     let key = |node: &Node| node.key().hash();

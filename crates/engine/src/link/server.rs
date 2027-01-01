@@ -118,6 +118,10 @@ struct State {
     /// Who is above the main one, and whether there may be more, also as said on this connection.
     told: Option<(Vec<Link>, bool)>,
     announcements: Pace,
+    /// A former main one may have a copy of the link key: make a new one as soon as nobody needs this one.
+    key_due: bool,
+    /// How many machines are being added, which will know this switchboard by its key.
+    adding: usize,
     pairing: Pairing,
     slots: Slots,
     listening: Option<SocketAddr>,
@@ -193,6 +197,9 @@ impl Server {
                 others: None,
                 told: None,
                 announcements: Pace::new(ANNOUNCED_AT_ONCE, ANNOUNCE_EVERY),
+                // What was due when the engine last ended is not written down. A key nobody knows is no loss.
+                key_due: true,
+                adding: 0,
                 pairing: Pairing::new(o.times),
                 slots: Slots::new(o.limits.room, home),
                 listening: None,
@@ -297,6 +304,7 @@ impl Server {
         let mut changed = self.changed.subscribe();
         let mut complained = false;
         loop {
+            self.renew_if_due();
             let listening = self.settle().await;
             if let Err(e) = &listening
                 && !complained
@@ -649,13 +657,33 @@ impl Server {
     /// With the last machine below gone, nobody has to know this one by its key any more. A former main one may
     /// have a copy, which could not be made worthless while there were any.
     pub fn machine_removed(&self) {
-        let used = {
-            let state = self.lock();
-            state.upstream.is_some() || state.pairing.active()
-        };
-        if !used {
+        self.lock().key_due = true;
+        self.renew_if_due();
+    }
+
+    /// Not while a pairing is open on either side, which is about the key as it is; `housekeeping` comes back to it.
+    fn renew_if_due(&self) {
+        let mut state = self.lock();
+        if state.key_due && state.upstream.is_none() && state.adding == 0 && !state.pairing.active()
+        {
             self.renew_key();
+            state.key_due = false;
         }
+    }
+
+    /// Keeps the link key as it is until the answer is dropped.
+    pub fn hold_key(self: &Arc<Self>) -> KeyHold {
+        self.lock().adding += 1;
+        KeyHold(self.clone())
+    }
+}
+
+pub struct KeyHold(Arc<Server>);
+
+impl Drop for KeyHold {
+    fn drop(&mut self) {
+        self.0.lock().adding -= 1;
+        self.0.bump();
     }
 }
 
