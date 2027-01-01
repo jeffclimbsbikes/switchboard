@@ -143,7 +143,7 @@ pub fn edit(existing: Option<&str>, changes: &Changes) -> Result<String, String>
 }
 
 /// Writes `text` over the config at `path`, which must still say `before`. A config that was there is kept
-/// as `<name>.bak`, whose path is returned. A link to the file stays a link.
+/// as `<name>.bak`, or `.bak2` and so on when that is taken, and the path is returned. A link to the file stays a link.
 pub fn replace(path: &Path, before: Option<&str>, text: &str) -> Result<Option<PathBuf>, String> {
     let failed = |e: std::io::Error| format!("could not write {}: {e}", path.display());
     let target = match std::fs::canonicalize(path) {
@@ -172,7 +172,14 @@ pub fn replace(path: &Path, before: Option<&str>, text: &str) -> Result<Option<P
     };
     let backup = match before {
         Some(before) => {
-            let backup = beside(".bak");
+            let names =
+                std::iter::once(".bak".to_owned()).chain((2..1000).map(|n| format!(".bak{n}")));
+            let is_free = |path: &PathBuf| match std::fs::read(path) {
+                Ok(kept) => kept == before.as_bytes(),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            let backup = names.map(|n| beside(&n)).find(is_free);
+            let backup = backup.ok_or("there is no name left for a copy of the config")?;
             put(&backup, before, mode).map_err(failed)?;
             Some(backup)
         }
@@ -279,12 +286,18 @@ mod tests {
 
         assert!(replace(&path, Some("something else"), "new").is_err());
         let backup = replace(&path, Some("old"), "new").unwrap().unwrap();
-        assert_eq!(std::fs::read_to_string(backup).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
         assert!(path.symlink_metadata().unwrap().is_symlink());
         let mode = real.metadata().unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+
+        // The next copy does not take the place of the first, which may be the one written by hand.
+        let second = replace(&path, Some("new"), "newer").unwrap().unwrap();
+        assert!(second.ends_with("dotfiles.toml.bak2"), "{second:?}");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "old");
 
         let fresh = dir.path().join("new/config.toml");
         assert_eq!(replace(&fresh, None, "x").unwrap(), None);

@@ -36,6 +36,7 @@ const KILL_AFTER: Duration = Duration::from_secs(2);
 const DRAIN: Duration = Duration::from_millis(500);
 /// The most text kept for one turn's result.
 const MAX_TURN_TEXT: usize = 8 * 1024 * 1024;
+const CUT: &str = "[The rest is left out here because the answer was very long.]";
 
 pub struct AcpDriver {
     command: Vec<String>,
@@ -543,10 +544,7 @@ impl State {
         if text.is_empty() {
             return;
         }
-        let kept: usize = self.turn_text.iter().map(String::len).sum();
-        if kept + text.len() <= MAX_TURN_TEXT {
-            self.turn_text.push(text.to_owned());
-        }
+        keep(&mut self.turn_text, text);
         self.emit(DriverEvent::Text {
             text: text.to_owned(),
         });
@@ -1157,6 +1155,17 @@ async fn poll(shared: Arc<Shared>, every: Duration) {
     }
 }
 
+/// Adds `text` to what the turn's result will say. Once something did not fit, nothing more is added, so that the
+/// result has no gap in the middle, and it says that it was cut.
+fn keep(kept: &mut Vec<String>, text: &str) {
+    let size: usize = kept.iter().map(String::len).sum();
+    if kept.last().is_some_and(|last| last == CUT) {
+        return;
+    }
+    let fits = size + text.len() <= MAX_TURN_TEXT;
+    kept.push(if fits { text } else { CUT }.to_owned());
+}
+
 struct AcpSession {
     shared: Arc<Shared>,
 }
@@ -1223,5 +1232,19 @@ impl AgentSession for AcpSession {
     async fn close(&self) {
         self.shut_down();
         let _ = self.shared.exited.clone().wait_for(|exited| *exited).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_that_got_too_long_says_so_once_and_has_no_gap() {
+        let mut kept = Vec::new();
+        keep(&mut kept, "first");
+        keep(&mut kept, &"x".repeat(MAX_TURN_TEXT));
+        keep(&mut kept, "last");
+        assert_eq!(kept, ["first", CUT]);
     }
 }
