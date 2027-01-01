@@ -98,8 +98,12 @@ async fn four_in_a_row_offer_the_last_one_to_the_first() {
     let sandbox = Sandbox::new();
     let main = sandbox.server(front_settings()).await;
     let mut machines = Vec::new();
+    // An agent that gives up at once: how that ended has to come back from the last one.
+    let quits = sandbox.script("bin/quits", "exit 1");
+    let agents_there = json!({ "claude": { "driver": "claude", "executable": quits } });
     for name in ["a", "b", "c"] {
-        machines.push(start_machine(&sandbox, name, json!({})).await);
+        let over = json!({ "agents": agents_there });
+        machines.push(start_machine(&sandbox, name, over).await);
     }
     pair(&sandbox, &main, &machines[0]).await;
     pair(&sandbox, &machines[0].server, &machines[1]).await;
@@ -115,9 +119,9 @@ async fn four_in_a_row_offer_the_last_one_to_the_first() {
         .await;
     let session = started.data["session"].as_str().expect("a session");
     assert!(session.starts_with("a/b/c/"), "{session}");
-    until("its turn to end", 10_000, async || {
+    until("its end to show at the first", 10_000, async || {
         let waited = client.call("wait", json!({ "session": session })).await;
-        (waited.data["state"] == "idle").then_some(())
+        (waited.data["state"] == "failed").then_some(())
     })
     .await;
 
