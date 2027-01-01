@@ -47,7 +47,7 @@ enum Samples {
 
     static func session(_ name: String, _ title: String, _ state: String, _ minutes: Int, agent: String = "claude", pending: [String: Any]? = nil, unreachable: Bool = false) -> [String: Any] {
         var object: [String: Any] = [
-            "name": name, "title": title, "agent": agent, "workspace": agent.contains("/") ? "\(agent.split(separator: "/")[0])/code" : "code",
+            "name": name, "title": title, "agent": agent, "workspace": MachinePath.parent(agent).map { "\($0)/code" } ?? "code",
             "state": state, "createdAt": ago(minutes + 20), "updatedAt": ago(minutes), "stateSince": ago(minutes),
             "cwd": "/Users/alex/code", "live": state != "closed", "activity": [],
         ]
@@ -61,6 +61,7 @@ enum Samples {
         [
             first ?? session("heron", "Sort last month’s photos into folders by day", "waiting", 2, pending: questions),
             session("wren", "Release build", "waiting", 14, agent: "workstation/claude", pending: approval),
+            session("vole", "Render the title sequence", "working", 3, agent: "workstation/studio/claude"),
             session("otter", "Fix the flaky login test", "working", 6, agent: "opencode"),
             session("finch", "Update the packing list app’s docs", "working", 1),
             session("lynx", "Weekly notes", "idle", 95),
@@ -80,6 +81,7 @@ enum Samples {
                 ["id": "claude", "driver": "claude", "model": "claude-opus-5-6", "description": "Claude Code, for most work.", "default": true, "live": 3],
                 ["id": "opencode", "driver": "acp", "description": "OpenCode on an open model.", "live": 1],
                 ["id": "workstation/claude", "driver": "claude", "host": "workstation", "live": 1],
+                ["id": "workstation/studio/claude", "driver": "claude", "host": "workstation/studio", "live": 1],
             ],
             "catalog": ["claude": [
                 ["id": "claude-opus-5-6", "label": "Claude Opus 5.6", "description": "Hard problems and long tasks.", "inputPrice": 5, "outputPrice": 25, "ranks": ["coding": 1], "default": true],
@@ -167,21 +169,35 @@ enum Samples {
     static let siblings: [Sibling] = [.init(name: "mini", online: true), .init(name: "studio", online: false)]
 
     static let machineList: [Machine] = decode([Machine].self, [
-        ["name": "workstation", "address": "workstation.local", "reachable": true, "agents": ["workstation/claude"]],
+        ["name": "workstation", "address": "workstation.local", "reachable": true, "agents": ["workstation/claude"], "below": [
+            ["name": "workstation/studio", "reachable": true, "agents": ["workstation/studio/claude"], "below": [
+                ["name": "workstation/studio/render-box", "reachable": false, "reason": "connection refused", "agents": []],
+            ]],
+        ]],
         ["name": "old-laptop", "address": "old-laptop.local", "reachable": false, "reason": "offline since Tuesday", "agents": []],
     ])
 
-    static func pairing(invitation: Int? = nil, request: Bool = false, upstream: Bool = false, others: [[String: Any]]? = []) -> UpstreamState {
+    /// With `desk` above it and `laptop` above that, a chain of four down to this Mac.
+    static let higher: [Above] = [.init(name: "desk", owner: "alex@example.com", account: "alex"), .init(name: "laptop", owner: "alex@example.com", account: "alex")]
+
+    static let loop = "a loop: it also controls this switchboard, directly or through others; nothing is passed on until one of them lets go"
+
+    static func pairing(invitation: Int? = nil, request: Bool = false, upstream: Bool = false, others: [[String: Any]]? = [],
+                        above: [Above]? = [], reason: String? = nil) -> UpstreamState {
         var object: [String: Any] = [:]
+        let chain = above.map { $0.map { ["name": $0.name, "owner": $0.owner ?? "", "account": $0.account] } }
         if let seconds = invitation {
             object["invitation"] = ["address": "mini.local", "code": "7F3K-92QM-XD4T", "expiresAt": now.addingTimeInterval(Double(seconds)).formatted(.iso8601)]
         }
         if request {
             object["request"] = ["id": "r1", "name": "homeserver", "owner": "alex@example.com", "account": "alex", "from": "192.0.2.10"]
+                .merging(chain.map { ["above": $0] } ?? [:]) { $1 }
         }
         if upstream {
             object["upstream"] = ["name": "homeserver", "owner": "alex@example.com", "account": "alex", "since": ago(60 * 24), "connected": others != nil]
                 .merging(others.map { ["others": $0] } ?? [:]) { $1 }
+                .merging(chain.map { ["above": $0] } ?? [:]) { $1 }
+                .merging(reason.map { ["reason": $0] } ?? [:]) { $1 }
         }
         return decode(UpstreamState.self, object)
     }

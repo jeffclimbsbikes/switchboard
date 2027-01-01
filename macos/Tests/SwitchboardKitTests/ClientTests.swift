@@ -18,6 +18,8 @@ struct ClientTests {
         #expect(status.upstream?.name == "laptop")
         #expect(status.upstream?.others == [.init(name: "office", online: true), .init(name: "studio", online: false)])
         #expect(status.request?.account == "sam")
+        #expect(status.upstream?.above?.map(\.name) == ["desk"])
+        #expect(status.request?.above?.map(\.name) == ["desk"])
 
         let checks = try await client.checks()
         #expect(checks.agents[1].executable == nil)
@@ -48,12 +50,20 @@ struct ClientTests {
         #expect(detail.queue.map(\.id) == [7])
         #expect(Transcript(detail.events).items.count == 2)
 
-        #expect(try read([Machine].self, "machines").map(\.reachable) == [true, false])
+        let machines = try read([Machine].self, "machines")
+        #expect(machines.map(\.reachable) == [true, false])
+        #expect(machines.rows.map(\.machine.name) == ["mini", "mini/studio", "attic"])
+        #expect(machines.rows.map(\.depth) == [0, 1, 0])
+        #expect(machines.rows.map(\.controller) == [nil, "mini", nil])
+        #expect(machines.rows[1].machine.address == nil)
+        #expect(machines.rows[1].machine.agents == ["mini/studio/claude"])
         let upstream = try read(UpstreamState.self, "upstream")
         #expect(upstream.upstream?.connected == true)
         #expect(upstream.upstream?.others?.map(\.name) == ["office", "studio"])
         #expect(upstream.invitation?.code == "ABCD-EFGH-JKMN")
         #expect(upstream.request?.name == "office")
+        #expect(upstream.upstream?.above == [.init(name: "desk", owner: "alex@example.com", account: "alex")])
+        #expect(upstream.request?.consent == "office will control this machine, and so will whoever controls office: desk (alex@example.com).")
     }
 
     @Test func readsAControllerThatSaysNothingAboutOtherMachines() throws {
