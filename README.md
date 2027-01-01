@@ -4,7 +4,7 @@
 
 You talk to Claude. Claude hands the work to a real coding agent on a computer you control, relays the agent's questions back to you, and you get a ping when it is done.
 
-![A conversation](docs/design/app/diagrams/2-conversation.png)
+![A conversation](docs/design/app/diagrams/2-conversation.svg)
 
 ## Why
 
@@ -162,7 +162,10 @@ Then, back on `mini`, allow it (`control open` asks right there on a terminal; o
 - **Names.** The main one sees the machine's agents and folders as `mini/claude` and `mini/dev`. On `mini` itself they stay `claude` and `dev`. Set the machine's name with `name` under `[link]`.
 - **Network.** The main one dials; the machine listens (port 8788) and never dials. The main one has to reach that address.
 - **The code** works once, for 10 minutes. After pairing each side accepts only the other's key.
-- **One main one per machine, one level.** A machine offers its own agents only, not those of machines below it.
+- **One main one per machine.** For now a machine offers only its own agents, not those of machines below it.
+- **Coming soon: any depth.** Your laptop controls the home server, the home server controls the workstation, and you run `homeserver/workstation/claude` from the laptop. As many links as you like. [How it will work](docs/design/app/architecture.md#any-depth).
+
+![The same agent, as each machine in a chain of four calls it](docs/design/app/diagrams/11-any-depth.svg)
 - **What it can do:** anything your account on that machine can do, through an agent.
 - **Ending it:** `switchboard control leave` on the machine, or `switchboard machines remove mini` on the main one. A machine that is off when the main one removes it is not told, so remove it there too. Ending control does not undo what was done while it lasted.
 

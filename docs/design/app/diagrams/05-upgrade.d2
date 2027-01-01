@@ -1,32 +1,17 @@
-...@harbor
+...@plain
+# render: --scale 1 --salt 05-upgrade
+vars: {d2-config: {layout-engine: elk}}
 shape: sequence_diagram
 
-you: |md
-  **You**
-| {class: quiet}
-brew: |md
-  **Homebrew**
-| {class: mid}
-app: |md
-  **Menu bar app**\
-  `Switchboard.app`
-| {class: strong}
-launchd: |md
-  **launchd**\
-  macOS service manager
-| {
-  class: mid
-  width: 330
-}
-engine: |md
-  **Engine**\
-  background item
-| {class: strong}
+you: "You" {class: grey; style.bold: true}
+brew: "Homebrew" {class: grey; style.bold: true}
+app: "Menu bar app" {class: blue; style.bold: true}
+launchd: "launchd" {class: grey; style.bold: true}
+engine: "Engine" {class: blue; style.bold: true}
 agents: |md
   **Agents**\
-  Claude Code,\
-  OpenCode
-| {class: mid}
+  Claude Code, OpenCode
+| {class: green}
 
 you -> brew: "1. brew upgrade" {class: edge}
 brew -> app: "2. quit" {class: edge}

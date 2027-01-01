@@ -6,21 +6,22 @@
 <title>Switchboard: one command to install, always running</title>
 <meta name="description" content="Switchboard is a signed Mac app and a Linux background service, installed with one brew command. Machines connect with a pairing code, the dashboard is native and the engine is Rust.">
 <meta name="trove:stat" content="Status: built, not yet released">
-<meta name="trove:stat" content="Steps: 9">
+<meta name="trove:stat" content="Steps: 10">
 <meta name="trove:stat" content="Platforms: Mac and Linux">
-<link rel="stylesheet" href="style.css?v=e1abe0a1">
+<link rel="stylesheet" href="style.css?v=ffc05801">
 </head>
 <body>
 <header class="top" id="header" data-trove-id="header">
-  <p class="eyebrow">Design doc · built and tested, comes with the next release (0.1.0 is the old engine) · as of 2026-12-31</p>
+  <p class="eyebrow">Design doc · built and tested, not yet released · any depth is designed, not built · as of 2027-01-01</p>
   <h1>Switchboard: one command to install, always running</h1>
   <p class="lede">One command installs switchboard as a signed app on a Mac or a background service on Linux. It starts when you log in, comes back after a crash and stays small. On a Mac, the menu bar shows what your agents are doing and which one needs you. <b>New since 0.1.0:</b> <a href="#setup">setup in the terminal</a>, <a href="#machines">connecting machines</a>, <a href="#dashboard">a native dashboard</a> and <a href="#people">sharing machines with other people</a>.</p>
   <ul class="chips" aria-label="Legend">
-    <li><span class="dot strong"></span><b>Core</b> the menu bar app and the engine</li>
-    <li><span class="dot soft"></span><b>Building block</b> small parts around the core</li>
-    <li><span class="dot mid"></span><b>Platform</b> macOS, agents and delivery</li>
-    <li><span class="dot plain"></span><b>Files</b> config, state and your folders</li>
-    <li><span class="dot quiet"></span><b>Outside</b> callers and starting points</li>
+    <li><span class="dot blue"></span>switchboard, and Alex</li>
+    <li><span class="dot orange"></span>Sam</li>
+    <li><span class="dot green"></span>agents</li>
+    <li><span class="dot yellow"></span>needs you</li>
+    <li><span class="dot red"></span>broken or hostile</li>
+    <li><span class="dot grey"></span>everything else</li>
   </ul>
 </header>
 
@@ -31,6 +32,7 @@
     <li><a href="#screens">Screens</a></li>
     <li><a href="#setup">Setup</a></li>
     <li><a href="#machines">Machines</a></li>
+    <li><a href="#fig-any-depth">Any depth</a></li>
     <li><a href="#dashboard">Dashboard</a></li>
     <li><a href="#people">People</a></li>
     <li><a href="#staying-up">Staying up</a></li>
@@ -55,8 +57,8 @@
   <li>You can let a main switchboard on another machine control it (<a href="#machines">section 5</a>).</li>
 </ul>
 <figure id="fig-overview" data-trove-id="fig-overview" data-trove-label="Overview diagram">
-  <a class="full" href="diagrams/01-overview.svg?v=10519546" target="_blank" rel="noopener"><img src="diagrams/01-overview.svg?v=10519546" width="1115" height="1222" alt="Claude and a main switchboard connect to the engine inside Switchboard.app. launchd starts the engine, which runs Claude Code and OpenCode and reads your config and state."></a>
-  <figcaption><b>Figure 1.</b> The strong cards are what switchboard ships. Agents are never bundled. As of 2026-12-31. <a href="diagrams/01-overview.svg?v=10519546" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/01-overview.d2?v=5e405031" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/01-overview.svg?v=7372e44f" target="_blank" rel="noopener"><img src="diagrams/01-overview.svg?v=7372e44f" width="980" height="1353" alt="Claude and a main switchboard connect to the engine inside Switchboard.app. launchd starts the engine, which runs Claude Code and OpenCode and reads your config and state."></a>
+  <figcaption><b>Figure 1.</b> Blue is what switchboard ships. Agents are never bundled. As of 2026-12-31. <a href="diagrams/01-overview.svg?v=7372e44f" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/01-overview.d2?v=25d74604" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -69,8 +71,8 @@
   <li><b>Not tested yet:</b> a reboot, reading Messages with the released app, and whether the permission given to 0.1.0 still holds for the Rust engine.</li>
 </ul>
 <figure id="fig-full-disk-access" data-trove-id="fig-full-disk-access" data-trove-label="Full Disk Access diagram">
-  <a class="full" href="diagrams/02-full-disk-access.svg?v=dcbb402f" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=dcbb402f" width="1291" height="288" alt="Two rows compare the chain from launchd to Messages, before and with the app. In both, the last step works."></a>
-  <figcaption><b>Figure 2.</b> Tested on an Apple silicon Mac with macOS 27.3 and a small signed test app, 2026-12-30. The test ran the engine of 0.1.0, on Node. <a href="diagrams/02-full-disk-access.svg?v=dcbb402f" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=0b9b99c4" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/02-full-disk-access.svg?v=29c210da" target="_blank" rel="noopener"><img src="diagrams/02-full-disk-access.svg?v=29c210da" width="1184" height="434" alt="Two rows compare the chain from launchd to Messages, before and with the app. In both, the last step works."></a>
+  <figcaption><b>Figure 2.</b> Tested on an Apple silicon Mac with macOS 27.3 and a small signed test app, 2026-12-30. The test ran the engine of 0.1.0, on Node. <a href="diagrams/02-full-disk-access.svg?v=29c210da" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/02-full-disk-access.d2?v=092eeed6" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -160,6 +162,31 @@
   <li>The code is 60 random bits and works once, for 10 minutes; guessing is slowed down. After pairing, each side remembers the other's key and accepts nothing else.</li>
   <li>Either side can disconnect: <code>switchboard machines remove mini</code> on the main one, <code>switchboard control leave</code> on the machine, or Settings. A machine that is off when the main one removes it is not told.</li>
 </ul>
+<h3>Any depth <span class="soon">coming next, not built yet</span></h3>
+<p>Your laptop controls homeserver, homeserver controls workstation, workstation controls studio. So your laptop can run an agent on studio, even though it cannot reach studio itself.</p>
+<figure id="fig-any-depth" data-trove-id="fig-any-depth" data-trove-label="Any depth diagram">
+  <a class="full" href="diagrams/11-any-depth.svg?v=610ee772" target="_blank" rel="noopener"><img src="diagrams/11-any-depth.svg?v=610ee772" width="1035" height="253" alt="laptop controls homeserver, which controls workstation, which controls studio. The laptop calls studio's agent homeserver/workstation/studio/claude; each machine on the way drops its own part; on studio it is claude."></a>
+  <figcaption><b>Figure 6.</b> The same agent, as each machine calls it. Each one takes its own part off the name and passes the rest on. <a href="diagrams/11-any-depth.svg?v=610ee772" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/11-any-depth.d2?v=21bf0032" download>Edit source</a></figcaption>
+</figure>
+<ul class="points">
+  <li><b>One rule:</b> a switchboard offers the one above it everything it can use itself. A chain of four works like a chain of two, and there is no fixed limit.</li>
+  <li><b>Use any machine directly, too.</b> On workstation you see workstation and studio. From the laptop you see all four.</li>
+  <li><b>Keys stay between neighbours.</b> Your laptop has homeserver's key and no other.</li>
+  <li><b>A yes covers everyone above.</b> If you let workstation control studio, then homeserver and your laptop can, too, because they control workstation. The question says so and names them.</li>
+  <li>There is no switch to forbid that, because it would not hold: whoever controls workstation can already do anything your account there can, and that includes using studio.</li>
+  <li><b>Every machine shows who is above it, all the way up</b>, and tells you when that changes. Leaving cuts all of them off at once.</li>
+  <li><b>No loops.</b> A switchboard that finds itself above itself refuses.</li>
+  <li><b>Each person has their own chain.</b> Alex's never reaches Sam's accounts, at any depth.</li>
+</ul>
+<figure id="fig-link-cut" data-trove-id="fig-link-cut" data-trove-label="A cut in the middle">
+  <a class="full" href="diagrams/12-link-cut.svg?v=a3934ff1" target="_blank" rel="noopener"><img src="diagrams/12-link-cut.svg?v=a3934ff1" width="1004" height="114" alt="The link between homeserver and workstation is cut. workstation and studio keep working; the laptop sees both as away."></a>
+  <figcaption><b>Figure 7.</b> A cut in the middle. Work beyond it goes on, and what happened arrives once when the link is back. <a href="diagrams/12-link-cut.svg?v=a3934ff1" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/12-link-cut.d2?v=26bcbb2b" download>Edit source</a></figcaption>
+</figure>
+<ul class="points">
+  <li><b>Nothing runs twice.</b> A machine in the middle passes a request on once. If an answer gets lost, you are told that it may have happened.</li>
+  <li><b>The price:</b> a machine in the middle sees everything that passes through it, and each link adds a little delay.</li>
+  <li><b>The proof</b> will be four machines in Docker that can each reach only the next one, with cuts, a loop, and a second person on the same four computers.</li>
+</ul>
 </section>
 
 <section id="dashboard" data-trove-id="dashboard" data-trove-label="Dashboard">
@@ -173,7 +200,7 @@
 </ul>
 <figure id="fig-dashboard" data-trove-id="fig-dashboard" data-trove-label="Dashboard screenshot">
 <div class="mocks wide"><img src="screens/dashboard.png?v=90805c4e" width="1120" height="720" loading="lazy" alt="The dashboard window: machines, sessions, and one session asking a question"></div>
-<figcaption><b>Figure 6.</b> The real app, with sample data.</figcaption>
+<figcaption><b>Figure 8.</b> The real app, with sample data.</figcaption>
 </figure>
 </section>
 
@@ -185,8 +212,8 @@
   <li>From there, yours controls your accounts on the other machines, and nobody else's.</li>
 </ul>
 <figure id="fig-machines" data-trove-id="fig-machines" data-trove-label="Machines diagram">
-  <a class="full" href="diagrams/08-machines.svg?v=bcee9855" target="_blank" rel="noopener"><img src="diagrams/08-machines.svg?v=bcee9855" width="1180" height="450" alt="Alex and Sam each reach homeserver with their own Claude account. homeserver controls workstation and mini. All three computers have an account for each of them."></a>
-  <figcaption><b>Figure 7.</b> The machines: what connects to what. <a href="diagrams/08-machines.svg?v=bcee9855" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/08-machines.svg?v=bcee9855" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/08-machines.svg?v=9f9360b4" target="_blank" rel="noopener"><img src="diagrams/08-machines.svg?v=9f9360b4" width="1200" height="312" alt="Alex and Sam each reach homeserver with their own Claude account. homeserver controls workstation and mini. All three computers have an account for each of them."></a>
+  <figcaption><b>Figure 9.</b> The machines: what connects to what. <a href="diagrams/08-machines.svg?v=9f9360b4" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/08-machines.d2?v=67843ae3" download>Edit source</a></figcaption>
 </figure>
 <h3>Who can get to what</h3>
 <ul class="points">
@@ -195,8 +222,8 @@
   <li><b>Each account keeps its own keys.</b> The keys to Alex's machines are in Alex's account on the main machine, so Sam's switchboard has nothing it could use.</li>
 </ul>
 <figure id="fig-accounts" data-trove-id="fig-accounts" data-trove-label="Accounts diagram">
-  <a class="full" href="diagrams/09-accounts.svg?v=b93cb753" target="_blank" rel="noopener"><img src="diagrams/09-accounts.svg?v=b93cb753" width="1420" height="850" alt="Rows are people, columns are computers. Alex's switchboard on homeserver reaches only Alex's accounts on workstation and mini, and Sam's reaches only Sam's. The operating system keeps the accounts on each computer apart."></a>
-  <figcaption><b>Figure 8.</b> The same machines, with the walls between people. <a href="diagrams/09-accounts.svg?v=b93cb753" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/09-accounts.svg?v=b93cb753" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/09-accounts.svg?v=607abaab" target="_blank" rel="noopener"><img src="diagrams/09-accounts.svg?v=607abaab" width="1177" height="308" alt="Alex and Sam come in through the front door on homeserver, which leads each to their own account. Alex's account there controls only Alex's account on mini, and Sam's only Sam's."></a>
+  <figcaption><b>Figure 10.</b> The same machines, with the walls between people. <a href="diagrams/09-accounts.svg?v=607abaab" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/09-accounts.d2?v=2ef3dab0" download>Edit source</a></figcaption>
 </figure>
 <h3>How the logins relate</h3>
 <div class="scroll">
@@ -228,8 +255,8 @@
   <li>Nothing runs before login. Locking the screen changes nothing.</li>
 </ul>
 <figure id="fig-staying-up" data-trove-id="fig-staying-up" data-trove-label="Staying up diagram">
-  <a class="full" href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener"><img src="diagrams/04-staying-up.svg?v=6fadc4a0" width="1301" height="399" alt="Engine states: off, starting, running, finishing up and waiting for approval, with what moves it between them."></a>
-  <figcaption><b>Figure 9.</b> Locking the screen is not a state: the engine keeps running. <a href="diagrams/04-staying-up.svg?v=6fadc4a0" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=e7eecc7c" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/04-staying-up.svg?v=f5813255" target="_blank" rel="noopener"><img src="diagrams/04-staying-up.svg?v=f5813255" width="446" height="841" alt="Engine states: off, starting, running, finishing up and waiting for approval, with what moves it between them."></a>
+  <figcaption><b>Figure 11.</b> Locking the screen is not a state: the engine keeps running. <a href="diagrams/04-staying-up.svg?v=f5813255" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/04-staying-up.d2?v=1bc534a2" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -241,8 +268,8 @@
   <li><b>Tested</b> on a Mac with a signed build: the engine was back in seconds and Claude still knew the conversation.</li>
 </ul>
 <figure id="fig-upgrade" data-trove-id="fig-upgrade" data-trove-label="Upgrade diagram">
-  <a class="full" href="diagrams/05-upgrade.svg?v=bc124631" target="_blank" rel="noopener"><img src="diagrams/05-upgrade.svg?v=bc124631" width="1315" height="1321" alt="Sequence of eleven steps from brew upgrade to resumed sessions, between you, Homebrew, the menu bar app, launchd, the engine and agents."></a>
-  <figcaption><b>Figure 10.</b> What happens on a Mac, step by step. <a href="diagrams/05-upgrade.svg?v=bc124631" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=c16812be" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/05-upgrade.svg?v=e16571b4" target="_blank" rel="noopener"><img src="diagrams/05-upgrade.svg?v=e16571b4" width="1158" height="1188" alt="Sequence of eleven steps from brew upgrade to resumed sessions, between you, Homebrew, the menu bar app, launchd, the engine and agents."></a>
+  <figcaption><b>Figure 12.</b> What happens on a Mac, step by step. <a href="diagrams/05-upgrade.svg?v=e16571b4" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/05-upgrade.d2?v=13fe190c" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -254,8 +281,8 @@
   <li>The Homebrew tap updates itself, so one <code>brew install</code> gets the new version.</li>
 </ul>
 <figure id="fig-release" data-trove-id="fig-release" data-trove-label="Release diagram">
-  <a class="full" href="diagrams/06-release.svg?v=94cdcc6d" target="_blank" rel="noopener"><img src="diagrams/06-release.svg?v=94cdcc6d" width="1381" height="485" alt="A version tag passes a preflight, then the Mac app is built, signed and tested and the Linux package built and tried; a GitHub release and a Homebrew tap follow."></a>
-  <figcaption><b>Figure 11.</b> Signing happens only on GitHub-hosted macOS runners. <a href="diagrams/06-release.svg?v=94cdcc6d" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=d36530c9" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/06-release.svg?v=20ce3e45" target="_blank" rel="noopener"><img src="diagrams/06-release.svg?v=20ce3e45" width="495" height="1326" alt="A version tag passes a preflight, then the Mac app is built, signed and tested and the Linux package built and tried; a GitHub release and a Homebrew tap follow."></a>
+  <figcaption><b>Figure 13.</b> Signing happens only on GitHub-hosted macOS runners. <a href="diagrams/06-release.svg?v=20ce3e45" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/06-release.d2?v=a5c04896" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -268,8 +295,8 @@
   <li>Several machines and accounts run in Docker, for pairing, the front door and a state directory written by 0.1.0.</li>
 </ul>
 <figure id="fig-tests" data-trove-id="fig-tests" data-trove-label="Tests diagram">
-  <a class="full" href="diagrams/07-tests.svg?v=6c22335f" target="_blank" rel="noopener"><img src="diagrams/07-tests.svg?v=6c22335f" width="747" height="836" alt="Black-box tests drive the engine through four outside surfaces. The engine runs stand-in agents or a real Claude Code, and keeps state on disk."></a>
-  <figcaption><b>Figure 12.</b> The tests know nothing about the engine's insides. <a href="diagrams/07-tests.svg?v=6c22335f" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=ddb6d82b" download>Edit source</a></figcaption>
+  <a class="full" href="diagrams/07-tests.svg?v=be09544b" target="_blank" rel="noopener"><img src="diagrams/07-tests.svg?v=be09544b" width="991" height="685" alt="Black-box tests drive the engine through four outside surfaces. The engine runs stand-in agents or a real Claude Code, and keeps state on disk."></a>
+  <figcaption><b>Figure 14.</b> The tests know nothing about the engine's insides. <a href="diagrams/07-tests.svg?v=be09544b" target="_blank" rel="noopener">Full size</a> · <a href="diagrams/07-tests.d2?v=5961f48c" download>Edit source</a></figcaption>
 </figure>
 </section>
 
@@ -327,12 +354,13 @@
 <tr><td>6 · Rust engine (done)</td><td>The same suite passes. The engine is swapped inside the app and the Linux package. No Node anywhere.</td></tr>
 <tr><td>7 · Setup and pairing (done)</td><td><code>switchboard setup</code> and <code>switchboard add</code> work over SSH, and the Mac window does the same. The front door brings each person to their own switchboard, and tests prove nobody reaches another person's agents or sessions.</td></tr>
 <tr><td>8 · Native windows (done)</td><td>Dashboard with the map of machines, and the menu fixes from the first real install.</td></tr>
-<tr><td>9 · Move over (not done)</td><td>The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it.</td></tr>
+<tr><td>9 · Any depth (next)</td><td>Your laptop runs an agent on a machine three links away, and the Docker network proves it.</td></tr>
+<tr><td>10 · Move over (not done)</td><td>The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it.</td></tr>
 </tbody>
 </table>
 </div>
 <ul class="points">
-  <li>Steps 6 to 8 come with the next release.</li>
+  <li>Steps 6 to 8 are built. Nothing is released until a review has read them.</li>
   <li>Later: in-app updates, a full settings editor, Intel Macs.</li>
 </ul>
 </section>
@@ -355,7 +383,7 @@
 </section>
 
 </main>
-<footer>Figures 3 to 6 are screenshots of the app and terminal mockups, and 7 and 8 are hand-made SVG. The other diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
+<footer>Figures 3, 4, 5 and 8 are screenshots of the app and terminal mockups. The diagrams are built from D2 sources. All are in <code>docs/design/app/</code>.</footer>
 <footer style="margin-top:3rem;font-size:.8rem;opacity:.6">Agent-Session: 81352bc2-c411-4aaf-a4af-b51e92b639b8</footer>
 </body>
 </html>

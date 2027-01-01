@@ -1,28 +1,22 @@
-...@harbor
-vars: {d2-config: {layout-engine: dagre}}
-direction: right
+...@plain
+# render: --scale 1 --salt 04-staying-up
+vars: {d2-config: {layout-engine: tala}}
+direction: down
 
 off: |md
   **Off**\
   nobody logged in
-| {class: quiet}
-starting: |md
-  **Starting**\
-  launchd runs the engine
-| {class: soft}
-running: |md
-  **Running**\
-  serving sessions
-| {class: strong}
+| {class: grey}
+starting: "Starting" {class: blue}
+running: "Running" {class: blue}
 finishing: |md
   **Finishing up**\
-  turns finish,\
   new messages queue
-| {class: soft}
+| {class: blue}
 waiting: |md
   **Waiting for approval**\
   Login Items switch is off
-| {class: plain}
+| {class: yellow}
 
 off -> starting: you log in {class: edge}
 starting -> running: "ready, cut-off\nsessions carry on" {class: edge}
@@ -32,10 +26,8 @@ finishing -> starting: "restart, upgrade" {class: edge}
 finishing -> off: "logout, shutdown" {class: edge}
 starting -> waiting: not allowed yet {class: edge}
 waiting -> starting: you allow it {class: edge}
-
-caption: Locking the screen changes nothing. {
-  shape: text
+caption: Locking the screen changes nothing {
   near: bottom-center
-  style.font-size: 13
-  style.font-color: "#36546f"
+  shape: text
+  style: {font-size: 14; font-color: "#111827"}
 }

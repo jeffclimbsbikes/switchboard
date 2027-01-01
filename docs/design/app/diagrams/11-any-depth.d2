@@ -1,0 +1,37 @@
+...@plain
+# render: --scale 1 --salt 11-any-depth
+vars: {d2-config: {layout-engine: elk}}
+grid-rows: 1
+grid-gap: 80
+
+laptop: laptop {
+  class: box
+  grid-columns: 1
+  grid-gap: 14
+  sb: "switchboard" {class: blue; width: 160; height: 48}
+  name: "homeserver/\nworkstation/\nstudio/\nclaude" {class: grey; width: 160; height: 112}
+}
+homeserver: homeserver {
+  class: box
+  grid-columns: 1
+  grid-gap: 14
+  sb: "switchboard" {class: blue; width: 160; height: 48}
+  name: "workstation/\nstudio/\nclaude" {class: grey; width: 160; height: 112}
+}
+workstation: workstation {
+  class: box
+  grid-columns: 1
+  grid-gap: 14
+  sb: "switchboard" {class: blue; width: 160; height: 48}
+  name: "studio/\nclaude" {class: grey; width: 160; height: 112}
+}
+studio: studio {
+  class: box
+  grid-columns: 1
+  grid-gap: 14
+  sb: "switchboard" {class: blue; width: 160; height: 48}
+  name: claude {class: green; width: 160; height: 112}
+}
+laptop -> homeserver: controls {class: edge}
+homeserver -> workstation: controls {class: edge}
+workstation -> studio: controls {class: edge}

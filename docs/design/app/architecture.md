@@ -154,7 +154,7 @@ in the same control group, so next to another systemd service it may change litt
 
 - Every switchboard is the same program and works alone. The **main** one is upstream: it can run agents on the machines below it.
   Control goes down only. Progress, questions and answers go up on the same connection. Screens always say who controls whom,
-  never just "connect". A machine has at most one main one, and only one level is supported.
+  never just "connect". A machine has at most one main one. Machines can be chained to any depth: see "Any depth".
 - **The main one dials.** It has to reach the downstream machines; they never need to reach it. There is no second way around.
 - The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes. Wrong tries are slowed down, and 1000 end it.
   It listens from then on. On the main one, "Control another machine" in the Mac app or the web dashboard, or
@@ -173,6 +173,54 @@ in the same control group, so next to another systemd service it may change litt
 - `switchboard machines` lists them, `switchboard machines remove <name>` forgets one. Either side can do it.
 - This replaces `[[peers]]`, `[peer_server]` and hand-made certificates.
 
+## Any depth
+
+Status: designed 2027-01-01, not built. Until it is, a machine offers only its own agents.
+
+Question: laptop controls homeserver, homeserver controls workstation, workstation controls studio. How does the laptop run an agent on
+studio, which it cannot reach and has no key for?
+
+**The rule: a switchboard offers the one above it everything it can use itself**, its own agents and those of the machines below
+it. Nothing else is new. Each link is the same link, so a chain of four works like a chain of two.
+
+- **Names are paths.** Studio's `claude` is `studio/claude` on workstation, `workstation/studio/claude` on homeserver and
+  `homeserver/workstation/studio/claude` on the laptop. Each machine takes its own part off the front and passes the rest on. The same
+  goes for workspaces, accounts and sessions. Nobody needs a map of the whole.
+- **Keys stay between neighbours.** The laptop has homeserver's key and no other. Every machine checks only who is directly above it.
+- **A yes covers the whole chain above.** Allowing homeserver also allows whoever controls homeserver, now or later. The question says so,
+  and names them. There is no switch to forbid it, because it would not hold: whoever controls homeserver can run any command as that
+  account there, and so use homeserver's own link. A switch that looks safe and is not would be worse than none.
+- **Every machine shows who is above it, all the way up**, kept current over the same connection. Someone new at the top is announced on
+  every machine below. `control leave` on any machine cuts off everything above it at once.
+- **No loops.** The list of who is above carries each switchboard's key hash. One that finds itself in it refuses that pairing, and
+  offers nothing from a link that closes a ring, in case two were made at the same moment. Each machine has one main one, so there is never
+  a second way to the same machine.
+- **Each person has their own chain**, from their account to their account. Nothing crosses to another person at any depth.
+- **A cut in the middle** marks everything beyond it as away on the machines above and names the link that is down. Below the cut
+  work goes on. When it is back, what happened meanwhile arrives once.
+- **Nothing runs twice.** A machine in the middle passes a request on once and never repeats it by itself. If the answer is lost, the one who asked is
+  told that it may have happened, as with one link.
+- **Time shrinks on the way down.** A request says how long its sender will still wait, and each machine passes on a little less.
+  So an inner machine never starts something after the outer one gave up.
+- **No fixed depth.** What ends it is the length of a name, 1 KB for a whole path, and that each link adds a little delay. Limits on how much
+  one link may list count everything beyond it.
+- **Programs** (`[machine_clients]`) may use agents at any depth, by full name, if they are listed for them. A program from above sees only
+  the sessions it started, on every machine on the way.
+
+What a machine in the middle can do: read and change everything that passes through it, and speak for the machines beyond it. It is the same trust as
+controlling them directly, which it does. Put the machine you trust most at the top of what matters most.
+
+**How it is tested**, in the Docker network, on four networks where each machine can reach only its neighbour:
+
+1. `laptop -> homeserver -> workstation -> studio`. From the laptop: run an agent on studio, answer its question, send it a file, stop it, find it in history.
+   Studio never sees a connection from anyone but workstation.
+2. Use homeserver and workstation directly at the same time. Each sees itself and what is below it, and nothing above it but names.
+3. Cut, pause and kill the middle during a turn on studio. Nothing is lost, nothing runs twice, and the laptop says which link is down.
+4. Close the ring (studio controls laptop): refused. Both halves at the same moment: no loop.
+5. Sam has a chain over the same four computers. Neither sees the other's at any depth.
+6. Studio leaves: the laptop loses studio at once and keeps the rest.
+7. A chain of eight, to measure the delay and the memory each link adds.
+
 ## People and access
 
 Question: several people share the main machine and the others. Who may reach what?
@@ -187,7 +235,7 @@ Question: several people share the main machine and the others. Who may reach wh
   door's, the front door accepts only a socket owned by the account it looked up.
 - One person only: no separate front door, the engine signs its owner in itself.
 - **Upstream and downstream are per person.** Alex's engine on the main machine is paired with Alex's engines elsewhere and holds
-  those keys. Sam's engine has no key that opens them. One hop only: a downstream engine never forwards.
+  those keys. Sam's engine has no key that opens them. A chain is one person's from end to end.
 - `switchboard add` in a terminal acts for the account it runs in. Its owner's email is asked once in setup, so the downstream
   machine can show who will control it.
 - Programs that connect without a person (`[machine_clients]`) belong to one account and reach only that account's engine.
@@ -204,12 +252,12 @@ Question: several people share the main machine and the others. Who may reach wh
   attachment by exact name fails like one that does not exist; the front door cannot read either account's files; an engine
   refuses a local connection from the other account; removing a person or a machine ends access at once.
 
-## Diagram 08-machines: the machines (hand-made SVG)
+## Diagram 08-machines: the machines (D2)
 
 Left: each person's laptop and phone, with their own Claude account. Middle: homeserver, the main one. Right: workstation (Linux)
 and mini (Mac). Every computer shows an account for each person.
 
-## Diagram 09-accounts: the walls between people (hand-made SVG)
+## Diagram 09-accounts: the walls between people (D2)
 
 Rows are people, columns are computers. Outer box: a computer. Colored box: one person's account with that person's switchboard,
 Claude login, files, and on the main one the keys to their other machines. A dashed line between accounts: the operating system.
@@ -219,6 +267,14 @@ Lines keep a person's color from their device to their last machine and never cr
 
 For the README and `test/network/README.md`. homeserver and workstation, each with alex's and sam's switchboard; the main ones control
 the ones on workstation. An intruder attacks. A real Mac joins as `mini` with `MAC=1`.
+
+## Diagram 11-any-depth: how a name travels (D2)
+
+laptop, homeserver, workstation, studio in a row, each controlling the next. Each box shows what that machine calls studio's agent.
+
+## Diagram 12-link-cut: a cut in the middle (D2)
+
+The same four. The link between homeserver and workstation is down: everything beyond it shows as away on the laptop and goes on working.
 
 ## Mac windows
 
@@ -261,7 +317,8 @@ It talks to the engine only through the control socket and the command line.
 | 6. Rust engine (done) | Same suite passes; the engine is swapped inside the app and the Linux package. No Node anywhere. |
 | 7. Setup and pairing (done) | `switchboard setup` and `switchboard add` work over SSH, and the Mac window does the same. |
 | 8. Native windows (done) | Dashboard with the map of machines, and the menu fixes from the first real install. |
-| 9. Move over | The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it. |
+| 9. Any depth (next) | The laptop runs an agent on a machine three links away, and the Docker network proves it. |
+| 10. Move over | The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it. |
 
 Later: in-app updates, a full settings editor, Intel Macs.
 
