@@ -93,8 +93,9 @@
       <li><b>MCP server</b> · a control plane for coding-agent sessions</li>
       <li><b>Claude Code</b> first · any <b>ACP</b> agent next (OpenCode, Codex, Gemini)</li>
       <li><b>OAuth 2.1</b> connector for claude.ai · Cloudflare in front</li>
-      <li>Standalone · <code>npx switchboard</code> · Node 22+</li>
+      <li>One Rust program · Mac and Linux</li>
     </ul>
+    <p class="sub" style="margin:18px 0 0"><strong>Historical.</strong> This is the design of the first engine, written in TypeScript. Its diagrams and several sections describe code that is gone. For the program as it is now, see the README, <a href="../app/index.html">the app design</a> and <code>docs/NOTES.md</code>.</p>
   </div>
 </header>
 
@@ -135,7 +136,7 @@
 
 <section id="peers">
   <h2>Peers on other machines</h2>
-  <p class="sub">Decided 2026-12-20. Every machine runs its own switchboard with local agents only; one of them, the front door, lists its peers' agents, workspaces and sessions as its own. Replaces <code>host</code> (ssh).</p>
+  <p class="sub">Superseded on 2026-12-31: peers, mutual TLS and <code>host</code> are gone, and machines are paired with a code (<code>docs/link.md</code>). The design of 2026-12-20: every machine runs its own switchboard with local agents only; one of them, the front door, lists its peers' agents, workspaces and sessions as its own. Replaces <code>host</code> (ssh).</p>
   <figure id="fig-peers">
     <a class="zoom" href="diagrams/8-peers.svg" target="_blank" rel="noopener"><img src="diagrams/8-peers.svg" alt="Chat client, front door with policy and federation, a mutual-TLS peer link, and a peer switchboard with its own manager, drivers and local agents; the old ssh path greyed out"></a>
     <figcaption><span>Solid: proposed · dashed grey: deprecated ssh path</span><a href="diagrams/8-peers.drawio" download>8-peers.drawio</a></figcaption>
@@ -156,7 +157,7 @@
 
 <section id="tools">
   <h2>Tools &amp; config</h2>
-  <p class="sub">Seven tools, named for how you'd say them. Every call returns within <code>max_wait</code>; anything longer is picked up with <code>wait</code>.</p>
+  <p class="sub">Nine tools, named for how you'd say them. Every call returns within <code>max_wait</code>; anything longer is picked up with <code>wait</code>.</p>
   <div class="grid g2">
     <div class="scroll">
       <table class="tools">
@@ -169,6 +170,7 @@
           <tr><td><code>respond</code></td><td><code>session</code>, <code>request</code>, answer</td><td>state (agent continues)</td></tr>
           <tr><td><code>sessions</code></td><td>state?</td><td>one line each: name, agent, state, running subagents, queued messages, last activity</td></tr>
           <tr><td><code>refresh</code></td><td>session?</td><td>state (idle); restarts the agent, keeps the conversation</td></tr>
+          <tr><td><code>history</code></td><td>query?, session?, limit?</td><td>live and archived sessions; only with <code>[archive]</code> or linked machines</td></tr>
           <tr><td><code>stop</code></td><td><code>session</code>, interrupt | clear_queue | close</td><td>state</td></tr>
         </tbody>
       </table>
@@ -206,12 +208,12 @@
 
 <section id="more">
   <h2>Dashboard, models, usage and people</h2>
-  <p class="sub">Beyond the core tools, the same process serves a read-only dashboard and can share one install between several people.</p>
+  <p class="sub">Beyond the core tools, the same process serves a dashboard. Each person runs their own switchboard.</p>
   <div class="grid g2">
     <div class="card"><h3>Dashboard</h3><p><code>/dashboard</code> is a phone-friendly, no-build page: what is executing now (sessions and subagents), sessions by state with their pending questions, per-session event timelines, the MCP contract clients see, and connected clients. It sits behind the same Access application as <code>/authorize</code>.</p></div>
     <div class="card"><h3>Model catalogs</h3><p>An agent can list the models it offers, with optional prices per million tokens. The <code>agents</code> tool shows them, and <code>start({ model })</code> must pick one, so the client can weigh cost against difficulty.</p></div>
     <div class="card"><h3>Usage</h3><p>Per-session cost and tokens from the drivers, Claude plan windows (5-hour, 7-day) from rate-limit events, and an optional Ollama usage poller. The <code>agents</code> tool ends with a one-line hint so the client can steer toward a cheaper agent.</p></div>
-    <div class="card"><h3>Multiple people</h3><p>List a person under <code>[users]</code> to limit which agents and workspaces they see, and to hide everyone else's sessions. A <code>run_as</code> agent runs as another Unix user, so a guest's agent has that user's files, credentials and permissions, not yours. An agent with <code>host</code> runs on another machine over SSH, in a workspace that names the same host.</p></div>
+    <div class="card"><h3>Several people</h3><p>One switchboard per person per computer, each in that person's own account. A front door gives them one address and passes each request to the right one.</p></div>
   </div>
 </section>
 
@@ -243,7 +245,7 @@
   <p class="sub">Every outside dependency has a stand-in, so CI runs the full flows (questions, resume, OAuth) with no keys. Real agents and the real connector are checked by hand on a real server.</p>
   <figure id="fig-testing">
     <a class="zoom" href="diagrams/7-testing.svg" target="_blank" rel="noopener"><img src="diagrams/7-testing.svg" alt="Real dependencies mapped to fakes; CI test layers; manual checks"></a>
-    <figcaption><span>CI: GitHub Actions, Node 22 + 24</span><a href="diagrams/7-testing.drawio" download>7-testing.drawio</a></figcaption>
+    <figcaption><span>CI: GitHub Actions</span><a href="diagrams/7-testing.drawio" download>7-testing.drawio</a></figcaption>
   </figure>
 </section>
 

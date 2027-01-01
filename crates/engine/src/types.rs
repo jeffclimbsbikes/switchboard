@@ -1,4 +1,4 @@
-//! What crosses the engine's borders, as JSON. The names and shapes are the ones in `src/types.ts`; the
+//! What crosses the engine's borders, as JSON. The names and shapes stay as they are: the
 //! black-box suite, the web dashboard and the Mac app read them.
 
 use std::collections::BTreeMap;

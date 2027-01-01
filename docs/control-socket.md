@@ -45,7 +45,7 @@ The body is `checks.json`. Run on request, answered within 10 s; what cannot be 
 | `workspaces` | `id`, `path`, `state`: `ok`, `missing` or `unreadable` |
 | `fullDiskAccess` | `granted`, `missing`, or `null` where it does not apply (Linux) or cannot be told. The engine tries to open a protected file itself and reads nothing from it |
 
-Agents and workspaces on another host or run as another user are listed with `null` or `unreadable` rather than failing.
+Only this computer's own agents and workspaces are checked; a workspace the account cannot read is `unreadable`.
 
 ## POST /v1/mcp
 
@@ -124,5 +124,5 @@ launchd and systemd start programs with a bare `PATH`, and agents need git, node
 most) and adds the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) if they are missing.
 `init` looks up `PATH` the same way, with or without the variable. Agents do not get `SWITCHBOARD_SERVICE` in
 their environment.
-A packaged engine carries no Claude Code. An agent without `executable` uses the library's own copy where it is
-installed, else `claude` from `PATH`; `check` and `/v1/checks` say so when there is neither.
+The engine carries no Claude Code. An agent without `executable` runs `claude` from `PATH`; `check` and
+`/v1/checks` say so when there is none.

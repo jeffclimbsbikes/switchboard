@@ -1,5 +1,4 @@
-//! Clients, codes and tokens, in the tables of `src/http/auth/store.ts` so sign-ins survive the change of
-//! engine. Only hashes of codes and tokens are stored. Times are milliseconds.
+//! Clients, codes and tokens, in the tables 0.1.0 made, so its sign-ins stay good. Only hashes of codes and tokens are stored. Times are milliseconds.
 
 use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, OptionalExtension, Result, params};

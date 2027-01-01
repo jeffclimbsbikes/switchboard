@@ -1,5 +1,5 @@
 //! The config file after it was read and checked. `parse` turns TOML into this and nothing else does.
-//! Keys and defaults are those of `src/config.ts`; `docs/engine.md` lists what is new and what is refused.
+//! `switchboard.example.toml` explains the keys; `docs/engine.md` lists the old ones that are refused.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;

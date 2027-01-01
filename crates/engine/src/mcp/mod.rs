@@ -1,4 +1,4 @@
-//! The MCP server: the tools, their schemas and their results, as `src/mcp/server.ts` gives them.
+//! The MCP server: the tools, their schemas and their results. `crates/blackbox/contract.json` pins what a client sees.
 //!
 //! The JSON-RPC methods are written out here rather than taken from `rmcp`: its `Tool` has no `execution`
 //! field, so it cannot list today's tools, and a stateless server needs only these four methods.

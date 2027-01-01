@@ -172,8 +172,7 @@ pub struct SessionChange {
     pub attention: Option<Attention>,
 }
 
-/// Everything a front end can do. Behaviour, limits and wording are those of `src/core/sessions.ts` and
-/// `src/core/api.ts`, minus what `docs/engine.md` lists as dropped.
+/// Everything a front end can do.
 #[async_trait]
 pub trait Core: Send + Sync {
     fn agents(&self, caller: &Caller) -> Vec<AgentInfo>;

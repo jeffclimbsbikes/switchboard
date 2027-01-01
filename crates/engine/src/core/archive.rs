@@ -1000,7 +1000,7 @@ pub(crate) mod tests {
 
     const DAY: u64 = 86_400;
 
-    /// The session tables as `src/core/store.ts` creates them.
+    /// The session tables.
     pub(crate) fn database() -> Db {
         let db = Db::in_memory().unwrap();
         db.lock()
