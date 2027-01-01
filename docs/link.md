@@ -1,13 +1,14 @@
 # Linking two switchboards
 
 The **main** switchboard controls the other one, the **machine**. The main one dials; the machine listens and never dials.
-Each side belongs to one person's account. Code: `crates/engine/src/link/`.
+A machine may be a main one itself, to any depth: each link is the same, and a switchboard offers the one above it everything it
+can use itself. Each side belongs to one person's account. Code: `crates/engine/src/link/`.
 
 ## Keys
 
 Each engine makes one ECDSA P-256 key the first time it needs one: `<state_dir>/link/key.pem` (0600, in a 0700 directory).
 It is refused when another account could have read it, and replaced by a new one when a main switchboard is removed, unless
-there are machines below, which know this one by its key. The self-signed certificate is made from it at every start and not
+there are machines below, which know this one by its key; then it is replaced when the last of them is removed. The self-signed certificate is made from it at every start and not
 stored. A certificate's names and dates mean nothing; the only identity is the **key hash**, SHA-256 of the certificate's
 SubjectPublicKeyInfo, read by the same parser that checks the handshake signature, so that both always mean the same key.
 
@@ -18,7 +19,8 @@ handshake. The machine accepts any certificate in the handshake, and then answer
 does not know.
 
 Table `link_peers` in the database: `role` (`machine` or `upstream`), `name` (unique per role), `address`, `key_hash`,
-`owner`, `account`, `added_at`. At most one `upstream`.
+`owner`, `account`, `added_at`. At most one `upstream`. Table `link_above`: the key hashes of those further up that this
+machine's person has already seen or been told about.
 
 ## Code
 
@@ -53,16 +55,21 @@ Each side uses its own key hash and the one it **saw in the TLS handshake**, nev
    used up, and the answer is 200 `{id, name, proof}`.
 3. `D` checks `proof_L`. Wrong means someone sits in between: it stops and says so. It also stops when it already has a machine
    of that name. Until this proof, whoever answers could be anyone, so nothing they write is shown to the person.
-4. `D -> POST /link/v1/pair/<id> {name, owner?, account}`, once and within 30 s. Who is asking is told only now, to a machine that
+4. `D -> POST /link/v1/pair/<id> {name, owner?, account, above}`, once and within 30 s. `above` is who controls `D`, nearest
+   first, as for `POST above` below. Who is asking is told only now, to a machine that
    has proved the code; whoever else answers at that address learns nobody's name or email. `L` refuses names that a person
    could misread (control characters, text that hides or reorders itself).
-5. `L` shows who asks. Nothing happens until a person there allows it. `L` refuses after 5 minutes. `D` does not rely on that: it gives up
+5. `L` shows who asks, and who is above them, and says that they control this machine with it. `D` can leave out or invent
+   who is above it; `L` only believes that the one asking proved the code. Nothing happens until a person there allows it. `L` refuses after 5 minutes. `D` does not rely on that: it gives up
    after 10 minutes, whatever `L` says, and a yes after that adds nothing.
 6. `D -> GET /link/v1/pair/<id>` answers after a change or 20 s: `{"state": "waiting" | "allowed" | "refused"}`, only to the key
    that asked. `L` stores `D` when allowed, `D` stores `L` when it hears so. `D` asking again after a lost answer still gets
    `allowed`, until `L` removes it.
 
 If `D` ends for good between the yes and hearing of it, `L` shows a main one that is not connected; remove it there and start over.
+
+No loops: `L` refuses, with a sentence saying why, if its own key is among `above` or is `D`'s. `D` refuses to dial a machine
+whose key is its own or is among those above it.
 
 A machine that is already controlled refuses to open a code until its main one was removed. Names must be free on the main one,
 without regard to case.
@@ -75,12 +82,18 @@ account id is one percent-encoded path segment. All of it acts as the machine's 
 checked who is asking. The header `switchboard-for` (percent-encoded) says who that was: an email, which becomes the owner of a
 new session, or `program:<name>` for a machine client of the main one. The machine treats that one as its own program
 `main/<name>`: it sees only the sessions it started, and is never mistaken for a program of the machine with the same name.
+Passed on further it is `main/main/<name>`, one `main/` per link.
+
+The header `switchboard-within: <ms>` on every request says how long the sender will still wait. A machine that passes a
+request on waits at most 100 ms less than that, or its own limit if shorter, and with under 50 ms left it does not pass it on
+(`unreachable`). It does not start a change for a sender whose time is already up.
 
 | Request | Answer |
 |---|---|
 | `GET /link/v1/hello` | `{protocol: 1, version, boot, name}` |
 | `GET /link/v1/agents`, `/workspaces`, `/sessions` | `AgentInfo[]`, `WorkspaceInfo[]`, `DashboardSession[]` |
-| `GET /link/v1/usage` | `{usage: UsageSnapshot, hint?}` |
+| `GET /link/v1/usage` | `{usage: UsageSnapshot, hint?, below: [{machine, hint}]}` |
+| `GET /link/v1/machines` | `[{machine, reachable, reason?, version?, agents}]`, every machine below, flat, `machine` a path; no addresses |
 | `POST /link/v1/start` | `StartInput` to `SessionView` |
 | `POST /link/v1/sessions/<s>/send` | `{message, now?, attachments?}` to `SendResult` |
 | `POST /link/v1/sessions/<s>/respond` | `{requestId, answer}` to `SessionView` |
@@ -90,18 +103,46 @@ new session, or `program:<name>` for a machine client of the main one. The machi
 | `POST /link/v1/history` | `HistoryQuery` to `HistoryResult` |
 | `POST /link/v1/agents/<a>/model` | `{model: string or null}` to `AgentInfo` |
 | `GET /link/v1/accounts`, `/accounts/<id>`; `POST /accounts/<id>/login`, `/accounts/<id>/code` | as the `Accounts` trait |
-| `GET /link/v1/events` | server-sent `session` events (`SessionChange`), ids `<boot>:<n>`; `Last-Event-ID` replays the last 500, else one `resync` event; one `removed` event, then the end, when the machine removes its main one; a comment every 15 s |
-| `POST /link/v1/others` | `[{"name", "online"}]`, the other machines under this main one, to `{}`; sent after connecting and after every change |
+| `GET /link/v1/events` | server-sent `session` events (`SessionChange`), ids `<boot>:<n>`; without `Last-Event-ID` first one `start` event, whose id is where the stream is now; `Last-Event-ID` replays the last 500, else one `resync` event, after a restart of the machine followed by what it kept since; `changed` when what it offers changed shape (not replayed), for the main one to read the lists again; one `removed` event, then the end, when the machine removes its main one; a comment every 15 s |
+| `POST /link/v1/above` | `{others: [{name, online}], above: [{name, owner?, account, key_hash}], partial}` to `{}`; sent after connecting and after every change |
 | `DELETE /link/v1/me` | the main one gives up this machine: the machine removes the pair on its side |
 
-A machine only offers its own agents, never those of machines below it.
+## Any depth
 
-**A connected machine learns the names of the others and whether they are online, and nothing more:** no address, account, owner, agent
-or session. The main one sends the whole list each time, at most once a second. The machine reads 64 KB and 200 entries of it, and keeps only
-names that could be a switchboard's, each once without regard to case, and none that is its own or the main one's. The list is in
-memory only. It counts for the connection it came on: while the main one is not connected, and until it has said anew, the machine
-says that it does not know. It is gone when control ends. Only the machine's own person sees it, on the control socket: not the MCP
-tools, and so not its programs.
+**Paths.** Over a link a switchboard names its own agents, workspaces, accounts and sessions as it does itself, and what is
+further down by its full path, `workstation/studio/claude`; the one receiving puts the machine's name in front. A path is one or
+more ids joined by `/`, each checked like a single id and none `.` or `..`, at most 1024 bytes including what was put in front.
+Routing takes off the first part. In a URL a path is still one percent-encoded segment. A plain session name is only ever for
+one's own sessions and those of a machine directly below: from deeper, a session is always shown by its path, and a plain name
+said over a link means a session of that machine itself. So a name leads back to the session it was shown for.
+
+**Programs.** A machine in the middle hands a program's calls on with one more `main/`. The top one's list of what the program
+may use names agents and workspaces by their full path.
+
+**Errors** from further down keep their code. The body's `machine` says which machine the sentence begins with, relative to the
+sender (`""` is the sender), and each switchboard on the way up puts the name it knows it by there.
+
+**Nothing runs twice.** A request that may have gone out is never sent again by any switchboard. If its answer is lost, the
+error says which machine did not answer and that what was asked for may still happen there.
+
+**A broken link** leaves what is beyond it listed as unreachable, with the reason naming the link. Changes, and what needs a
+person, that happened beyond it arrive once when it is back. A switchboard that is no longer controlled by the one above it
+(`not_paired`, or another key) takes everything beyond that link out of what it offers, so the top forgets it; it stays in that
+switchboard's own list until its person removes it.
+
+**Who is above.** `above` is the sender first, then those over it, nearest first; `partial` says that a link higher up is down,
+so there may be more. The machine takes a list only if its first entry is the key of the connection, holds names that could be a
+switchboard's, and has at most 512 entries (512 KB). It keeps it in memory, for the connection it came on, and shows it to its
+own person (names, owners and accounts, never keys) only while it is complete. Someone above who was not there before is told
+to that person as a notification (`link`), at most 8 at once and then one in 60 s.
+
+**Rings.** Two pairings at the same moment could close one. A switchboard whose own key is in the list above it offers nothing to
+the one controlling it and does nothing it asks (reading gives empty lists, everything else `unreachable`), and does not use a
+machine whose key is above it. Both show why. Only links that are up count, and the list is cut at its first repeat, so no
+request and no list goes round. It recovers by itself when someone removes one of the links.
+
+**Limits** are per link and count everything beyond it: the list limits below hold for the whole branch, with a machine's own
+entries first, and at most 200 machines below.
 
 Removing works on either side while the other is away, and ends open requests and streams at once on the side that does it.
 What the other side learns:
@@ -113,7 +154,9 @@ What the other side learns:
 
 **Removing a main one ends its access; it does not undo what it did with it.** It could run agents, and so any command, as the
 machine's account. It can have copied `key.pem` and other keys, changed the database, or left something running, such as another way
-in. The machine makes a new link key, so that a copy of the old one is worth nothing, but nothing here can find the rest. Who removes a main one they
+in. The machine makes a new link key, so that a copy of the old one is worth nothing. With machines below it cannot, as they know
+it by the old one: the copy opens them until they are all removed and added again, which makes a new key. Nothing here can find
+the rest. Who removes a main one they
 no longer trust should look through that account, or set it up anew.
 
 The main one keeps the event stream open, dials again after 1 s growing to 60 s with some randomness, and treats 40 s of
@@ -136,9 +179,10 @@ the main one's computer) competes for those places. And a main one with a new ad
 
 ## What a machine can do to its main one
 
-It runs agents, so what it says about its own sessions is believed, but it cannot speak for anyone else:
+It runs agents, so what it says about its own sessions and about what is below it is believed, but it cannot speak for anyone else:
 
-- Its agents, workspaces and accounts always carry its name, and ids with a `/` or invisible characters are dropped.
+- Its agents, workspaces, accounts and the machines it says are below it always carry its name. Ids that are not a path of
+  clean parts, or too long, are dropped.
 - An answer about a session is an answer about the session that was asked for, whatever name or agent is in it.
 - A program of the main one sees a session of a machine only when it may use that very agent and that very workspace of that machine. The
   machine's word that a session belongs to such a program counts only then. This holds for lists, history, changes and everything done
@@ -154,7 +198,10 @@ It runs agents, so what it says about its own sessions is believed, but it canno
 - A login link must be exactly one of the two pages where Claude Code signs in, with Claude Code's own client id.
 - What it gives as the reason for not working is shown on one line and in quotes.
 
-What it can do is lie about itself: show sessions that do not exist, or put text meant to mislead into a title or an answer.
+All of this holds for what comes from further down: a machine in the middle can read and change what passes through it and
+speak for the machines beyond it, and no more than that.
+
+What it can do is lie about itself and what is below it: show sessions that do not exist, or put text meant to mislead into a title or an answer.
 
 ## What this does not protect from
 

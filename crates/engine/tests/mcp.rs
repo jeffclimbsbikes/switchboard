@@ -306,6 +306,33 @@ async fn errors_are_structured_results_that_can_be_said() {
 }
 
 #[tokio::test]
+async fn what_was_delivered_is_not_called_a_failure_when_the_machine_goes_away_right_after() {
+    let (stub, mcp) = server();
+    *stub.wait_fails.lock().unwrap() =
+        Some(Error::new(ErrorCode::Unreachable, "mini is not answering."));
+    for (tool, args) in [
+        ("start", json!({"prompt": "go"})),
+        ("send", json!({"session": "otter", "message": "go"})),
+        (
+            "respond",
+            json!({"session": "otter", "request": "q1", "answer": "yes"}),
+        ),
+    ] {
+        let result = call(&mcp, tool, args).await;
+        assert_ne!(result["isError"], json!(true), "{tool}: {result}");
+        assert!(
+            result["structuredContent"]["session"].is_string(),
+            "{result}"
+        );
+        let text = result.to_string();
+        assert!(text.contains("mini is not answering."), "{text}");
+        assert!(text.contains("do not start or send it again"), "{text}");
+    }
+    let waited = call(&mcp, "wait", json!({"session": "otter"})).await;
+    assert_eq!(waited["isError"], true);
+}
+
+#[tokio::test]
 async fn agents_describes_models_machines_and_usage() {
     let (stub, mcp) = server();
     let model = |id: &str| ModelInfo {

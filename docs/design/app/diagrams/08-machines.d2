@@ -1,0 +1,57 @@
+...@plain
+# render: --scale 1 --salt 08-machines
+vars: {d2-config: {layout-engine: elk}}
+direction: right
+
+alex: |md
+  **Alex**\
+  laptop and phone,\
+  own Claude account
+| {class: blue; height: 100}
+sam: |md
+  **Sam**\
+  laptop and phone,\
+  own Claude account
+| {class: orange; height: 100}
+home: "homeserver (Linux, main)" {
+  class: box
+  alex: |md
+    **Alex**\
+    Linux account
+  | {class: blue; width: 200; height: 80}
+  sam: |md
+    **Sam**\
+    Linux account
+  | {class: orange; width: 200; height: 80}
+}
+work: workstation (Linux) {
+  class: box
+  grid-rows: 1
+  grid-gap: 16
+  alex: |md
+    **Alex**\
+    Linux account
+  | {class: blue}
+  sam: |md
+    **Sam**\
+    Linux account
+  | {class: orange}
+}
+mini: mini (Mac) {
+  class: box
+  grid-rows: 1
+  grid-gap: 16
+  alex: |md
+    **Alex**\
+    Mac account
+  | {class: blue}
+  sam: |md
+    **Sam**\
+    Mac account
+  | {class: orange}
+}
+
+alex -> home.alex: "MCP, own sign-in" {class: blue-edge}
+sam -> home.sam: "MCP, own sign-in" {class: orange-edge}
+home -> work: controls {class: edge}
+home -> mini: controls {class: edge}

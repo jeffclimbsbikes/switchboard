@@ -46,17 +46,26 @@ claude.ai voice mode can use custom connector tools was an open question then (`
 - **One switchboard per person per computer**, in that person's own account. The
   operating system then keeps people apart, and the engine has no roles. It
   replaced `[users]` and `run_as`, which were bookkeeping inside one process.
-- **Only the main switchboard dials** (`docs/link.md`). Control goes one way, the
-  main one has to reach the machine and never the other way round, and one level
-  only. A second way of connecting would be a second thing to secure.
+- **Only the main switchboard dials** (`docs/link.md`). Control goes one way and
+  the main one has to reach the machine, never the other way round. A second way of
+  connecting would be a second thing to secure.
+- **Any depth** (`docs/design/app/architecture.md`). A switchboard offers the one
+  above it everything it can use itself; each link is the same link, names are
+  paths, and there is no routing table and no second protocol. **There is no
+  per-machine switch to forbid passing on**: whoever controls the machine above can
+  run any command as that account there, and so use its link. A switch that looks
+  safe and is not would be worse than none. Instead the yes says who comes with it,
+  every machine shows who is above, someone new is announced, and `control leave`
+  cuts them all off.
 - **Pairing with a code** shown on the machine, then a yes there. The code never
   travels: both sides prove it over the two keys they saw, so a relay in the
   middle fails. After that each side pins the other's key. No certificate
   authority, nothing expires, nothing to copy by hand.
 - **A machine learns the names of the others** under the same main one and whether
-  they are online, nothing more. A name is enough to show a person where their Mac
-  sits; anything else would help whoever broke into one machine to the next. Without
-  a connection the list is unknown, not old: a stale "online" would be a lie.
+  they are online, nothing more, and of those above it their names, owners and
+  accounts. A name is enough to show a person where their Mac sits; anything else
+  would help whoever broke into one machine to the next. Without a connection both
+  are unknown, not old: a stale "online" would be a lie.
 - **The front door** (`docs/door.md`) gives several people on one computer one
   address. It runs unprivileged, with no agents, files or keys to machines. The
   owner checks matter because everyone behind it has an account on the same

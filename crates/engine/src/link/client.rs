@@ -23,7 +23,7 @@ use super::keys::{Identity, KeyHash};
 use super::tls::{self, Expect};
 use super::wire::{
     ANSWER_LIMIT, Address, BODY_LIMIT, EVENT_LIMIT, ErrorBody, FOR_HEADER, NOT_PAIRED, PREFIX,
-    shorten, too_much,
+    WITHIN_HEADER, shorten, too_much,
 };
 use crate::api::{AccountError, Error, ErrorCode};
 
@@ -34,6 +34,8 @@ pub enum Trouble {
     Down(String),
     /// Connected, but no answer in time.
     Slow,
+    /// The request went out and the connection broke before the answer was there.
+    Lost,
     /// It showed another key than the one it was paired with.
     WrongKey,
     /// It does not know this switchboard (any more).
@@ -50,6 +52,7 @@ impl std::fmt::Display for Trouble {
                 f.write_str(why.split(" (os error").next().unwrap_or(why))
             }
             Self::Slow => f.write_str("no answer in time"),
+            Self::Lost => f.write_str("the connection broke"),
             Self::WrongKey => f.write_str(
                 "its key has changed; if it was set up again, remove it here and pair again",
             ),
@@ -166,6 +169,15 @@ impl<'a> Call<'a> {
         }
     }
 
+    pub fn time(&self) -> Option<Duration> {
+        self.time
+    }
+
+    /// Whether the other end does something when it gets this.
+    pub fn changes(&self) -> bool {
+        self.method != Method::GET
+    }
+
     /// The largest answer worth reading, in bytes.
     pub fn up_to(self, limit: usize) -> Self {
         Self { limit, ..self }
@@ -233,6 +245,8 @@ impl Client {
         if call.body.is_some() {
             request = request.header(header::CONTENT_TYPE, "application/json");
         }
+        let within = call.time.unwrap_or(self.times.call).as_millis();
+        request = request.header(WITHIN_HEADER, within.to_string());
         if let Some(who) = call.on_behalf_of {
             request = request.header(FOR_HEADER, super::wire::segment(who));
         }
@@ -261,7 +275,8 @@ impl Client {
                 Err(mut e) => match e.take_message() {
                     // Not a byte of it was sent: the machine made room for someone else, say.
                     Some(unsent) if again => request = unsent,
-                    _ => return Err(closed(e.error())),
+                    Some(_) => return Err(closed(e.error())),
+                    None => return Err(Trouble::Lost),
                 },
             }
             again = false;
@@ -280,7 +295,7 @@ impl Client {
                 .is::<http_body_util::LengthLimitError>()
             {
                 true => Trouble::Garbled("far too much".into()),
-                false => Trouble::Down("the connection broke".into()),
+                false => Trouble::Lost,
             })?;
             Ok::<_, Trouble>((status, body.to_bytes()))
         };

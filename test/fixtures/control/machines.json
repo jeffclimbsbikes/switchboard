@@ -4,7 +4,10 @@
     "address": "mini.local:8788",
     "reachable": true,
     "version": "1.0.0",
-    "agents": ["mini/claude", "mini/opencode"]
+    "agents": ["mini/claude", "mini/opencode"],
+    "below": [
+      { "name": "mini/studio", "reachable": false, "reason": "\"connection refused\"", "version": "1.0.0", "agents": ["mini/studio/claude"] }
+    ]
   },
   { "name": "attic", "address": "attic.example.com:8788", "reachable": false, "reason": "connection refused", "agents": [] }
 ]

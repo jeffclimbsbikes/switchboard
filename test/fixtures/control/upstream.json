@@ -8,7 +8,8 @@
     "others": [
       { "name": "office", "online": true },
       { "name": "studio", "online": false }
-    ]
+    ],
+    "above": [{ "name": "desk", "owner": "alex@example.com", "account": "alex" }]
   },
   "invitation": {
     "address": "mini.local:8788",
@@ -20,6 +21,7 @@
     "name": "office",
     "owner": "sam@example.com",
     "account": "sam",
-    "from": "192.0.2.7"
+    "from": "192.0.2.7",
+    "above": [{ "name": "desk", "owner": "alex@example.com", "account": "alex" }]
   }
 }

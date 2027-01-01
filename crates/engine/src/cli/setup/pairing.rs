@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::ui::{Stopped, Ui};
 use super::widgets::{Key, Line, Select, Tone, clean};
 use crate::control::client::{Reply, request};
+use crate::control::status::consent;
 use crate::link::{ControlRequest, Invitation, UpstreamState};
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -90,8 +91,10 @@ async fn decide(ui: &Ui, socket: &Path, asked: &ControlRequest) -> anyhow::Resul
         0,
     )
     .hint(clean(&format!(
-        "Account {} at {} is asking. It will be able to run agents here as you. Nobody else can.",
-        asked.account, asked.from
+        "Account {} at {} is asking. It will be able to run agents here as you. {}",
+        asked.account,
+        asked.from,
+        consent(&asked.name, &asked.above)
     )));
     let allow = match ui.select(question).await {
         Ok(chosen) => chosen == 1,
@@ -106,6 +109,7 @@ async fn decide(ui: &Ui, socket: &Path, asked: &ControlRequest) -> anyhow::Resul
     api(socket, "POST", "/v1/upstream/answer", Some(body)).await?;
     Ok(if allow {
         ui.done(&format!("{name} can now run agents on this computer"), "");
+        ui.say(Tone::Dim, &clean(&consent(&asked.name, &asked.above)));
         Paired::Controlled(name)
     } else {
         ui.done(&format!("Refused {name}"), "");

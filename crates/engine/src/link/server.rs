@@ -27,25 +27,32 @@ use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
 use super::events::{Event, Events, KEPT};
+use super::fleet::Fleet;
 use super::keys::{KeyHash, Keys};
+use super::pace::Pace;
 use super::pair::{Denied, PairTimes, Pairing};
+use super::remote::{Chain, LOOPED};
 use super::slots::{Room, Slots};
 use super::store::{self, Peer, Role};
 use super::wire::{
-    Address, BODY_LIMIT, CodeBody, DEFAULT_PORT, Decision, ErrorBody, FOR_HEADER, Hello, List,
-    ModelBody, NOT_OPEN, NOT_PAIRED, OTHERS_LIMIT, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof,
-    PairState, RespondBody, SLOW_DOWN, SendBody, StopBody, UsageAnswer, WRONG_CODE, Who, code_name,
-    machine_name, plain_text, unsegment,
+    ABOVE_LIMIT, ANSWER_LIMIT, AboveBody, Address, BODY_LIMIT, CALLER_LIMIT, CodeBody,
+    DEFAULT_PORT, Decision, Entry, ErrorBody, FOR_HEADER, Hello, Introduction, Link, List,
+    ModelBody, NOT_OPEN, NOT_PAIRED, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof, PairState,
+    RespondBody, SLOW_DOWN, SendBody, StopBody, UsageAnswer, WITHIN_HEADER, WRONG_CODE, Who,
+    checked_chain, code_name, good_id, machine_name, plain_text, unsegment,
 };
-use super::{ControlRequest, Invitation, Sibling, Upstream, UpstreamState, tls};
+use super::{
+    Above, ControlRequest, Invitation, Notice, Notify, Sibling, Upstream, UpstreamState,
+    store as db, tls, within,
+};
 use crate::api::{
-    AccountError, AccountErrorCode, Accounts, Caller, Core, DetailOptions, Error, ErrorCode,
-    Program, SendOptions, StartInput, WaitOptions,
+    Account, AccountError, AccountErrorCode, Accounts, Attention, AttentionKind, Caller, Core,
+    DetailOptions, Error, ErrorCode, Program, SendOptions, StartInput, WaitOptions,
 };
 use crate::config::LinkConfig;
 use crate::db::Db;
 use crate::net;
-use crate::types::HistoryQuery;
+use crate::types::{AgentInfo, DashboardSession, HistoryQuery, WorkspaceInfo};
 
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -87,13 +94,19 @@ impl Default for Limits {
 
 const MAX_WAIT_MS: u64 = 5 * 60 * 1000;
 const FAREWELL: Duration = Duration::from_secs(1);
+/// Changes further down come in bursts; the one above is told to look once in this long.
+const LOOK_EVERY: Duration = Duration::from_millis(200);
+/// Announcements of someone new above, so that a main one cannot flood a phone.
+const ANNOUNCED_AT_ONCE: u32 = 8;
+const ANNOUNCE_EVERY: Duration = Duration::from_secs(60);
 
 pub struct ServerOptions {
     pub config: LinkConfig,
     pub keys: Arc<Keys>,
     pub db: Db,
-    pub core: Arc<dyn Core>,
-    pub accounts: Arc<dyn Accounts>,
+    /// Everything this switchboard can use itself, as the one above is to see it.
+    pub fleet: Arc<Fleet>,
+    pub notify: Notify,
     pub limits: Limits,
     pub times: PairTimes,
 }
@@ -102,6 +115,9 @@ struct State {
     upstream: Option<Peer>,
     /// The other machines of the main one, as it said on the connection that is open now.
     others: Option<Vec<Sibling>>,
+    /// Who is above the main one, and whether there may be more, also as said on this connection.
+    told: Option<(Vec<Link>, bool)>,
+    announcements: Pace,
     pairing: Pairing,
     slots: Slots,
     listening: Option<SocketAddr>,
@@ -110,6 +126,43 @@ struct State {
 impl State {
     fn controls(&self, key: KeyHash) -> bool {
         self.upstream.as_ref().is_some_and(|u| u.key == key)
+    }
+
+    /// The main one as a link of a chain.
+    fn upstream_link(&self) -> Option<Link> {
+        let u = self.upstream.as_ref()?;
+        let who = Who {
+            name: u.name.clone(),
+            owner: u.owner.clone(),
+            account: u.account.clone().unwrap_or_default(),
+        };
+        Some(Link::new(&who, u.key))
+    }
+
+    fn connected(&self) -> bool {
+        let upstream = self.upstream.as_ref();
+        upstream.is_some_and(|u| self.slots.has_stream(u.key))
+    }
+
+    /// Who is above this machine, as far as links that are up say. One that is down proves nothing: the main one
+    /// may have given this machine up meanwhile.
+    fn live_chain(&self) -> Chain {
+        let Some(main) = self.upstream_link() else {
+            return Chain::default();
+        };
+        if !self.connected() {
+            return Chain {
+                links: Vec::new(),
+                partial: true,
+            };
+        }
+        let mut links = vec![main];
+        let told = self.told.as_ref();
+        links.extend(told.into_iter().flat_map(|(above, _)| above.clone()));
+        Chain {
+            links,
+            partial: told.is_none_or(|(_, partial)| *partial),
+        }
     }
 }
 
@@ -134,10 +187,12 @@ impl Server {
     pub fn new(o: ServerOptions) -> anyhow::Result<Arc<Self>> {
         let upstream = store::list(&o.db, Role::Upstream)?.into_iter().next();
         let home = upstream.as_ref().and_then(|u| u.address.parse().ok());
-        Ok(Arc::new(Self {
+        let server = Arc::new(Self {
             state: Mutex::new(State {
                 upstream,
                 others: None,
+                told: None,
+                announcements: Pace::new(ANNOUNCED_AT_ONCE, ANNOUNCE_EVERY),
                 pairing: Pairing::new(o.times),
                 slots: Slots::new(o.limits.room, home),
                 listening: None,
@@ -147,13 +202,21 @@ impl Server {
             listener: tokio::sync::Mutex::new(None),
             cancel: CancellationToken::new(),
             o,
-        }))
+        });
+        server.publish();
+        Ok(server)
     }
 
     /// From now on it listens whenever this machine has a main switchboard or a code is open.
     pub fn open(self: &Arc<Self>) {
         tokio::spawn(self.clone().housekeeping());
-        tokio::spawn(self.clone().follow(self.o.core.changes()));
+    }
+
+    /// Keeps what happens from now on for the main switchboard, also before it can connect.
+    pub fn keep(self: &Arc<Self>) {
+        tokio::spawn(self.clone().follow(self.o.fleet.changes()));
+        let shape = self.o.fleet.outlet().shape.subscribe();
+        tokio::spawn(self.clone().reshape(shape));
     }
 
     pub async fn shutdown(&self) {
@@ -170,6 +233,51 @@ impl Server {
         self.changed.send_modify(|n| *n += 1);
     }
 
+    /// Lets the machines below know who is above them, and the fleet which links would close a ring.
+    fn publish(&self) {
+        let outlet = self.o.fleet.outlet();
+        let changed = outlet.above.send_if_modified(|old| {
+            // Looked up in here, or of two at once the older one could be the last to set it.
+            let chain = self.lock().live_chain();
+            let changed = *old != chain;
+            *old = chain;
+            changed
+        });
+        if changed {
+            outlet.shape.send_modify(|n| *n += 1);
+        }
+    }
+
+    /// Whether this machine is above itself: then it offers nothing to whoever controls it.
+    fn ringed(&self) -> bool {
+        let outlet = self.o.fleet.outlet();
+        let chain = outlet.above.borrow().clone();
+        !chain.links.is_empty() && self.o.keys.get().is_ok_and(|k| chain.has(k.hash()))
+    }
+
+    /// Who is above this machine, nearest first, as far as is known: the main one also while it is away.
+    pub fn above(&self) -> Vec<Link> {
+        let state = self.lock();
+        let main = state.upstream_link();
+        let further = state.live_chain().links.into_iter().skip(1);
+        main.into_iter().chain(further).collect()
+    }
+
+    async fn reshape(self: Arc<Self>, mut shape: watch::Receiver<u64>) {
+        loop {
+            tokio::select! {
+                () = self.cancel.cancelled() => return,
+                changed = shape.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+            }
+            self.events.changed();
+            sleep(LOOK_EVERY).await;
+        }
+    }
+
     async fn follow(self: Arc<Self>, mut changes: broadcast::Receiver<crate::api::SessionChange>) {
         loop {
             let change = tokio::select! {
@@ -177,7 +285,8 @@ impl Server {
                 change = changes.recv() => change,
             };
             match change {
-                Ok(change) => self.events.push(change),
+                Ok(change) if !self.ringed() => self.events.push(change),
+                Ok(_) => {}
                 Err(RecvError::Lagged(_)) => self.events.gap(),
                 Err(RecvError::Closed) => return,
             }
@@ -296,18 +405,26 @@ impl Server {
 
     pub fn view(&self) -> UpstreamState {
         let address = self.address();
+        let mine = self.o.keys.get().ok().map(|k| k.hash().to_string());
+        let ringed = self.ringed();
         let state = self.lock();
+        let connected = state.connected();
+        // Up to where it would come back to this machine or go in a circle.
+        let above = |(above, partial): &(Vec<Link>, bool)| {
+            let mut seen: HashSet<&str> = mine.as_deref().into_iter().collect();
+            let shown = above.iter().take_while(|l| seen.insert(&l.key_hash));
+            (!partial).then(|| shown.map(Link::shown).collect::<Vec<Above>>())
+        };
         UpstreamState {
             upstream: state.upstream.as_ref().map(|u| Upstream {
                 name: u.name.clone(),
                 owner: u.owner.clone(),
                 account: u.account.clone().unwrap_or_default(),
                 since: u.added_at.clone(),
-                connected: state.slots.has_stream(u.key),
-                others: state
-                    .others
-                    .clone()
-                    .filter(|_| state.slots.has_stream(u.key)),
+                connected,
+                reason: ringed.then(|| LOOPED.into()),
+                others: state.others.clone().filter(|_| connected),
+                above: state.told.as_ref().filter(|_| connected).and_then(above),
             }),
             invitation: state.pairing.invitation().map(|(code, until)| Invitation {
                 address,
@@ -316,10 +433,11 @@ impl Server {
             }),
             request: state.pairing.waiting().map(|r| ControlRequest {
                 id: r.id,
-                name: r.who.name,
-                owner: r.who.owner,
-                account: r.who.account,
+                name: r.who.who.name,
+                owner: r.who.who.owner,
+                account: r.who.who.account,
                 from: r.from,
+                above: r.who.above.iter().map(Link::shown).collect(),
             }),
         }
     }
@@ -384,12 +502,16 @@ impl Server {
                 ));
             };
             if allow {
+                // The person saw these; only someone who joins them later is news.
+                let seen = asking.who.above.iter().filter_map(Link::key).collect();
+                db::set_above(&self.o.db, &seen).map_err(internal)?;
+                let who = asking.who.who;
                 let peer = Peer {
-                    name: asking.who.name,
+                    name: who.name,
                     address: asking.from,
                     key: asking.key,
-                    owner: asking.who.owner,
-                    account: Some(asking.who.account),
+                    owner: who.owner,
+                    account: Some(who.account),
                     added_at: crate::time::now(),
                 };
                 store::add(&self.o.db, Role::Upstream, &peer).map_err(internal)?;
@@ -397,6 +519,7 @@ impl Server {
             }
             state.pairing.decide(id, allow);
         }
+        self.publish();
         self.bump();
         Ok(self.view())
     }
@@ -412,6 +535,7 @@ impl Server {
                 ));
             };
             state.others = None;
+            state.told = None;
             state.pairing.forget();
             self.events.removed();
             let streams = state.slots.end(upstream.key, except);
@@ -419,8 +543,10 @@ impl Server {
                 sleep(FAREWELL).await;
                 streams.iter().for_each(CancellationToken::cancel);
             });
-            store::remove(&self.o.db, Role::Upstream, upstream.key)
+            let above = db::set_above(&self.o.db, &HashSet::new());
+            store::remove(&self.o.db, Role::Upstream, upstream.key).and(above)
         };
+        self.publish();
         self.renew_key();
         self.bump();
         stored.map_err(|e| {
@@ -433,18 +559,82 @@ impl Server {
 }
 
 impl Server {
-    /// Takes the main one's list of its other machines. None may pass for this machine, for the main one or for
-    /// another in the list.
-    fn learn(&self, key: KeyHash, mut others: Vec<Sibling>) -> Result<(), Failure> {
-        let mut state = self.lock();
-        let Some(main) = state.upstream.as_ref().filter(|u| u.key == key) else {
-            return Err(Failure::NotPaired);
+    /// Takes the main one's word on its other machines, none of which may pass for this machine, for the main
+    /// one or for another in the list, and on who is above.
+    fn learn(&self, key: KeyHash, body: AboveBody) -> Result<(), Failure> {
+        let above = checked_chain(body.above)
+            .ok_or_else(|| bad("That list of who is above cannot be read."))?;
+        if above.first().and_then(Link::key) != Some(key) {
+            return Err(bad(
+                "That list of who is above does not start with its sender.",
+            ));
+        }
+        let mine = self.o.keys.get().map_err(internal)?.hash();
+        let main = {
+            let mut state = self.lock();
+            let Some(main) = state.upstream.as_ref().filter(|u| u.key == key) else {
+                return Err(Failure::NotPaired);
+            };
+            let main = main.name.clone();
+            let taken = [&self.o.config.name, &main].map(|name| name.to_ascii_lowercase());
+            let mut taken = HashSet::from(taken);
+            let mut others = body.others.0;
+            others.retain(|s| taken.insert(s.name.to_ascii_lowercase()));
+            state.others = Some(others);
+            state.told = Some((above[1..].to_vec(), body.partial));
+            main
         };
-        let taken = [&self.o.config.name, &main.name].map(|name| name.to_ascii_lowercase());
-        let mut taken = HashSet::from(taken);
-        others.retain(|s| taken.insert(s.name.to_ascii_lowercase()));
-        state.others = Some(others);
+        self.publish();
+        if !above.iter().any(|l| l.key() == Some(mine)) {
+            self.announce(&main, &above[1..], body.partial);
+        }
         Ok(())
+    }
+
+    /// Tells the person here about anyone above the main one who was not there before.
+    fn announce(&self, main: &str, above: &[Link], partial: bool) {
+        let seen = match db::above(&self.o.db) {
+            Ok(seen) => seen,
+            Err(e) => return tracing::warn!("cannot tell who is new above: {e}"),
+        };
+        let mut now = HashSet::new();
+        let mut new = Vec::new();
+        for link in above {
+            if let Some(key) = link.key()
+                && now.insert(key)
+                && !seen.contains(&key)
+            {
+                new.push(link);
+            }
+        }
+        // While a link up there is down, those beyond it are not gone.
+        if partial {
+            now.extend(seen.iter().copied());
+        }
+        if now == seen {
+            return;
+        }
+        if let Err(e) = db::set_above(&self.o.db, &now) {
+            return tracing::warn!("cannot note who is above: {e}");
+        }
+        for link in new {
+            let owner = link.owner.as_deref();
+            let owner = owner.map_or_else(String::new, |o| format!(" ({o})"));
+            let text = format!(
+                "{}{owner} controls this machine too now, through {main}.",
+                link.name
+            );
+            tracing::warn!("{text}");
+            if self.lock().announcements.take() {
+                (self.o.notify)(Notice {
+                    session: "link".into(),
+                    attention: Attention {
+                        kind: AttentionKind::Done,
+                        text,
+                    },
+                });
+            }
+        }
     }
 
     /// Whoever controlled this machine could read its key. Machines below know this one by it, so with any of
@@ -453,6 +643,18 @@ impl Server {
         let alone = || store::list(&self.o.db, Role::Machine).is_ok_and(|below| below.is_empty());
         if let Err(e) = self.o.keys.renew_if(alone) {
             tracing::warn!("this switchboard keeps its old link key: {e:#}");
+        }
+    }
+
+    /// With the last machine below gone, nobody has to know this one by its key any more. A former main one may
+    /// have a copy, which could not be made worthless while there were any.
+    pub fn machine_removed(&self) {
+        let used = {
+            let state = self.lock();
+            state.upstream.is_some() || state.pairing.active()
+        };
+        if !used {
+            self.renew_key();
         }
     }
 }
@@ -503,6 +705,8 @@ struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.server.lock().slots.close(self.id);
+        // It may have been the stream that showed the main one to be there.
+        self.server.publish();
     }
 }
 
@@ -567,7 +771,10 @@ impl Connection {
         request: Request<Incoming>,
         progress: &Arc<Progress>,
     ) -> Response<Body> {
-        let answered = self.route(key, request, progress).await;
+        let waits = request.headers().get(WITHIN_HEADER);
+        let waits = waits.and_then(|v| v.to_str().ok()?.parse().ok());
+        let deadline = waits.map(within::deadline);
+        let answered = within::scope(deadline, self.route(key, request, progress)).await;
         answered.unwrap_or_else(|failure| failure.response())
     }
 
@@ -592,8 +799,8 @@ impl Connection {
             return Err(Failure::NotPaired);
         }
         let server = &self.server;
-        let core = server.o.core.clone();
-        let accounts = server.o.accounts.clone();
+        let core: Arc<dyn Core> = server.o.fleet.clone();
+        let accounts: Arc<dyn Accounts> = server.o.fleet.clone();
         let query = Query(head.uri.query().unwrap_or_default());
         let caller = caller(&head, core.as_ref())?;
         let owner = Caller::owner();
@@ -602,6 +809,24 @@ impl Connection {
             time: server.o.limits.body,
         };
 
+        // In a ring nothing is offered, and nothing is done for whoever asks from within it.
+        if server.ringed() {
+            match (head.method.as_str(), path.as_slice()) {
+                ("GET", ["hello" | "events"]) | ("POST", ["above"]) | ("DELETE", ["me"]) => {}
+                ("GET", ["agents" | "workspaces" | "sessions" | "accounts" | "machines"]) => {
+                    return json(&serde_json::json!([]));
+                }
+                ("GET", ["usage"]) => return json(&UsageAnswer::default()),
+                _ => {
+                    return Err(Failure::Api(Error::about(
+                        ErrorCode::Unreachable,
+                        "",
+                        format_args!(" cannot be used: {LOOPED}."),
+                    )));
+                }
+            }
+        }
+
         match (head.method.as_str(), path.as_slice()) {
             ("GET", ["hello"]) => json(&Hello {
                 protocol: PROTOCOL,
@@ -609,14 +834,29 @@ impl Connection {
                 boot: server.events.boot.clone(),
                 name: server.o.config.name.clone(),
             }),
-            ("GET", ["agents"]) => json(&core.agents(&owner)),
-            ("GET", ["workspaces"]) => json(&core.workspaces(&owner)),
-            ("GET", ["sessions"]) => json(&core.dashboard_sessions()),
+            // Each list stays within what the one above reads: this machine's own come first.
+            ("GET", ["agents"]) => {
+                let agents: Vec<AgentInfo> = core.agents(&owner);
+                json(&fitting(agents, AgentInfo::MOST, 4 * MB))
+            }
+            ("GET", ["workspaces"]) => {
+                let workspaces: Vec<WorkspaceInfo> = core.workspaces(&owner);
+                json(&fitting(workspaces, WorkspaceInfo::MOST, MB))
+            }
+            ("GET", ["sessions"]) => {
+                let sessions = core.dashboard_sessions();
+                json(&fitting(sessions, DashboardSession::MOST, ANSWER_LIMIT))
+            }
             ("GET", ["usage"]) => json(&UsageAnswer {
                 usage: core.usage(),
                 hint: core.usage_hint(&owner),
+                below: List(server.o.fleet.hints()),
             }),
-            ("GET", ["accounts"]) => json(&accounts.accounts()),
+            ("GET", ["accounts"]) => {
+                let accounts: Vec<Account> = accounts.accounts();
+                json(&fitting(accounts, Account::MOST, MB))
+            }
+            ("GET", ["machines"]) => json(&fitting(server.o.fleet.below(), 200, MB)),
             ("GET", ["accounts", id]) => json(&accounts.status(id).await?),
             ("GET", ["events"]) => {
                 let last = head.headers.get("last-event-id");
@@ -638,14 +878,16 @@ impl Connection {
             }
             ("POST", ["start"]) => {
                 let input: StartInput = read.json().await?;
+                if input.name.as_deref().is_some_and(|n| !good_id(n)) {
+                    return Err(bad("That is not a name for a session."));
+                }
                 if input.prompt.is_empty() {
                     return Err(bad("What should the agent do? The prompt is empty."));
                 }
                 finish(async move { core.start(input, &caller).await }).await
             }
-            ("POST", ["others"]) => {
-                let others: List<Sibling> = read.up_to(OTHERS_LIMIT).await?;
-                server.learn(key, others.0)?;
+            ("POST", ["above"]) => {
+                server.learn(key, read.up_to(ABOVE_LIMIT).await?)?;
                 json(&serde_json::json!({}))
             }
             ("POST", ["refresh"]) => finish(async move { core.refresh_all(&caller).await }).await,
@@ -695,9 +937,13 @@ impl Connection {
                 })
                 .await
             }
-            ("POST", ["accounts", id, "login"]) => json(&accounts.start_login(id).await?),
+            ("POST", ["accounts", id, "login"]) => {
+                in_time()?;
+                json(&accounts.start_login(id).await?)
+            }
             ("POST", ["accounts", id, "code"]) => {
                 let input: CodeBody = read.json().await?;
+                in_time()?;
                 json(
                     &accounts
                         .submit_code(id, &input.login_id, &input.code)
@@ -737,11 +983,23 @@ impl Connection {
                 json(&answer.map_err(Failure::Denied)?)
             }
             ("POST", [id]) => {
-                let who: Who = read.small_json().await?;
-                let who = who.checked().ok_or_else(|| {
-                    bad("That name, owner or account is not one a person could read.")
-                })?;
-                if !server.lock().pairing.introduce(id, key, who) {
+                // The chain makes this larger than what is read from a stranger.
+                if !server.lock().pairing.asks(key) {
+                    return Err(Failure::NotPaired);
+                }
+                let introduced: Introduction = read.up_to(ABOVE_LIMIT).await?;
+                let unreadable =
+                    || bad("That name, owner or account is not one a person could read.");
+                let who = introduced.who.checked().ok_or_else(unreadable)?;
+                let above = checked_chain(introduced.above).ok_or_else(unreadable)?;
+                let mine = server.o.keys.get().map_err(internal)?.hash();
+                if key == mine || above.iter().any(|l| l.key() == Some(mine)) {
+                    return Err(bad(
+                        "This would make a loop: the one asking is, directly or through others, controlled by this machine already.",
+                    ));
+                }
+                let introduced = Introduction { who, above };
+                if !server.lock().pairing.introduce(id, key, introduced) {
                     return Err(Failure::NotPaired);
                 }
                 server.bump();
@@ -787,7 +1045,9 @@ impl Connection {
             }
             state.slots.stream(self.id);
             state.others = None;
+            state.told = None;
         }
+        self.server.publish();
         progress.stream();
         let feed = Feed {
             missed,
@@ -880,8 +1140,9 @@ impl Feed {
             },
         };
         Some(match event {
-            Event::Session(frame) => Bytes::copy_from_slice(frame.as_bytes()),
+            Event::Session(frame) | Event::Start(frame) => Bytes::copy_from_slice(frame.as_bytes()),
             Event::Resync => Bytes::from_static(b"event: resync\ndata: {}\n\n"),
+            Event::Changed => Bytes::from_static(b"event: changed\ndata: {}\n\n"),
             Event::Removed => {
                 self.done = true;
                 Bytes::from_static(b"event: removed\ndata: {}\n\n")
@@ -899,7 +1160,7 @@ fn caller(head: &http::request::Parts, core: &dyn Core) -> Result<Caller, Failur
         .to_str()
         .ok()
         .and_then(unsegment)
-        .and_then(|text| plain_text(&text, 300))
+        .and_then(|text| plain_text(&text, CALLER_LIMIT))
         .ok_or_else(|| bad("It is not clear who is asking."))?;
     let Some(program) = asked.strip_prefix("program:") else {
         return Ok(Caller {
@@ -918,11 +1179,46 @@ fn caller(head: &http::request::Parts, core: &dyn Core) -> Result<Caller, Failur
     })
 }
 
+const MB: usize = 1024 * 1024;
+
+/// As many entries from the front as the one above reads.
+fn fitting<T: Serialize>(mut list: Vec<T>, most: usize, bytes: usize) -> Vec<T> {
+    let (mut room, mut values) = (bytes - bytes / 8, 0);
+    let mut keep = 0;
+    for entry in list.iter().take(most) {
+        let Ok(text) = serde_json::to_vec(entry) else {
+            break;
+        };
+        values += text.iter().filter(|b| b",[{".contains(b)).count();
+
+        if values > 450_000 || text.len() + 1 > room {
+            break;
+        }
+        room -= text.len() + 1;
+        keep += 1;
+    }
+    list.truncate(keep);
+    list
+}
+
+/// Nothing is started for someone who has given up waiting.
+fn in_time() -> Result<(), Failure> {
+    match within::gone() {
+        true => Err(Failure::Api(Error::about(
+            ErrorCode::Unreachable,
+            "",
+            " got this too late and did not do it.",
+        ))),
+        false => Ok(()),
+    }
+}
+
 /// Runs a change to its end also when the main one hangs up in the middle.
 async fn finish<T: Serialize + Send + 'static>(
     call: impl Future<Output = Result<T, Error>> + Send + 'static,
 ) -> Result<Response<Body>, Failure> {
-    match tokio::spawn(call).await {
+    in_time()?;
+    match tokio::spawn(within::scope(within::current(), call)).await {
         Ok(result) => json(&result?),
         Err(_) => Err(Failure::Internal),
     }
@@ -1001,6 +1297,7 @@ impl Failure {
                 error: error.into(),
                 code: code.into(),
                 account: false,
+                machine: None,
             };
             (status, body)
         };
@@ -1048,6 +1345,7 @@ impl Failure {
                         code: code_name(e.code),
                         error: e.message,
                         account: false,
+                        machine: e.at,
                     },
                 )
             }
@@ -1065,6 +1363,7 @@ impl Failure {
                         code: code_name(e.code),
                         error: e.message,
                         account: true,
+                        machine: None,
                     },
                 )
             }

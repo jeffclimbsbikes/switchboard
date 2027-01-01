@@ -37,6 +37,9 @@ pub enum ErrorCode {
 pub struct Error {
     pub code: ErrorCode,
     pub message: String,
+    /// The machine below that `message` is about, as it is called here; the message begins with it. One level up
+    /// it is called something longer.
+    pub at: Option<String>,
 }
 
 impl Error {
@@ -44,6 +47,16 @@ impl Error {
         Self {
             code,
             message: message.into(),
+            at: None,
+        }
+    }
+
+    /// About a machine below; `rest` is what follows its name.
+    pub fn about(code: ErrorCode, machine: &str, rest: impl std::fmt::Display) -> Self {
+        Self {
+            code,
+            message: format!("{machine}{rest}"),
+            at: Some(machine.to_owned()),
         }
     }
 }
