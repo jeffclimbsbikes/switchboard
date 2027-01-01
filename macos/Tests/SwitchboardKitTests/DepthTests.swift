@@ -52,7 +52,8 @@ struct DepthTests {
 
     @Test func putsDeeperMachinesUnderTheirControllerInTheDashboard() throws {
         let model = DashboardModel { nil }
-        model.apply(status: EngineStatus(machines: [.init(name: "mini", reachable: true)],
+        model.apply(status: EngineStatus(machines: [.init(name: "mini", reachable: true), .init(name: "mini/studio", reachable: true),
+                                                    .init(name: "mini/studio/nas", reachable: false, reason: "connection refused")],
                                          upstream: .init(name: "homeserver", others: [], above: [desk])))
         let snapshot = #"{"agents":[{"id":"mini/studio/nas/claude","driver":"claude","host":"mini/studio/nas","unreachable":true}],"sessions":[{"name":"vole","agent":"mini/studio/claude","state":"working"}]}"#
         model.apply(snapshot: try JSONDecoder().decode(DashboardSnapshot.self, from: Data(snapshot.utf8)))

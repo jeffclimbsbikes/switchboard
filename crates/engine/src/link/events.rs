@@ -18,6 +18,8 @@ const TEXT_LIMIT: usize = 4_000;
 pub enum Event {
     /// Ready to send: `id`, `event` and `data` lines.
     Session(Arc<str>),
+    /// Where someone who never listened before comes in, ready to send.
+    Start(Arc<str>),
     /// Something was missed here: read everything again.
     Resync,
     /// This machine is no longer controlled by whoever is listening.
@@ -128,7 +130,8 @@ impl Events {
         let _ = self.out.send(Event::Removed);
     }
 
-    /// What came after `last_id`, or one `Resync` when that cannot be told, and everything from now on.
+    /// What came after `last_id`, or one `Resync` when that cannot be told, and everything from now on. Someone
+    /// who last listened before this engine started has missed all it kept since then, too.
     pub fn subscribe(
         &self,
         last_id: Option<&str>,
@@ -136,12 +139,22 @@ impl Events {
         let inner = self.lock();
         let live = self.out.subscribe();
         let missed = match last_id.map(parse_id) {
-            None => VecDeque::new(),
+            None => {
+                let frame = format!(
+                    "id: {}:{}\nevent: start\ndata: {{}}\n\n",
+                    self.boot, inner.n
+                );
+                VecDeque::from([Event::Start(frame.into())])
+            }
             Some(Some((boot, n))) if boot == self.boot && n >= inner.lost && n <= inner.n => inner
                 .kept
                 .iter()
                 .filter(|(kept, _)| *kept > n)
                 .map(|(_, frame)| Event::Session(frame.clone()))
+                .collect(),
+            Some(Some((boot, _))) if boot != self.boot => [Event::Resync]
+                .into_iter()
+                .chain(inner.kept.iter().map(|(_, f)| Event::Session(f.clone())))
                 .collect(),
             Some(_) => VecDeque::from([Event::Resync]),
         };
@@ -171,7 +184,7 @@ mod tests {
         missed
             .iter()
             .map(|e| match e {
-                Event::Session(frame) => {
+                Event::Session(frame) | Event::Start(frame) => {
                     let id = frame.lines().next().unwrap().strip_prefix("id: ");
                     parse_id(id.unwrap()).unwrap().1
                 }
@@ -192,9 +205,10 @@ mod tests {
         assert_eq!(since(5), [0; 0]);
         assert_eq!(since(1), [0], "too old");
         assert_eq!(since(9), [0], "never sent");
-        assert_eq!(numbers(&events.subscribe(Some("other:2")).0), [0]);
+        let restarted = numbers(&events.subscribe(Some("other:2")).0);
+        assert_eq!(restarted, [0, 3, 4, 5], "all of it is new to them");
         assert_eq!(numbers(&events.subscribe(Some("junk")).0), [0]);
-        assert_eq!(numbers(&events.subscribe(None).0), [0; 0]);
+        assert_eq!(numbers(&events.subscribe(None).0), [5], "only where it is");
         events.gap();
         assert_eq!(since(5), [0]);
         assert_eq!(since(6), [0; 0]);

@@ -14,7 +14,7 @@ struct ClientTests {
         #expect(status.sessions[0].question == "Which database should it use?")
         #expect(status.sessions[2].host == "mini")
         #expect(status.sessions[0].startedAt != nil)
-        #expect(status.machines.map(\.reason) == [nil, "connection refused"])
+        #expect(status.machines.map(\.reason) == [nil, nil, "connection refused"])
         #expect(status.upstream?.name == "laptop")
         #expect(status.upstream?.others == [.init(name: "office", online: true), .init(name: "studio", online: false)])
         #expect(status.request?.account == "sam")

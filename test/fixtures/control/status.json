@@ -34,6 +34,7 @@
   ],
   "machines": [
     { "name": "mini", "reachable": true },
+    { "name": "mini/studio", "reachable": true },
     { "name": "attic", "reachable": false, "reason": "connection refused" }
   ],
   "upstream": { "name": "laptop", "owner": "alex@example.com", "connected": true, "others": [

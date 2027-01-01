@@ -146,6 +146,7 @@ impl Linked {
 
     /// Connects to the machines below, in the background. Needs a running tokio runtime, as `listen` does.
     pub fn dial(&self) {
+        self.server.keep();
         self.fleet.open();
     }
 

@@ -103,7 +103,7 @@ request on waits at most 100 ms less than that, or its own limit if shorter, and
 | `POST /link/v1/history` | `HistoryQuery` to `HistoryResult` |
 | `POST /link/v1/agents/<a>/model` | `{model: string or null}` to `AgentInfo` |
 | `GET /link/v1/accounts`, `/accounts/<id>`; `POST /accounts/<id>/login`, `/accounts/<id>/code` | as the `Accounts` trait |
-| `GET /link/v1/events` | server-sent `session` events (`SessionChange`), ids `<boot>:<n>`; `Last-Event-ID` replays the last 500, else one `resync` event; `changed` when what it offers changed shape (not replayed), for the main one to read the lists again; one `removed` event, then the end, when the machine removes its main one; a comment every 15 s |
+| `GET /link/v1/events` | server-sent `session` events (`SessionChange`), ids `<boot>:<n>`; without `Last-Event-ID` first one `start` event, whose id is where the stream is now; `Last-Event-ID` replays the last 500, else one `resync` event, after a restart of the machine followed by what it kept since; `changed` when what it offers changed shape (not replayed), for the main one to read the lists again; one `removed` event, then the end, when the machine removes its main one; a comment every 15 s |
 | `POST /link/v1/above` | `{others: [{name, online}], above: [{name, owner?, account, key_hash}], partial}` to `{}`; sent after connecting and after every change |
 | `DELETE /link/v1/me` | the main one gives up this machine: the machine removes the pair on its side |
 

@@ -102,7 +102,9 @@ public struct MenuModel: Equatable, Sendable {
             summary = Self.summary(status.counts)
             if finishing { notice = "Turns in progress finish first. New messages wait." }
             rows = (status.sessions.filter(\.needsYou) + status.sessions.filter { !$0.needsYou }).map { Self.row($0, now: now) }
-            machines = status.machines.filter { !$0.reachable }.map { machine in
+            // What is beyond one that is away is away too, which needs no line of its own.
+            let away = status.machines.filter { !$0.reachable }
+            machines = away.filter { machine in !away.contains { $0.name != machine.name && MachinePath.contains($0.name, machine.name) } }.map { machine in
                 "\(machine.name) is unreachable" + (machine.reason.map { ": \($0)" } ?? "")
             }
             controlledBy = status.upstream.map { "\($0.name) controls this Mac" + ($0.connected ? "" : " · not connected") }

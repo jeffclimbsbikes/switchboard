@@ -210,6 +210,10 @@ impl Server {
     /// From now on it listens whenever this machine has a main switchboard or a code is open.
     pub fn open(self: &Arc<Self>) {
         tokio::spawn(self.clone().housekeeping());
+    }
+
+    /// Keeps what happens from now on for the main switchboard, also before it can connect.
+    pub fn keep(self: &Arc<Self>) {
         tokio::spawn(self.clone().follow(self.o.fleet.changes()));
         let shape = self.o.fleet.outlet().shape.subscribe();
         tokio::spawn(self.clone().reshape(shape));
@@ -231,9 +235,10 @@ impl Server {
 
     /// Lets the machines below know who is above them, and the fleet which links would close a ring.
     fn publish(&self) {
-        let chain = self.lock().live_chain();
         let outlet = self.o.fleet.outlet();
         let changed = outlet.above.send_if_modified(|old| {
+            // Looked up in here, or of two at once the older one could be the last to set it.
+            let chain = self.lock().live_chain();
             let changed = *old != chain;
             *old = chain;
             changed
@@ -1135,7 +1140,7 @@ impl Feed {
             },
         };
         Some(match event {
-            Event::Session(frame) => Bytes::copy_from_slice(frame.as_bytes()),
+            Event::Session(frame) | Event::Start(frame) => Bytes::copy_from_slice(frame.as_bytes()),
             Event::Resync => Bytes::from_static(b"event: resync\ndata: {}\n\n"),
             Event::Changed => Bytes::from_static(b"event: changed\ndata: {}\n\n"),
             Event::Removed => {

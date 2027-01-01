@@ -1340,7 +1340,12 @@ impl Core for Fleet {
                 here => here,
             };
         }
-        let mut entries = here?.entries;
+        let mut entries = match here {
+            Ok(here) => here.entries,
+            // No `[archive]` here says nothing about the machines below.
+            Err(e) if e.code == ErrorCode::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
         entries.extend(found.into_iter().flat_map(|r| r.entries));
         entries.sort_by(|a, b| b.updated.cmp(&a.updated));
         entries.truncate(limit as usize);

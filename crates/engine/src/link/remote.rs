@@ -536,11 +536,20 @@ impl Remote {
             self.client.events(last.as_deref()).await
         };
         match opened.await {
-            Ok(stream) => tokio::select! {
-                trouble = self.listen(stream) => trouble,
-                trouble = self.keep_fresh() => trouble,
-                never = self.tell_above() => match never {},
-            },
+            Ok(stream) => {
+                let mut listening = std::pin::pin!(self.listen(stream));
+                let trouble = tokio::select! {
+                    trouble = &mut listening => return trouble,
+                    trouble = self.keep_fresh() => trouble,
+                    never = self.tell_above() => match never {},
+                };
+                // Nobody answers there either after the machine let go of this switchboard, and only the
+                // stream says so, once.
+                match timeout(self.times.settle, listening).await {
+                    Ok(Trouble::NotPaired) => Trouble::NotPaired,
+                    _ => trouble,
+                }
+            }
             Err(CallError::Trouble(trouble)) => trouble,
             Err(CallError::Refused { error, .. }) => Trouble::Garbled(quoted(&error.message)),
             Err(CallError::Account(error)) => Trouble::Garbled(quoted(&error.message)),
@@ -556,6 +565,11 @@ impl Remote {
             match stream.next().await {
                 Ok(event) => match event.kind.as_str() {
                     "session" => self.heard(event.id.as_deref(), &event.data),
+                    "start" if self.view().last_event.is_none() => {
+                        let id = event.id.filter(|id| parse_id(id).is_some());
+                        self.view().last_event = id;
+                        self.save();
+                    }
                     "resync" => self.read_soon(Duration::ZERO),
                     "changed" => self.read_all_soon(),
                     "removed" => return Trouble::NotPaired,
@@ -903,6 +917,8 @@ impl Remote {
             if change.attention.is_some() && locked(&self.notices).take() {
                 locked(&self.outbox).skip(&change.name);
                 self.tell(vec![change]);
+                // `last_event` with it, or a restart would tell it again.
+                self.save();
             } else {
                 change.attention = None;
                 locked(&self.outbox).put(change);

@@ -149,6 +149,8 @@ enum Samples {
 
     static let machines: [EngineStatus.MachineState] = [
         .init(name: "workstation", reachable: true),
+        .init(name: "workstation/studio", reachable: true),
+        .init(name: "workstation/studio/render-box", reachable: false, reason: "connection refused"),
         .init(name: "old-laptop", reachable: false, reason: "offline since Tuesday"),
     ]
 

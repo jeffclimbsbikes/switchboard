@@ -1,6 +1,7 @@
 //! Switchboards in a row: the one above uses everything the one below it can use, to any depth.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -256,6 +257,20 @@ async fn the_top_works_with_the_bottom_as_with_its_neighbour() {
         "plenty left homeserver: plenty left homeserver/workstation: plenty left \
          homeserver/workstation/studio: plenty left"
     );
+}
+
+#[tokio::test]
+async fn history_from_below_passes_those_who_keep_none() {
+    let [laptop, homeserver, workstation, _studio] = four().await;
+    for node in [&laptop, &homeserver, &workstation] {
+        node.core.no_archive.store(true, Ordering::Relaxed);
+    }
+    let fleet = laptop.fleet();
+    let input = start(&format!("{STUDIO}/claude"), "count");
+    let session = fleet.start(input, &me()).await.unwrap().session;
+    let found = fleet.history(HistoryQuery::default(), &me()).await.unwrap();
+    let names: Vec<_> = found.entries.iter().map(|e| e.session.as_str()).collect();
+    assert_eq!(names, [session.as_str()]);
 }
 
 #[tokio::test]
@@ -523,6 +538,65 @@ async fn a_cut_in_the_middle_is_named_and_what_happened_meanwhile_arrives_once()
 }
 
 #[tokio::test]
+async fn what_happened_beyond_a_machine_that_restarts_arrives_once() {
+    let laptop = Node::new("laptop");
+    let mut homeserver = Node::new("homeserver");
+    let mut workstation = Node::new("workstation");
+    pair(&laptop, &mut homeserver, None).await;
+    pair(&homeserver, &mut workstation, None).await;
+    let agent = "homeserver/workstation/claude";
+    knows(&laptop, agent).await;
+    let input = start(agent, "before");
+    let session = laptop.fleet().start(input, &me()).await.unwrap().session;
+    let there = session.rsplit('/').next().unwrap().to_owned();
+    let told = |node: &Node, text: &str| {
+        let all = node.notes();
+        all.iter().filter(|(_, t)| t == text).count()
+    };
+    eventually("the first turn is told", || {
+        told(&laptop, "before: turn 1") == 1
+    })
+    .await;
+
+    homeserver.stop().await;
+    let core = &workstation.core;
+    core.send(&there, "meanwhile", sends(), &me())
+        .await
+        .unwrap();
+    homeserver.start_dialing();
+    eventually("homeserver is told", || {
+        told(&homeserver, "meanwhile: turn 2") == 1
+    })
+    .await;
+    homeserver.linked.listen();
+    eventually("the top is told", || {
+        told(&laptop, "meanwhile: turn 2") == 1
+    })
+    .await;
+    core.send(&there, "after", sends(), &me()).await.unwrap();
+    eventually("and of the next one", || {
+        told(&laptop, "after: turn 3") == 1
+    })
+    .await;
+    let all = ["before: turn 1", "meanwhile: turn 2", "after: turn 3"];
+    assert_eq!(all.map(|t| told(&laptop, t)), [1, 1, 1]);
+}
+
+#[tokio::test]
+async fn one_that_restarts_before_it_heard_anything_is_told_what_it_missed() {
+    let (mut main, mini) = two().await;
+    main.stop().await;
+    let input = start("claude", "missed");
+    mini.core.start(input, &me()).await.unwrap();
+    main.start();
+    let told = |node: &Node| {
+        let all = node.notes();
+        all.iter().filter(|(_, t)| t == "missed: turn 1").count()
+    };
+    eventually("it is told", || told(&main) == 1).await;
+}
+
+#[tokio::test]
 async fn a_machine_that_leaves_ends_what_goes_through_it() {
     let [laptop, _homeserver, workstation, studio] = four().await;
     let fleet = laptop.fleet();
@@ -671,11 +745,16 @@ async fn a_ring_made_at_the_same_moment_carries_nothing_until_it_is_opened() {
         path.push(names[0]);
         let agent = format!("{}/claude", path.join("/"));
         knows(&nodes[1], &agent).await;
-        let view = nodes[1]
-            .fleet()
-            .start(start(&agent, "count"), &me())
-            .await
-            .unwrap();
+        // Each of them has to hear that the ring is open, and refuses until then.
+        let began = Instant::now();
+        let view = loop {
+            let fleet = nodes[1].fleet();
+            match fleet.start(start(&agent, "count"), &me()).await {
+                Ok(view) => break view,
+                Err(e) => assert!(began.elapsed() < Duration::from_secs(5), "{e}"),
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
         assert_eq!(view.agent, agent);
         assert_eq!(nodes[0].core.names().len(), 1);
     }

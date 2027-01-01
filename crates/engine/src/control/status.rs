@@ -72,6 +72,7 @@ pub struct Status {
     pub dashboard_url: Option<String>,
     pub counts: Counts,
     pub sessions: Vec<StatusSession>,
+    /// At any depth, each after the one that controls it.
     pub machines: Vec<StatusMachine>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<StatusUpstream>,
@@ -103,12 +104,13 @@ impl Engine {
     }
 
     pub fn status(&self, core: &dyn Core, links: &dyn Links) -> Status {
-        let machines: Vec<StatusMachine> = links
-            .machines()
+        let below = links.machines();
+        let machines: Vec<StatusMachine> = all(&below)
             .into_iter()
             .map(|m| StatusMachine {
-                reason: (!m.reachable).then(|| m.reason.unwrap_or_else(|| "not answering".into())),
-                name: m.name,
+                reason: (!m.reachable)
+                    .then(|| m.reason.clone().unwrap_or_else(|| "not answering".into())),
+                name: m.name.clone(),
                 reachable: m.reachable,
             })
             .collect();
