@@ -52,6 +52,8 @@ config: --config, $SWITCHBOARD_CONFIG, or ~/.config/switchboard/config.toml"
 /// Exit status when another engine holds the state directory.
 /// For a person who ends the control of another switchboard.
 pub const DONE_STAYS_DONE: &str = "It had this account's access until now, so it could have copied keys, changed files or left something running: that is not undone.";
+/// The same, when this switchboard controls machines itself.
+pub const KEY_STAYS: &str = "The machines this one controls know it by a key that could have been copied too. If you no longer trust the other switchboard, remove them all here and add them again: that makes a new key.";
 pub const EXIT_STATE_TAKEN: u8 = 4;
 pub const EXIT_NOT_RUNNING: u8 = 3;
 const EXIT_USAGE: u8 = 2;

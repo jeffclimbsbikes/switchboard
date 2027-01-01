@@ -72,8 +72,11 @@ struct AddMachineView: View {
 
     @ViewBuilder private func connected(_ machine: Machine) -> some View {
         Label("This Mac now controls \(machine.name)", systemImage: "checkmark.circle.fill").font(.title3.bold()).foregroundStyle(.primary)
-        if let agents = machine.agents, !agents.isEmpty {
-            plain("Its agents: \(agents.joined(separator: ", "))")
+        if !machine.agents.isEmpty {
+            plain("Its agents: \(machine.agents.joined(separator: ", "))")
+        }
+        if !machine.below.isEmpty {
+            plain("Through it, this Mac also controls: \([machine].rows.dropFirst().map(\.machine.name).joined(separator: ", "))")
         }
         HStack {
             Spacer()
@@ -129,8 +132,10 @@ struct ControlMeView: View {
         .frame(width: 440, alignment: .leading)
     }
 
-    private var warningBox: some View {
-        Label(Self.warning, systemImage: "exclamationmark.shield.fill")
+    private var warningBox: some View { box(Self.warning) }
+
+    private func box(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.shield.fill")
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(11)
@@ -151,6 +156,10 @@ struct ControlMeView: View {
 
     @ViewBuilder private var idle: some View {
         title("Let another switchboard control this Mac")
+        if model.left {
+            plain("This Mac is no longer controlled. It does not undo what was already done here.")
+            if let warning = model.keyWarning { plain(warning) }
+        }
         note("It can then delegate work to the agents here. This Mac gets no control over it.")
         warningBox
         HStack {
@@ -216,7 +225,7 @@ struct ControlMeView: View {
             row("Account there", request.account)
             row("Calling from", request.from)
         }
-        warningBox
+        box(request.consent + "\n\nThey can run agents on this Mac as you, with everything your account can reach.")
         plain("Only allow it if you just typed this Mac’s code on \(request.name).")
         HStack {
             Spacer()
@@ -236,14 +245,88 @@ struct ControlMeView: View {
     @ViewBuilder private func controlled(_ upstream: Upstream) -> some View {
         title("\(upstream.name) controls this Mac")
         plain((upstream.owner.map { "\($0) can" } ?? "Its owner can") + " run agents on this Mac from \(upstream.name)."
+            + (upstream.above?.isEmpty == false ? " So can everyone above it." : "")
             + (upstream.connected ? "" : " It is not connected right now."))
+        if let reason = upstream.reason {
+            Label(reason, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.attention).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        ChainView(upstream: upstream)
         warningBox
-        plain("Stopping ends this from now on. It does not undo what was already done here.")
+        plain("Stopping ends this from now on, for everyone above this Mac. It does not undo what was already done here.")
+        if let warning = model.keyWarning { plain(warning) }
         HStack {
             Button("Stop Being Controlled", role: .destructive) { Task { await model.leave() } }.disabled(model.busy)
             Spacer()
             Button("Done", action: done).keyboardShortcut(.defaultAction)
         }
+    }
+}
+
+/// Who is above this Mac, from the top down: each controls the one under it.
+struct ChainView: View {
+    let upstream: Upstream
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let unknown = Chain.unknown(above: upstream.name, upstream.above) {
+                Text(unknown).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(Chain.links(name: upstream.name, owner: upstream.owner, above: upstream.above)) { link in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: link.controls == nil ? "laptopcomputer" : "arrow.turn.right.down")
+                        .frame(width: 16).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(link.name).fontWeight(link.controls == nil ? .semibold : .regular)
+                    if let owner = link.owner { Text(owner).font(.caption).foregroundStyle(.secondary) }
+                    Spacer(minLength: 8)
+                    if let controls = link.controls {
+                        Text("controls \(controls)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .padding(.leading, CGFloat(min(link.depth, 8)) * 12)
+                .help(link.name)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One machine in the tree: its name under its controller, whether it answers, and Remove when this Mac controls it directly.
+private struct MachineLine: View {
+    let row: MachineRow
+    var remove: () -> Void
+
+    private var machine: Machine { row.machine }
+
+    private var detail: String {
+        let state = machine.reachable ? "online" : machine.reason ?? "not reachable"
+        if let controller = row.controller { return "\(MachinePath.last(controller)) controls it · \(state)" }
+        return (machine.address.map { "\($0) · " } ?? "") + state
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(machine.reachable ? Color.green : .clear)
+                .overlay(Circle().strokeBorder(machine.reachable ? Color.green : Color.secondary, lineWidth: 1))
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(MachinePath.last(machine.name))
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .help("\(machine.name): \(detail)")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(machine.name), \(detail)")
+            Spacer(minLength: 8)
+            if row.controller == nil {
+                Button("Remove…", action: remove).accessibilityLabel("Remove \(machine.name)")
+            }
+        }
+        .padding(.leading, CGFloat(min(row.depth, 8)) * 16)
     }
 }
 
@@ -278,13 +361,8 @@ struct MachinesSettings: View {
                 if model.machines.isEmpty {
                     Text("No other machine.").foregroundStyle(.secondary)
                 }
-                ForEach(model.machines) { machine in
-                    LabeledContent {
-                        Button("Remove…") { removing = machine.name }
-                    } label: {
-                        Text(machine.name)
-                        Text("\(machine.address) · \(machine.reachable ? "online" : machine.reason ?? "not reachable")")
-                    }
+                ForEach(model.machines.rows) { row in
+                    MachineLine(row: row) { removing = row.machine.name }
                 }
                 Button("Control Another Machine…", action: controlAnother).disabled(!model.loaded)
             }
@@ -294,8 +372,9 @@ struct MachinesSettings: View {
                         Button("Stop…", action: beControlled)
                     } label: {
                         Text("\(upstream.name) controls this Mac")
-                        Text(upstream.connected ? "Connected" : "Not connected right now")
+                        Text(upstream.reason ?? (upstream.connected ? "Connected" : "Not connected right now"))
                     }
+                    ChainView(upstream: upstream)
                     others(of: upstream)
                 } else {
                     if let request = model.upstream.request {
@@ -303,9 +382,13 @@ struct MachinesSettings: View {
                             Button("Review…", action: beControlled)
                         } label: {
                             Text("\(request.name) asks to control this Mac")
+                            Text(request.consent)
                         }
                     } else {
                         Text("No other switchboard does.").foregroundStyle(.secondary)
+                        if model.left, let warning = model.keyWarning {
+                            Text(warning).font(.callout).foregroundStyle(.secondary)
+                        }
                         Button("Let Another Switchboard Control This Mac…", action: beControlled).disabled(!model.loaded)
                     }
                 }
@@ -318,7 +401,7 @@ struct MachinesSettings: View {
                 removing = nil
             }
         } message: {
-            Text("This Mac can no longer run agents there. Sessions already running there carry on.")
+            Text("This Mac can no longer run agents there, or on the machines it controls. Sessions already running there carry on.")
         }
     }
 }

@@ -31,6 +31,8 @@ struct MenuView: View {
                 separator
                 if let controlledBy = model.controlledBy {
                     footnote(controlledBy, "arrow.down.circle")
+                    ForEach(Array(model.higher.enumerated()), id: \.offset) { footnote($0.element, "arrow.turn.right.down") }
+                    if let loop = model.loop { footnote(loop, "exclamationmark.triangle", lines: nil) }
                 }
                 ForEach(model.machines, id: \.self) { footnote($0, "exclamationmark.triangle") }
             }
@@ -93,11 +95,13 @@ struct MenuView: View {
             .padding(.top, 4)
     }
 
-    private func footnote(_ text: String, _ symbol: String) -> some View {
+    private func footnote(_ text: String, _ symbol: String, lines: Int? = 2) -> some View {
         Label(text, systemImage: symbol)
             .font(.callout)
             .foregroundStyle(.secondary)
-            .lineLimit(2)
+            .lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(text)
             .padding(.horizontal, 10)
             .padding(.vertical, 2)
     }
@@ -105,6 +109,7 @@ struct MenuView: View {
     private func asking(_ request: ControlRequest) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(request.name) asks to control this Mac").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+            Text(request.consent).font(.callout).fixedSize(horizontal: false, vertical: true)
             Text("Nothing happens until you allow it.").font(.callout).foregroundStyle(.secondary)
             Button("Review…", action: actions.review).buttonStyle(.borderedProminent).controlSize(.small)
         }
