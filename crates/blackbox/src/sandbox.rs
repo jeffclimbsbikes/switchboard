@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use rustix::process::Signal;
 use serde_json::{Value, json};
 
-use crate::process::{Exit, Out, Proc, SPAWNING};
+use crate::process::{Exit, Out, Proc, SPAWNING, program};
 use crate::{Mcp, mcp_status, until};
 
 pub fn free_port() -> u16 {
@@ -124,6 +124,36 @@ impl Sandbox {
 
     /// `env` comes on top of `PATH` and `HOME`, which is all a program gets otherwise.
     pub fn spawn_with(&self, args: &[&str], env: &[(&str, &str)], input: Option<&str>) -> Proc {
+        self.spawn_program(program(), args, env, input)
+    }
+
+    /// The first `bytes` of the program under test, or all of it, as a file of its own.
+    pub fn copy_program(&self, name: &str, bytes: Option<u64>) -> PathBuf {
+        let (from, words) = program();
+        assert!(words.is_empty(), "SWITCHBOARD_BIN is not one file");
+        let to = self.root.join(name);
+        std::fs::create_dir_all(to.parent().expect("a parent")).expect("a directory");
+        let _spawning = SPAWNING.lock().unwrap_or_else(PoisonError::into_inner);
+        std::fs::copy(from, &to).expect("a copy");
+        if let Some(bytes) = bytes {
+            let file = std::fs::File::options().write(true).open(&to);
+            file.and_then(|f| f.set_len(bytes)).expect("a shorter copy");
+        }
+        to
+    }
+
+    /// Runs the program at this path instead of the one under test.
+    pub fn spawn_at(&self, program: &Path, args: &[&str], env: &[(&str, &str)]) -> Proc {
+        self.spawn_program((program.to_owned(), Vec::new()), args, env, None)
+    }
+
+    fn spawn_program(
+        &self,
+        program: (PathBuf, Vec<String>),
+        args: &[&str],
+        env: &[(&str, &str)],
+        input: Option<&str>,
+    ) -> Proc {
         let mut all = vec![
             (
                 "PATH".to_owned(),
@@ -136,7 +166,7 @@ impl Sandbox {
         ];
         all.extend(self.env.iter().cloned());
         all.extend(env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
-        let proc = Proc::spawn(args, &self.root, all, input.map(str::to_owned));
+        let proc = Proc::spawn(program, args, &self.root, all, input.map(str::to_owned));
         self.procs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

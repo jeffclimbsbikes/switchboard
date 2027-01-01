@@ -59,6 +59,10 @@ impl<T: Clone> Default for SingleFlight<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> SingleFlight<T> {
+    pub(crate) fn is_running(&self) -> bool {
+        locked(&self.0).as_ref().is_some_and(|f| f.peek().is_none())
+    }
+
     pub(crate) fn join<F: Future<Output = T> + Send + 'static>(
         &self,
         make: impl FnOnce() -> F,

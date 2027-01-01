@@ -574,6 +574,10 @@ impl ArchiveService {
         self.timer.stop();
     }
 
+    pub fn is_running(&self) -> bool {
+        self.running.is_running()
+    }
+
     pub async fn run(&self, dry_run: bool) -> ArchiveRun {
         if dry_run {
             let sessions = self

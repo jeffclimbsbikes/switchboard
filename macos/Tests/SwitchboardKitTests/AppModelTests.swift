@@ -230,6 +230,21 @@ struct AppModelTests {
         #expect(restarts(new) == 0)
     }
 
+    @Test func leavesAnEngineAloneThatIsNewerThanTheApp() async throws {
+        let harness = try Harness()
+        try harness.writeConfig()
+        harness.engine.registration = .on
+        let newer = engine(at: harness.socket, version: "1.10.0")
+        defer { newer.stop() }
+        let model = try harness.model(appVersion: "1.9.0")
+        defer { model.stop() }
+        await model.start()
+        try await until { model.engineVersion == "1.10.0" }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(restarts(newer) == 0)
+        #expect(!model.updating)
+    }
+
     @Test func neverRestartsAnEngineItDoesNotOwn() async throws {
         let harness = try Harness()
         try harness.writeConfig()
