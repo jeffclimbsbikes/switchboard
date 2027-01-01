@@ -18,8 +18,8 @@ use super::server::{Limits, Server, ServerOptions};
 use super::store::{self, Peer, Role};
 use super::tls::Expect;
 use super::wire::{
-    Address, Decision, NOT_OPEN, PAIR_LIMIT, PairAnswer, PairProof, PairState, SLOW_DOWN,
-    WRONG_CODE, Who, good_id, machine_name, quoted, segment,
+    Address, Decision, Introduction, NOT_OPEN, PAIR_LIMIT, PairAnswer, PairProof, PairState,
+    SLOW_DOWN, WRONG_CODE, Who, good_id, machine_name, quoted, segment,
 };
 use super::{Added, Invitation, Links, Machine, Notify, PickName, UpstreamState};
 use crate::api::{Accounts, Core, Error, ErrorCode, Program, Result};
@@ -43,7 +43,7 @@ pub struct LinkOptions {
     pub account: String,
     pub state_dir: PathBuf,
     pub db: Db,
-    /// This machine only: what a main switchboard gets to use, and what the fleet wraps.
+    /// This machine only: what the fleet wraps, and with the machines below what a main switchboard gets.
     pub core: Arc<dyn Core>,
     pub accounts: Arc<dyn Accounts>,
     pub max_wait: Duration,
@@ -101,26 +101,28 @@ impl Linked {
         store::migrate(&o.db.lock())?;
         let dir = o.state_dir.join("link");
         let keys = Arc::new(Keys::new(dir.clone()));
-        let fleet = Fleet::new(FleetOptions {
-            local: o.core.clone(),
-            accounts: o.accounts.clone(),
-            max_wait: o.max_wait,
-            pick_name: o.pick_name,
-            notify: o.notify,
-            archive: o.archive,
-            programs: o.programs,
-        });
         let me = Who {
             name: o.config.name.clone(),
             owner: o.owner,
             account: o.account,
         };
+        let fleet = Fleet::new(FleetOptions {
+            local: o.core.clone(),
+            accounts: o.accounts.clone(),
+            max_wait: o.max_wait,
+            pick_name: o.pick_name,
+            notify: o.notify.clone(),
+            archive: o.archive,
+            programs: o.programs,
+            me: me.clone(),
+            keys: keys.clone(),
+        });
         let server = Server::new(ServerOptions {
             config: o.config,
             keys: keys.clone(),
             db: o.db.clone(),
-            core: o.core,
-            accounts: o.accounts,
+            fleet: fleet.offered(),
+            notify: o.notify,
             limits: o.times.limits.clone(),
             times: o.times.pairing,
         })?;
@@ -153,7 +155,7 @@ impl Linked {
         self.fleet.settled(self.times.remote.probe).await;
     }
 
-    /// Waits for the main switchboard, if there is one, also in the background.
+    /// Waits for the main switchboard, if there is one, also in the background. Only after `dial`.
     pub fn listen(&self) {
         self.server.open();
     }
@@ -307,7 +309,7 @@ impl Linked {
             Ok(remote) => {
                 remote.settled(self.times.client.connect).await;
                 Added::Connected {
-                    machine: remote.machine(),
+                    machine: self.fleet.machine(&remote),
                 }
             }
             Err(e) => {
@@ -405,6 +407,12 @@ impl Links for Linked {
         if machine == mine {
             return Err(bad(format!("{address} is this switchboard itself.")));
         }
+        let above = self.server.above();
+        if above.iter().any(|l| l.key() == Some(machine)) {
+            return Err(bad(format!(
+                "{address} is above this switchboard: it already controls this one, directly or through others. Controlling it would make a loop."
+            )));
+        }
         if let Some(known) = self.fleet.remotes().iter().find(|r| r.key == machine) {
             return Err(Error::new(
                 ErrorCode::NameTaken,
@@ -441,7 +449,8 @@ impl Links for Linked {
 
         let adding = self.reserve(&answer, name.clone(), machine, mine)?;
         let path = format!("pair/{}", segment(&adding.id));
-        let introduced = match Call::post(&path, &me) {
+        let introduction = Introduction { who: me, above };
+        let introduced = match Call::post(&path, &introduction) {
             Ok(call) => client.call::<PairState>(call.up_to(PAIR_LIMIT)).await,
             Err(e) => Err(e),
         };
@@ -483,7 +492,7 @@ impl Links for Linked {
                 machine: self
                     .fleet
                     .remote(&machine.name)
-                    .map_or(machine, |r| r.machine()),
+                    .map_or(machine, |r| self.fleet.machine(&r)),
             },
             Some(refused) => refused,
         })
@@ -501,6 +510,11 @@ impl Links for Linked {
         self.fleet.remove(&remote).await;
         let client = remote.client.clone();
         let name = remote.name.clone();
+        // Before this answers, so that what comes next has the new key. The goodbye still goes out with the old one.
+        let idle = self.adding().iter().all(|a| a.outcome.borrow().is_some());
+        if idle {
+            self.server.machine_removed();
+        }
         // Its own list of who controls it is on the machine; it can only be told when it is there.
         let goodbye = async move {
             let call = Call::delete("me");

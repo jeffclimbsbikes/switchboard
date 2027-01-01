@@ -1,7 +1,7 @@
 //! One machine as the main switchboard knows it: what it last said, whether it answers, and the task that keeps
 //! both up to date. Everything a machine says is checked here and only ever counts for that machine.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,14 +17,16 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::{Call, CallError, Client, EventStream, Trouble};
 use super::events::parse_id;
-use super::keys::{KeyHash, write_private};
+use super::keys::{KeyHash, Keys, write_private};
 use super::names::{Names, OwnNames};
 use super::pace::Pace;
 use super::roster::Roster;
 use super::wire::{
-    Entry, Hello, List, PAIR_LIMIT, PROTOCOL, UsageAnswer, good_id, plain_text, quoted, shorten,
+    AboveBody, Below, CALLER_LIMIT, Entry, Hello, Link, List, PAIR_LIMIT, PROTOCOL, UsageAnswer,
+    Who, cut_circle, fits, good_path, plain_text, quoted, shorten,
 };
-use super::{Machine, Notice, Notify as NotifyFn};
+use super::within;
+use super::{Notice, Notify as NotifyFn};
 use crate::api::{Account, Error, ErrorCode, Program, SessionChange};
 use crate::types::{AgentInfo, DashboardSession, SessionState, SessionView, WorkspaceInfo};
 
@@ -72,6 +74,24 @@ pub struct Row {
     touched: u64,
 }
 
+/// Why nothing goes over a link that closes a ring.
+pub const LOOPED: &str = "a loop: it also controls this switchboard, directly or through others; nothing is passed on until one of them lets go";
+
+/// Who is above this switchboard as far as links that are up say, nearest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chain {
+    pub links: Vec<Link>,
+    /// There may be more above the last one.
+    pub partial: bool,
+}
+
+impl Chain {
+    pub fn has(&self, key: KeyHash) -> bool {
+        let key = key.to_string();
+        self.links.iter().any(|l| l.key_hash == key)
+    }
+}
+
 #[derive(Default)]
 pub struct View {
     pub up: bool,
@@ -82,7 +102,13 @@ pub struct View {
     pub workspaces: Vec<WorkspaceInfo>,
     pub sessions: Vec<Row>,
     pub accounts: Vec<Account>,
+    /// The machines below this one.
+    pub below: Vec<Below>,
+    /// It no longer lets this switchboard in, so nothing of it is passed further up.
+    pub gone: bool,
     pub usage: UsageAnswer,
+    /// Something other than sessions changed there: read everything soon.
+    all_due: bool,
     last_event: Option<String>,
     clock: u64,
     /// When to read the sessions again.
@@ -120,6 +146,10 @@ struct Saved {
     last_event: Option<String>,
     #[serde(default)]
     plain: Vec<String>,
+    #[serde(default)]
+    below: List<Below>,
+    #[serde(default)]
+    gone: bool,
 }
 
 /// Which machine a session name without a machine in front belongs to. The first to use a name keeps it as long
@@ -163,7 +193,16 @@ impl PlainNames {
 /// What all machines share.
 pub struct Outlet {
     pub plain: PlainNames,
+    /// Session changes as this switchboard's own front ends name them.
     pub changes: broadcast::Sender<SessionChange>,
+    /// The same as the one above is told them: anything from further down under its full name.
+    pub offered: broadcast::Sender<SessionChange>,
+    /// Bumped when what is offered changed in more than a session: the one above reads everything again.
+    pub shape: watch::Sender<u64>,
+    /// Who is above, set by the side that is controlled.
+    pub above: watch::Sender<Chain>,
+    pub me: Who,
+    pub keys: Arc<Keys>,
     pub notify: NotifyFn,
     pub own: OwnNames,
     /// The programs that may use this switchboard.
@@ -218,11 +257,10 @@ pub struct Remote {
 }
 
 pub fn unreachable(name: &str) -> Error {
-    Error::new(
+    Error::about(
         ErrorCode::Unreachable,
-        format!(
-            "{name} is not answering; its sessions keep running there and come back when it does."
-        ),
+        name,
+        " is not answering; its sessions keep running there and come back when it does.",
     )
 }
 
@@ -243,7 +281,10 @@ impl Entry for AgentInfo {
         if let Some(text) = &mut self.description {
             cut(text, 2_000);
         }
-        good_id(&self.id).then_some(self)
+        if self.workspace.as_deref().is_some_and(|w| !good_path(w)) {
+            self.workspace = None;
+        }
+        good_path(&self.id).then_some(self)
     }
 }
 
@@ -259,7 +300,7 @@ impl Entry for WorkspaceInfo {
         if let Some(text) = &mut self.description {
             cut(text, 2_000);
         }
-        good_id(&self.id).then_some(self)
+        good_path(&self.id).then_some(self)
     }
 }
 
@@ -278,7 +319,7 @@ impl Entry for DashboardSession {
         if let Some(line) = &mut self.last_activity {
             cut(line, 2_000);
         }
-        let good = good_id(&self.name) && good_id(&self.agent) && good_id(&self.workspace);
+        let good = good_path(&self.name) && good_path(&self.agent) && good_path(&self.workspace);
         good.then_some(self)
     }
 }
@@ -290,8 +331,10 @@ impl Entry for Account {
         &self.id
     }
 
-    fn checked(self) -> Option<Self> {
-        good_id(&self.id).then_some(self)
+    fn checked(mut self) -> Option<Self> {
+        self.agents.retain(|a| good_path(a));
+        self.agents.truncate(AgentInfo::MOST);
+        good_path(&self.id).then_some(self)
     }
 }
 
@@ -331,16 +374,14 @@ impl Remote {
         locked(&self.view)
     }
 
-    pub fn machine(&self) -> Machine {
-        let view = self.view();
-        Machine {
-            name: self.name.clone(),
-            address: self.client.address.to_string(),
-            reachable: view.up,
-            reason: view.reason.clone().filter(|_| !view.up),
-            version: view.version.clone(),
-            agents: view.agents.iter().map(|a| self.inside(&a.id)).collect(),
-        }
+    /// Whether it is also above this switchboard, so that using it would go in a circle.
+    pub fn ringed(&self) -> bool {
+        self.outlet.above.borrow().has(self.key)
+    }
+
+    /// Whether something it calls `id` can be called by a name here.
+    fn fits(&self, id: &str) -> bool {
+        fits(&self.name, id)
     }
 
     /// `claude` there is `mini/claude` here.
@@ -348,29 +389,34 @@ impl Remote {
         format!("{}/{id}", self.name)
     }
 
-    /// What a session there is called here, next to this machine's `own` ones.
-    pub fn shown(&self, session: &str, own: &Names) -> String {
-        if self.outlet.plain.holder(session) == Some(self.key) && !own.contains(session) {
-            session.to_owned()
-        } else {
-            self.inside(session)
+    /// What a session there is called here, next to this machine's `own` ones. Without those it is what the one
+    /// above is told, which never changes: the full name.
+    pub fn shown(&self, session: &str, own: Option<&Names>) -> String {
+        let plain = own.is_some_and(|own| {
+            self.outlet.plain.holder(session) == Some(self.key) && !own.contains(session)
+        });
+        match plain {
+            true => session.to_owned(),
+            false => self.inside(session),
         }
     }
 
     /// The owner of a session with that agent and workspace there, as one of the callers here. A program from here
     /// gets back what it started, but only with an agent and in a workspace it may use. Programs of that machine
-    /// itself are never mistaken for one from here.
+    /// itself are never mistaken for one from here. `main/…` of `main/…` is a program from above that was passed
+    /// down: whether it may use this is for the switchboard that has it in its config.
     pub fn owner(&self, owner: &str, agent: &str, workspace: &str) -> String {
         let Some(program) = owner.strip_prefix("program:") else {
             return shorten(owner, 254).into_owned();
         };
         let ours = program.strip_prefix("main/").filter(|ours| {
             let known = self.outlet.programs.iter().find(|p| p.name == *ours);
-            known.is_some_and(|p| p.may_use(&self.inside(agent), &self.inside(workspace)))
+            ours.starts_with("main/")
+                || known.is_some_and(|p| p.may_use(&self.inside(agent), &self.inside(workspace)))
         });
         match ours {
-            Some(ours) => format!("program:{ours}"),
-            None => format!("program:{}/{}", self.name, shorten(program, 254)),
+            Some(ours) => format!("program:{}", shorten(ours, CALLER_LIMIT)),
+            None => format!("program:{}/{}", self.name, shorten(program, CALLER_LIMIT)),
         }
     }
 
@@ -383,13 +429,14 @@ impl Remote {
             return;
         };
         let mut view = self.view();
-        view.agents = saved.agents.0;
-        view.workspaces = saved.workspaces.0;
-        view.accounts = saved.accounts.0;
+        view.agents = self.fitting(saved.agents.0);
+        view.workspaces = self.fitting(saved.workspaces.0);
+        view.accounts = self.fitting(saved.accounts.0);
+        view.below = self.fitting(saved.below.0);
+        view.gone = saved.gone;
         view.last_event = saved.last_event;
-        view.sessions = saved
-            .sessions
-            .0
+        view.sessions = self
+            .fitting(saved.sessions.0)
             .into_iter()
             .map(|it| Row { it, touched: 0 })
             .collect();
@@ -406,6 +453,8 @@ impl Remote {
                 "workspaces": view.workspaces,
                 "sessions": sessions,
                 "accounts": view.accounts,
+                "below": view.below,
+                "gone": view.gone,
                 "last_event": view.last_event,
                 "plain": plain,
             });
@@ -427,6 +476,12 @@ impl Remote {
         if let Err(e) = write_private(&self.cache, &bytes) {
             tracing::warn!("{e:#}");
         }
+    }
+
+    /// Leaves out what cannot be called by a name here.
+    fn fitting<T: Entry>(&self, mut list: Vec<T>) -> Vec<T> {
+        list.retain(|entry| self.fits(entry.id()));
+        list
     }
 
     /// Only after `run` has ended, or it could be written again.
@@ -484,7 +539,7 @@ impl Remote {
             Ok(stream) => tokio::select! {
                 trouble = self.listen(stream) => trouble,
                 trouble = self.keep_fresh() => trouble,
-                never = self.tell_others() => match never {},
+                never = self.tell_above() => match never {},
             },
             Err(CallError::Trouble(trouble)) => trouble,
             Err(CallError::Refused { error, .. }) => Trouble::Garbled(quoted(&error.message)),
@@ -502,6 +557,7 @@ impl Remote {
                 Ok(event) => match event.kind.as_str() {
                     "session" => self.heard(event.id.as_deref(), &event.data),
                     "resync" => self.read_soon(Duration::ZERO),
+                    "changed" => self.read_all_soon(),
                     "removed" => return Trouble::NotPaired,
                     _ => {}
                 },
@@ -512,7 +568,12 @@ impl Remote {
 
     async fn keep_fresh(&self) -> Trouble {
         let mut everything = Instant::now();
+        let mut last_all = Instant::now();
         loop {
+            if std::mem::take(&mut self.view().all_due) {
+                // However often it says so, once in a while is enough.
+                everything = everything.min(last_all + self.times.settle);
+            }
             let due = self.view().due;
             let next = due.map_or(everything, |d| d.min(everything));
             tokio::select! {
@@ -528,7 +589,8 @@ impl Remote {
                 return trouble;
             }
             if all {
-                everything = Instant::now() + self.times.refresh;
+                last_all = Instant::now();
+                everything = last_all + self.times.refresh;
                 self.up();
             }
             // A flood of changes must not become a flood of requests.
@@ -536,20 +598,28 @@ impl Remote {
         }
     }
 
-    /// Tells the machine which others there are, and again after every change.
-    async fn tell_others(&self) -> Infallible {
+    /// Tells the machine which others there are and who is above it, and again after every change.
+    async fn tell_above(&self) -> Infallible {
         let mut others = self.outlet.roster.follow(self.key);
+        let mut above = self.outlet.above.subscribe();
         let mut told = None;
         loop {
-            let now = others.now();
+            let chain = above.borrow_and_update().clone();
+            let now = (others.now(), self.chain_below(&chain), chain.partial);
             if told.as_ref() != Some(&now) {
-                let said = match Call::post("others", &now) {
+                let (list, above_it, partial) = now.clone();
+                let body = AboveBody {
+                    others: List(list),
+                    above: above_it,
+                    partial,
+                };
+                let said = match Call::post("above", &body) {
                     Ok(call) => self.client.call::<IgnoredAny>(call.up_to(PAIR_LIMIT)).await,
                     Err(e) => Err(e),
                 };
                 match said {
                     Ok(_) => told = Some(now),
-                    Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow)) => {
+                    Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow | Trouble::Lost)) => {
                         sleep(self.times.settle).await;
                         continue;
                     }
@@ -559,8 +629,25 @@ impl Remote {
                 // A machine that comes and goes all the time must not keep the others busy.
                 sleep(self.times.settle).await;
             }
-            others.changed().await;
+            tokio::select! {
+                () = others.changed() => {}
+                Ok(()) = above.changed() => {}
+            }
         }
+    }
+
+    /// This switchboard and everyone above it.
+    fn chain_below(&self, above: &Chain) -> Vec<Link> {
+        let Ok(mine) = self.outlet.keys.get() else {
+            return Vec::new();
+        };
+        let me = Link::new(&self.outlet.me, mine.hash());
+        cut_circle([me].into_iter().chain(above.links.iter().cloned()))
+    }
+
+    fn read_all_soon(&self) {
+        self.view().all_due = true;
+        self.read_again.notify_one();
     }
 
     pub fn read_soon(&self, after: Duration) {
@@ -575,19 +662,27 @@ impl Remote {
 
     async fn read_everything(&self) -> Result<(), CallError> {
         let client = &self.client;
-        let (agents, workspaces, accounts, usage, sessions) = tokio::join!(
+        let (agents, workspaces, accounts, usage, below, sessions) = tokio::join!(
             // With hundreds of models each, agents take the most room.
             client.call::<List<AgentInfo>>(Call::get("agents").up_to(4 * MB)),
             client.call::<List<WorkspaceInfo>>(Call::get("workspaces").up_to(MB)),
             client.call::<List<Account>>(Call::get("accounts").up_to(MB)),
             client.call::<UsageAnswer>(Call::get("usage").up_to(4 * MB)),
+            client.call::<List<Below>>(Call::get("machines").up_to(MB)),
             self.read_sessions(),
         );
         {
+            let (agents, workspaces) = (self.fitting(agents?.0), self.fitting(workspaces?.0));
+            let (accounts, below) = (self.fitting(accounts?.0), self.fitting(below?.0));
             let mut view = self.view();
-            view.agents = agents?.0;
-            view.workspaces = workspaces?.0;
-            view.accounts = accounts?.0;
+            let same = view.agents == agents
+                && view.workspaces == workspaces
+                && view.accounts == accounts
+                && view.below == below;
+            view.agents = agents;
+            view.workspaces = workspaces;
+            view.accounts = accounts;
+            view.below = below;
             // Numbers for show: one that cannot be read is no reason to do without the machine.
             view.usage = match usage {
                 Err(CallError::Trouble(t)) if !matches!(t, Trouble::Garbled(_)) => {
@@ -595,6 +690,11 @@ impl Remote {
                 }
                 usage => usage.unwrap_or_default(),
             };
+            view.usage.below.0.retain(|h| self.fits(&h.machine));
+            drop(view);
+            if !same {
+                self.reshaped();
+            }
         }
         sessions?;
         self.save();
@@ -608,7 +708,7 @@ impl Remote {
             view.clock
         };
         let list: List<DashboardSession> = self.client.call(Call::get("sessions")).await?;
-        let urgent = self.apply(clock, list.0);
+        let urgent = self.apply(clock, self.fitting(list.0));
         if urgent {
             self.save();
         }
@@ -617,8 +717,9 @@ impl Remote {
 
     /// Takes over a list that was asked for at `clock`; what became known since then is newer than the list.
     fn apply(&self, clock: u64, list: Vec<DashboardSession>) -> bool {
-        let held = {
+        let (held, same) = {
             let mut view = self.view();
+            let had: BTreeSet<String> = view.sessions.iter().map(|r| r.it.name.clone()).collect();
             let mut before: HashMap<String, Row> = view
                 .sessions
                 .drain(..)
@@ -640,9 +741,16 @@ impl Remote {
             view.sessions = rows;
             let names = view.sessions.iter().map(|r| r.it.name.as_str()).collect();
             self.outlet.plain.keep(self.key, &names);
+            // Only a machine's own sessions can go by their plain names.
+            new.retain(|name| !name.contains('/'));
             self.outlet.plain.claim(self.key, new);
-            std::mem::take(&mut view.held)
+            let same = had.len() == view.sessions.len()
+                && view.sessions.iter().all(|r| had.contains(&r.it.name));
+            (std::mem::take(&mut view.held), same)
         };
+        if !same {
+            self.reshaped();
+        }
         let urgent = held.iter().any(|c| c.attention.is_some());
         self.pass_on(held);
         urgent
@@ -653,6 +761,7 @@ impl Remote {
             let mut view = self.view();
             view.reason = None;
             view.trouble = None;
+            view.gone = false;
             std::mem::replace(&mut view.up, true)
         };
         if !was {
@@ -660,11 +769,15 @@ impl Remote {
             self.status.send_modify(|(up, _)| *up = true);
             self.outlet.roster.online(self.key, true);
             self.tell_all();
+            self.reshaped();
         }
     }
 
     fn down(&self, trouble: Trouble) {
         let reason = trouble.to_string();
+        if matches!(trouble, Trouble::NotPaired | Trouble::WrongKey) {
+            self.cut_off();
+        }
         let (was, new) = {
             let mut view = self.view();
             view.trouble = Some(trouble);
@@ -682,7 +795,32 @@ impl Remote {
         if was {
             self.outlet.roster.online(self.key, false);
             self.tell_all();
+            self.reshaped();
         }
+    }
+
+    /// It ended this switchboard's control: everything beyond it is forgotten, and it offers nothing further up.
+    fn cut_off(&self) {
+        {
+            let mut view = self.view();
+            if std::mem::replace(&mut view.gone, true) {
+                return;
+            }
+            view.below.clear();
+            view.usage.below.0.clear();
+            view.agents.retain(|a| !a.id.contains('/'));
+            view.workspaces.retain(|w| !w.id.contains('/'));
+            view.accounts.retain(|a| !a.id.contains('/'));
+            view.sessions.retain(|r| !r.it.name.contains('/'));
+            let names = view.sessions.iter().map(|r| r.it.name.as_str()).collect();
+            self.outlet.plain.keep(self.key, &names);
+        }
+        self.reshaped();
+        self.save();
+    }
+
+    fn reshaped(&self) {
+        self.outlet.shape.send_modify(|n| *n += 1);
     }
 
     /// Whether it answers has changed, which shows on each of its open sessions.
@@ -717,7 +855,10 @@ impl Remote {
         let Ok(mut change) = serde_json::from_str::<SessionChange>(data) else {
             return;
         };
-        if !good_id(&change.name) || change.updated_at.parse::<Timestamp>().is_err() {
+        if !good_path(&change.name)
+            || !self.fits(&change.name)
+            || change.updated_at.parse::<Timestamp>().is_err()
+        {
             return;
         }
         if let Some(attention) = &mut change.attention {
@@ -792,7 +933,12 @@ impl Remote {
                 let row = view.row(&change.name)?;
                 Some(self.owner(owner, &row.agent, &row.workspace))
             });
-            let name = self.shown(&change.name, &own);
+            let name = self.shown(&change.name, Some(&own));
+            let _ = self.outlet.offered.send(SessionChange {
+                owner: owner.clone(),
+                name: self.inside(&change.name),
+                ..change.clone()
+            });
             if let Some(attention) = &change.attention {
                 (self.outlet.notify)(Notice {
                     session: name.clone(),
@@ -809,20 +955,27 @@ impl Remote {
 
     // ---- calls ---------------------------------------------------------------------------------------------
 
+    fn about(&self, rest: impl std::fmt::Display) -> Error {
+        Error::about(ErrorCode::Unreachable, &self.name, rest)
+    }
+
     fn removed(&self) -> Error {
-        Error::new(
-            ErrorCode::Unreachable,
-            format!("{} is no longer controlled from here.", self.name),
-        )
+        self.about(" is no longer controlled from here.")
+    }
+
+    fn late(&self) -> Error {
+        self.about(" was not asked: there was no time left.")
     }
 
     /// What to say to someone who wants something from this machine while it cannot be used.
     pub fn away(&self) -> Error {
+        if self.ringed() {
+            return self.about(format_args!(" cannot be used: {LOOPED}."));
+        }
         match &self.view().trouble {
-            Some(t @ (Trouble::WrongKey | Trouble::NotPaired | Trouble::Garbled(_))) => Error::new(
-                ErrorCode::Unreachable,
-                format!("{} cannot be used: {t}.", self.name),
-            ),
+            Some(t @ (Trouble::WrongKey | Trouble::NotPaired | Trouble::Garbled(_))) => {
+                self.about(format_args!(" cannot be used: {t}."))
+            }
             _ => unreachable(&self.name),
         }
     }
@@ -843,42 +996,70 @@ impl Remote {
         }
         self.dial_now.notify_waiters();
         let settled = status.wait_for(|(up, now)| *up || *now != failed);
-        match timeout(self.times.probe, settled).await {
+        let probe = within::left().map_or(self.times.probe, |left| left.min(self.times.probe));
+        match timeout(probe, settled).await {
             Ok(Ok(status)) if status.0 => Ok(()),
             _ => Err(self.away()),
         }
     }
 
+    /// Asks the machine once. A request that went out is never sent again, whatever becomes of the answer.
     pub async fn ask<T: DeserializeOwned>(&self, call: Call<'_>) -> Result<T, CallError> {
         let failed = |error: Error| CallError::Refused {
             code: String::new(),
             error,
         };
+        if self.ringed() {
+            return Err(failed(self.away()));
+        }
+        let changes = call.changes();
         let work = async {
             self.ready().await.map_err(failed)?;
-            self.client.call(call).await
+            let own = call.time().unwrap_or(self.client.times.call);
+            let time = within::cap(own).ok_or_else(|| failed(self.late()))?;
+            let answer = self.client.call(call.within(time)).await;
+            answer.map_err(|e| self.further_up(e))
         };
         let answer = tokio::select! {
             biased;
             () = self.cancel.cancelled() => return Err(failed(self.removed())),
             answer = work => answer,
         };
+        let maybe = "; what you asked for may still happen there.";
         match answer {
-            Err(CallError::Trouble(Trouble::Slow)) => Err(failed(Error::new(
-                ErrorCode::Unreachable,
-                format!(
-                    "{} did not answer in time; what you asked for may still happen there.",
-                    self.name
-                ),
-            ))),
-            Err(CallError::Trouble(Trouble::Garbled(what))) => Err(failed(Error::new(
-                ErrorCode::Unreachable,
-                format!("{} sent something unexpected ({what}).", self.name),
-            ))),
-            Err(CallError::Trouble(_)) => {
+            Err(CallError::Trouble(Trouble::Slow)) => Err(failed(
+                self.about(format_args!(" did not answer in time{maybe}")),
+            )),
+            Err(CallError::Trouble(Trouble::Garbled(what))) => Err(failed(
+                self.about(format_args!(" sent something unexpected ({what}).")),
+            )),
+            Err(CallError::Trouble(trouble)) => {
                 // One call that failed is no reason to hang up; the next one will tell.
                 self.read_soon(self.times.settle);
-                Err(failed(self.away()))
+                Err(failed(match trouble {
+                    Trouble::Lost if changes => {
+                        self.about(format_args!(" broke off before answering{maybe}"))
+                    }
+                    _ => self.away(),
+                }))
+            }
+            other => other,
+        }
+    }
+
+    /// An error about something beyond the machine names it from here.
+    fn further_up(&self, error: CallError) -> CallError {
+        match error {
+            CallError::Refused { mut error, code } => {
+                if let Some(at) = error.at.take() {
+                    let rest = &error.message[at.len()..];
+                    let full = match at.is_empty() {
+                        true => self.name.clone(),
+                        false => self.inside(&at),
+                    };
+                    error = Error::about(error.code, &full, rest);
+                }
+                CallError::Refused { error, code }
             }
             other => other,
         }
@@ -919,7 +1100,9 @@ impl Remote {
         let mut view = self.view();
         view.clock += 1;
         let touched = view.clock;
-        self.outlet.plain.claim(self.key, [row.name.clone()]);
+        if !row.name.contains('/') {
+            self.outlet.plain.claim(self.key, [row.name.clone()]);
+        }
         view.sessions.retain(|r| r.it.name != row.name);
         view.sessions.push(Row { it: row, touched });
         drop(view);

@@ -22,6 +22,8 @@ pub enum Event {
     Resync,
     /// This machine is no longer controlled by whoever is listening.
     Removed,
+    /// Its agents, workspaces, accounts or the machines below changed: read everything again.
+    Changed,
 }
 
 struct Inner {
@@ -113,6 +115,12 @@ impl Events {
         inner.n += 1;
         inner.lost = inner.n;
         let _ = self.out.send(Event::Resync);
+    }
+
+    /// Not kept: whoever connects anew reads everything anyway.
+    pub fn changed(&self) {
+        let _inner = self.lock();
+        let _ = self.out.send(Event::Changed);
     }
 
     pub fn removed(&self) {

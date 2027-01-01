@@ -326,11 +326,12 @@ impl StubLinks {
 pub fn machine(name: &str, reachable: bool) -> Machine {
     Machine {
         name: name.into(),
-        address: format!("{name}.example.com:8788"),
+        address: Some(format!("{name}.example.com:8788")),
         reachable,
         reason: (!reachable).then(|| "connection refused".into()),
         version: Some("1.0.0".into()),
         agents: vec![format!("{name}/claude")],
+        below: Vec::new(),
     }
 }
 

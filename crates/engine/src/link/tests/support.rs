@@ -95,7 +95,7 @@ pub fn agent(id: &str, workspace: Option<&str>, default: bool) -> AgentInfo {
     }
 }
 
-fn workspace(id: &str, default: bool) -> WorkspaceInfo {
+pub fn workspace(id: &str, default: bool) -> WorkspaceInfo {
     WorkspaceInfo {
         id: id.into(),
         path: format!("/work/{id}"),
@@ -680,8 +680,20 @@ impl Node {
             programs: vec![
                 allowed(
                     "ci",
-                    &["claude", "good/claude", "mini/claude"],
-                    &["dev", "good/dev", "mini/dev"],
+                    &[
+                        "claude",
+                        "good/claude",
+                        "mini/claude",
+                        "studio/claude",
+                        "homeserver/workstation/studio/claude",
+                    ],
+                    &[
+                        "dev",
+                        "good/dev",
+                        "mini/dev",
+                        "studio/dev",
+                        "homeserver/workstation/studio/dev",
+                    ],
                 ),
                 allowed("bot", &["evil/claude"], &["evil/dev"]),
             ],

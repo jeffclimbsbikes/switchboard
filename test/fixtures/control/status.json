@@ -39,12 +39,13 @@
   "upstream": { "name": "laptop", "owner": "alex@example.com", "connected": true, "others": [
     { "name": "office", "online": true },
     { "name": "studio", "online": false }
-  ] },
+  ], "above": [{ "name": "desk", "owner": "alex@example.com", "account": "alex" }] },
   "request": {
     "id": "f3a9",
     "name": "office",
     "owner": "sam@example.com",
     "account": "sam",
-    "from": "192.0.2.7"
+    "from": "192.0.2.7",
+    "above": [{ "name": "desk", "owner": "alex@example.com", "account": "alex" }]
   }
 }

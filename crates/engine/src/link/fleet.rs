@@ -1,5 +1,10 @@
-//! This machine and the ones below it as one [`Core`]. A call goes to the machine its agent or session is on;
-//! without machines everything goes straight to the local one.
+//! This machine and the ones below it as one [`Core`]. A call goes to the machine its agent or session is on:
+//! the first part of the name says which, and the rest is passed on. Without machines everything goes straight to
+//! the local one.
+//!
+//! There are two views of it. This switchboard's own front ends see a session of a machine under its plain name
+//! where that is free. The switchboard above sees [`Fleet::offered`], where what is further down always has its
+//! full name, which leads to the same session for good.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -9,19 +14,21 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use jiff::Timestamp;
-use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::client::{Call, CallError};
-use super::keys::KeyHash;
+use super::keys::{KeyHash, Keys};
 use super::names::{Names, OwnNames};
-use super::remote::{Outlet, PlainNames, Remote, unreachable};
+use super::remote::{Chain, LOOPED, Outlet, PlainNames, Remote, unreachable};
 use super::roster::Roster;
 use super::wire::{
-    CodeBody, ModelBody, RespondBody, SendBody, StopBody, good_id, segment, shorten,
+    Below, CodeBody, Entry, Hint, ModelBody, RespondBody, SendBody, StopBody, Who, fits, good_path,
+    quoted, segment, shorten,
 };
+use super::within;
 use super::{Machine, Notify, PickName};
 use crate::api::{
     Account, AccountError, AccountErrorCode, AccountInfo, AccountResult, AccountStatus, Accounts,
@@ -37,6 +44,10 @@ use crate::types::{
 const START_ATTEMPTS: usize = 6;
 const HISTORY_TIME: Duration = Duration::from_secs(2);
 const WAIT_SLACK: Duration = Duration::from_secs(5);
+/// How far down the tree of machines is shown.
+const SHOWN_DEPTH: usize = 32;
+/// Machines named as not answering in one history.
+const MOST_DOWN: usize = 64;
 /// Where Claude Code sends a person to sign in, and the id it does that with.
 const SIGN_IN_PAGES: [&str; 2] = [
     "https://claude.com/cai/oauth/authorize",
@@ -54,6 +65,9 @@ pub struct FleetOptions {
     /// This machine's archive, if it has one.
     pub archive: Option<PathBuf>,
     pub programs: Vec<Program>,
+    /// This switchboard, as it is told to the machines below.
+    pub me: Who,
+    pub keys: Arc<Keys>,
 }
 
 #[derive(Default)]
@@ -72,6 +86,20 @@ impl Tasks {
 }
 
 pub struct Fleet {
+    shared: Arc<Shared>,
+    /// The view of the switchboard above.
+    offered: bool,
+}
+
+impl std::ops::Deref for Fleet {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+
+pub struct Shared {
     local: Arc<dyn Core>,
     accounts: Arc<dyn Accounts>,
     max_wait: Duration,
@@ -138,6 +166,16 @@ fn not_found(message: String) -> Error {
     Error::new(ErrorCode::NotFound, message)
 }
 
+/// Everything before the last `/`: the machine something is on, when it is not this one.
+fn host_of(id: &str) -> Option<String> {
+    id.rsplit_once('/').map(|(host, _)| host.to_owned())
+}
+
+/// Whether the machine or something on the way to it is not answering.
+fn away(up: bool, theirs: Option<bool>) -> Option<bool> {
+    (!up || theirs == Some(true)).then_some(true)
+}
+
 fn no_past(session: &str) -> Error {
     not_found(format!("There is no past session called {session}."))
 }
@@ -148,7 +186,7 @@ fn renamed(remote: &Remote, view: SessionView, session: String) -> SessionView {
         session,
         agent: remote.inside(&view.agent),
         workspace: remote.inside(&view.workspace),
-        unreachable: None,
+        unreachable: view.unreachable.filter(|away| *away),
         ..view
     }
 }
@@ -156,10 +194,16 @@ fn renamed(remote: &Remote, view: SessionView, session: String) -> SessionView {
 impl Fleet {
     pub(super) fn new(o: FleetOptions) -> Arc<Self> {
         let (changes, _) = broadcast::channel(1_024);
-        Arc::new(Self {
+        let (offered, _) = broadcast::channel(1_024);
+        let shared = Shared {
             outlet: Arc::new(Outlet {
                 plain: PlainNames::default(),
                 changes,
+                offered,
+                shape: watch::Sender::new(0),
+                above: watch::Sender::new(Chain::default()),
+                me: o.me,
+                keys: o.keys,
                 notify: o.notify,
                 own: OwnNames::new(o.local.clone(), o.archive),
                 programs: o.programs,
@@ -172,6 +216,18 @@ impl Fleet {
             remotes: RwLock::default(),
             tasks: Mutex::default(),
             cancel: CancellationToken::new(),
+        };
+        Arc::new(Self {
+            shared: Arc::new(shared),
+            offered: false,
+        })
+    }
+
+    /// The same machines as the switchboard above is to see them.
+    pub(super) fn offered(&self) -> Arc<Self> {
+        Arc::new(Self {
+            shared: self.shared.clone(),
+            offered: true,
         })
     }
 
@@ -179,7 +235,7 @@ impl Fleet {
         tokio::spawn(follow(
             self.local.clone(),
             self.local.changes(),
-            self.outlet.changes.clone(),
+            [self.outlet.changes.clone(), self.outlet.offered.clone()],
             self.cancel.clone(),
         ));
         let mut tasks = self.tasks();
@@ -208,6 +264,7 @@ impl Fleet {
         self.outlet.roster.join(remote.key, remote.name.clone());
         self.replace(|list| list.push(remote.clone()));
         self.tasks().run(&remote);
+        self.reshaped();
         remote
     }
 
@@ -225,6 +282,11 @@ impl Fleet {
             let _ = task.await;
         }
         remote.forget();
+        self.reshaped();
+    }
+
+    fn reshaped(&self) {
+        self.outlet.shape.send_modify(|n| *n += 1);
     }
 
     pub(super) async fn shutdown(&self) {
@@ -249,8 +311,131 @@ impl Fleet {
             .clone()
     }
 
+    /// The machines whose agents and sessions are part of this view. One that closes a ring has no part in
+    /// either, and one that ended this switchboard's control is nothing to the one above.
+    fn listed(&self) -> Vec<Arc<Remote>> {
+        let remotes = self.remotes();
+        let listed = |r: &&Arc<Remote>| !r.ringed() && !(self.offered && r.view().gone);
+        remotes.iter().filter(listed).cloned().collect()
+    }
+
+    /// The machine a call for `name` goes to. One that cannot be used is found here too, to say why.
+    fn routed(&self, name: &str) -> Option<Arc<Remote>> {
+        let remote = self.remote(name)?;
+        (!self.offered || (!remote.ringed() && !remote.view().gone)).then_some(remote)
+    }
+
+    /// A session's name here.
+    fn named(&self, remote: &Remote, session: &str, own: &Names) -> String {
+        remote.shown(session, (!self.offered).then_some(own))
+    }
+
+    /// The machines below as a tree. Whatever is beyond a link that does not work is not reachable, and says
+    /// which link that is.
     pub fn machines(&self) -> Vec<Machine> {
-        self.remotes().iter().map(|r| r.machine()).collect()
+        let remotes = self.remotes();
+        remotes.iter().map(|r| self.machine(r)).collect()
+    }
+
+    pub(super) fn machine(&self, remote: &Remote) -> Machine {
+        let ringed = remote.ringed();
+        let view = remote.view();
+        let mut nodes: Vec<(String, Machine)> = view
+            .below
+            .iter()
+            .filter(|b| !ringed && b.machine.split('/').count() < SHOWN_DEPTH)
+            .map(|b| {
+                let node = Machine {
+                    name: remote.inside(&b.machine),
+                    address: None,
+                    reachable: b.reachable,
+                    reason: b.reason.as_deref().filter(|_| !b.reachable).map(quoted),
+                    version: b.version.clone(),
+                    agents: b.agents.iter().map(|a| remote.inside(a)).collect(),
+                    below: Vec::new(),
+                };
+                (node.name.clone(), node)
+            })
+            .collect();
+        let own = view.agents.iter().filter(|a| !a.id.contains('/'));
+        let mut root = Machine {
+            name: remote.name.clone(),
+            address: Some(remote.client.address.to_string()),
+            reachable: view.up && !ringed,
+            reason: match ringed {
+                true => Some(LOOPED.into()),
+                false => view.reason.clone().filter(|_| !view.up),
+            },
+            version: view.version.clone(),
+            agents: own.map(|a| remote.inside(&a.id)).collect(),
+            below: Vec::new(),
+        };
+        // Deepest first, so that each has its own before it moves under its parent.
+        nodes.sort_by_key(|(name, _)| name.split('/').count());
+        while let Some((name, node)) = nodes.pop() {
+            match host_of(&name) {
+                Some(parent) if parent == root.name => root.below.insert(0, node),
+                Some(parent) => {
+                    let parent = nodes.iter_mut().find(|(n, _)| *n == parent);
+                    // One without a parent in the list is left out.
+                    if let Some((_, parent)) = parent {
+                        parent.below.insert(0, node);
+                    }
+                }
+                None => {}
+            }
+        }
+        beyond(&mut root, None);
+        root
+    }
+
+    /// The machines below, as the one above is told them: a list, by names from here down.
+    pub(super) fn below(&self) -> Vec<Below> {
+        let mut all = Vec::new();
+        for remote in self.listed() {
+            let view = remote.view();
+            let own = view.agents.iter().filter(|a| !a.id.contains('/'));
+            all.push(Below {
+                machine: remote.name.clone(),
+                reachable: view.up,
+                reason: view.reason.clone().filter(|_| !view.up),
+                version: view.version.clone(),
+                agents: own.map(|a| remote.inside(&a.id)).collect(),
+            });
+            let further = view.below.iter();
+            let further = further.filter(|b| fits(&remote.name, &b.machine));
+            all.extend(further.map(|b| Below {
+                machine: remote.inside(&b.machine),
+                agents: b.agents.iter().map(|a| remote.inside(a)).collect(),
+                ..b.clone()
+            }));
+        }
+        all.truncate(Below::MOST);
+        all
+    }
+
+    /// What the machines below say about their plan usage, each with its name from here.
+    pub(super) fn hints(&self) -> Vec<Hint> {
+        let mut all = Vec::new();
+        for remote in self.listed() {
+            let view = remote.view();
+            if !view.up {
+                continue;
+            }
+            if let Some(hint) = &view.usage.hint {
+                all.push(Hint {
+                    machine: remote.name.clone(),
+                    hint: shorten(hint, 300).into_owned(),
+                });
+            }
+            let further = view.usage.below.0.iter();
+            all.extend(further.map(|h| Hint {
+                machine: remote.inside(&h.machine),
+                hint: h.hint.clone(),
+            }));
+        }
+        all.truncate(Hint::MOST);
+        all
     }
 
     pub(super) fn remote(&self, name: &str) -> Option<Arc<Remote>> {
@@ -275,10 +460,10 @@ impl Fleet {
             }
             let workspace = a.workspace.as_ref().map(|w| remote.inside(w));
             agents.push(AgentInfo {
+                host: host_of(&id),
                 id,
                 workspace: workspace.filter(|w| workspaces.iter().any(|x| x.id == *w)),
-                host: Some(remote.name.clone()),
-                unreachable: (!view.up).then_some(true),
+                unreachable: away(view.up, a.unreachable),
                 default: false,
                 ..a.clone()
             });
@@ -286,28 +471,31 @@ impl Fleet {
         agents
     }
 
+    /// Of each machine in there, one is the default.
     fn workspaces_of(&self, remote: &Remote, caller: &Caller) -> Vec<WorkspaceInfo> {
         let view = remote.view();
-        let mut workspaces = Vec::new();
-        let mut has_default = false;
+        let mut workspaces: Vec<WorkspaceInfo> = Vec::new();
+        let mut defaults = HashSet::new();
         for w in &view.workspaces {
             let id = remote.inside(&w.id);
             let program = caller.program.as_ref();
             if program.is_some_and(|p| !p.workspaces.contains(&id)) {
                 continue;
             }
-            let default = w.default && !has_default;
-            has_default |= default;
+            let host = host_of(&id);
+            let default = w.default && defaults.insert(host.clone());
             workspaces.push(WorkspaceInfo {
                 id,
-                host: Some(remote.name.clone()),
-                unreachable: (!view.up).then_some(true),
+                host,
+                unreachable: away(view.up, w.unreachable),
                 default,
                 ..w.clone()
             });
         }
-        if !has_default && let Some(first) = workspaces.first_mut() {
-            first.default = true;
+        for w in &mut workspaces {
+            if defaults.insert(w.host.clone()) {
+                w.default = true;
+            }
         }
         workspaces
     }
@@ -326,13 +514,13 @@ impl Fleet {
             .filter(|row| sees(caller, remote, row))
             .map(|row| {
                 let shown = DashboardSession {
-                    name: remote.shown(&row.name, own),
+                    name: self.named(remote, &row.name, own),
                     agent: remote.inside(&row.agent),
                     workspace: remote.inside(&row.workspace),
                     owner: (!caller.restricted())
                         .then(|| owner_of(remote, row))
                         .flatten(),
-                    unreachable: (!view.up).then_some(true),
+                    unreachable: away(view.up, row.unreachable),
                     ..row.clone()
                 };
                 (row.name.clone(), shown)
@@ -379,11 +567,15 @@ impl Fleet {
         }
         let target = match session.split_once('/') {
             Some((machine, name)) => Target {
-                remote: self.remote(machine)?,
+                remote: self.routed(machine)?,
                 name: name.to_owned(),
                 place: None,
             },
             None => {
+                // The one above calls everything further down by its full name.
+                if self.offered {
+                    return None;
+                }
                 let holder = self.outlet.plain.holder(session)?;
                 if self.outlet.own.read().contains(session) {
                     return None;
@@ -400,9 +592,22 @@ impl Fleet {
                 sees(caller, &target.remote, row),
                 Some((row.agent.clone(), row.workspace.clone())),
             ),
-            None => (!caller.restricted() && good_id(&target.name), None),
+            None => (!caller.restricted() && good_path(&target.name), None),
         };
         visible.then_some(Target { place, ..target })
+    }
+
+    /// A past session a program asks for by its full name: nothing here says whose it is, so the machine that
+    /// has it does, and what it says is checked like any past session.
+    fn find_past(&self, session: &str, caller: &Caller) -> Option<Target> {
+        let (machine, name) = session.split_once('/')?;
+        let remote = self.routed(machine)?;
+        let past = caller.restricted() && remote.view().row(name).is_none() && good_path(name);
+        past.then(|| Target {
+            remote,
+            name: name.to_owned(),
+            place: None,
+        })
     }
 
     /// Calls that may take the agent there a while to accept.
@@ -429,7 +634,7 @@ impl Fleet {
     }
 
     fn shown(&self, target: &Target) -> String {
-        target.remote.shown(&target.name, &self.outlet.own.read())
+        self.named(&target.remote, &target.name, &self.outlet.own.read())
     }
 
     /// A machine's view of the session it was asked about.
@@ -443,11 +648,13 @@ impl Fleet {
         renamed(&target.remote, view, self.shown(target))
     }
 
-    /// The names of all sessions on the machines below.
+    /// The names of all sessions on the machines below, each without the machines in front.
     fn names_there(&self) -> HashSet<String> {
         let mut names = HashSet::new();
         for remote in self.remotes().iter() {
-            names.extend(remote.view().sessions.iter().map(|r| r.it.name.clone()));
+            let view = remote.view();
+            let last = view.sessions.iter().map(|r| r.it.name.rsplit('/').next());
+            names.extend(last.flatten().map(str::to_owned));
         }
         names
     }
@@ -478,9 +685,11 @@ impl Fleet {
         input: StartInput,
         caller: &Caller,
     ) -> Result<SessionView> {
-        let usable = self.workspaces_of(remote, caller);
+        let mut usable = self.workspaces_of(remote, caller);
         let all = || self.workspaces(caller);
-        let (id, host) = (&agent.id, &remote.name);
+        let id = &agent.id;
+        let host = agent.host.as_ref().unwrap_or(&remote.name);
+        usable.retain(|w| w.host.as_ref() == Some(host));
         let named = match &input.workspace {
             None => None,
             Some(wanted) => {
@@ -542,7 +751,14 @@ impl Fleet {
                 .within(time);
             match remote.call::<SessionView>(call).await {
                 Ok(mut view) => {
-                    view.session = name;
+                    // What is started further down is called by its full name; anything else it says is not
+                    // about this session.
+                    let further = view.session.ends_with(&format!("/{name}"))
+                        && good_path(&view.session)
+                        && fits(&remote.name, &view.session);
+                    if !further {
+                        view.session = name;
+                    }
                     view.agent = there(id).unwrap_or_default();
                     view.workspace = there(&workspace.id).unwrap_or_default();
                     let owner = match &caller.program {
@@ -550,7 +766,7 @@ impl Fleet {
                         None => caller.email.clone(),
                     };
                     remote.started(&view, workspace.path.clone(), owner);
-                    let shown = remote.shown(&view.session, &self.outlet.own.read());
+                    let shown = self.named(remote, &view.session, &self.outlet.own.read());
                     return Ok(renamed(remote, view, shown));
                 }
                 Err(e) if e.code == ErrorCode::NameTaken && input.name.is_none() => {
@@ -607,11 +823,19 @@ impl Fleet {
                     }
                 }
                 for skipped in theirs.skipped {
-                    let Some(s) = known.get(skipped.session.as_str()) else {
-                        continue;
+                    // A machine further down that could not be asked is named instead of its sessions.
+                    let further = remote
+                        .view()
+                        .below
+                        .iter()
+                        .any(|b| b.machine == skipped.session);
+                    let session = match known.get(skipped.session.as_str()) {
+                        Some(s) => s.name.clone(),
+                        None if further && !caller.restricted() => remote.inside(&skipped.session),
+                        None => continue,
                     };
                     report.skipped.push(Skipped {
-                        session: s.name.clone(),
+                        session,
                         reason: shorten(&skipped.reason, 500).into_owned(),
                         ..skipped
                     });
@@ -646,10 +870,14 @@ impl Fleet {
             .within(HISTORY_TIME);
         let mut found: HistoryResult = remote.call(call).await?;
         let now = crate::time::now();
-        found.unreachable = None;
+        let good = |id: &String| good_path(id) && fits(&remote.name, id);
+        found.unreachable = found.unreachable.map(|down| {
+            let down = down.iter().filter(|m| good(m)).take(MOST_DOWN);
+            down.map(|m| remote.inside(m)).collect()
+        });
         found.entries.retain(|e| {
             let ids = [&e.id, &e.session, &e.agent];
-            let good = ids.into_iter().chain(&e.workspace).all(|id| good_id(id));
+            let good = ids.into_iter().chain(&e.workspace).all(good);
             good && e.updated.parse::<Timestamp>().is_ok() && sees_past(caller, remote, e)
         });
         if found.entries.is_empty() {
@@ -670,9 +898,10 @@ impl Fleet {
         e.path = None;
         e.agent = remote.inside(&e.agent);
         e.workspace = e.workspace.as_deref().map(|w| remote.inside(w));
+        let qualify = self.offered || e.session.contains('/') || own.contains(&e.session);
         e.session = match e.state {
-            HistoryState::Live => remote.shown(&e.session, own),
-            HistoryState::Archived if own.contains(&e.session) => remote.inside(&e.session),
+            HistoryState::Live => self.named(remote, &e.session, own),
+            HistoryState::Archived if qualify => remote.inside(&e.session),
             HistoryState::Archived => std::mem::take(&mut e.session),
         };
     }
@@ -685,7 +914,7 @@ impl Fleet {
             return None;
         }
         let (machine, account) = id.split_once('/')?;
-        Some((self.remote(machine)?, account.to_owned()))
+        Some((self.routed(machine)?, account.to_owned()))
     }
 
     fn accounts_of(&self, remote: &Remote) -> Vec<Account> {
@@ -693,16 +922,19 @@ impl Fleet {
         let known: HashSet<&str> = view.agents.iter().map(|a| a.id.as_str()).collect();
         view.accounts
             .iter()
-            .map(|a| Account {
-                id: remote.inside(&a.id),
-                executable: a.executable.clone(),
-                agents: a
-                    .agents
-                    .iter()
-                    .filter(|a| known.contains(a.as_str()))
-                    .map(|a| remote.inside(a))
-                    .collect(),
-                host: Some(remote.name.clone()),
+            .map(|a| {
+                let id = remote.inside(&a.id);
+                Account {
+                    host: host_of(&id),
+                    id,
+                    executable: a.executable.clone(),
+                    agents: a
+                        .agents
+                        .iter()
+                        .filter(|a| known.contains(a.as_str()))
+                        .map(|a| remote.inside(a))
+                        .collect(),
+                }
             })
             .collect()
     }
@@ -740,8 +972,13 @@ fn refused(e: CallError) -> Error {
     }
 }
 
-fn account_error(e: CallError) -> AccountError {
+/// `account` is its id here, which says which machine is meant whatever the one further up calls it.
+fn account_error(account: &str, e: CallError) -> AccountError {
     match e {
+        CallError::Account(e) if e.code == AccountErrorCode::Unreachable => AccountError {
+            message: unreachable(&host_of(account).unwrap_or_default()).message,
+            ..e
+        },
         CallError::Account(e) => e,
         other => AccountError {
             code: AccountErrorCode::Unreachable,
@@ -754,21 +991,26 @@ fn account_error(e: CallError) -> AccountError {
 async fn follow(
     local: Arc<dyn Core>,
     mut own: broadcast::Receiver<SessionChange>,
-    changes: broadcast::Sender<SessionChange>,
+    changes: [broadcast::Sender<SessionChange>; 2],
     cancel: CancellationToken,
 ) {
+    let send = |change: SessionChange| {
+        for to in &changes {
+            let _ = to.send(change.clone());
+        }
+    };
     loop {
         let change = tokio::select! {
             () = cancel.cancelled() => return,
             change = own.recv() => change,
         };
         match change {
-            Ok(change) => drop(changes.send(change)),
+            Ok(change) => send(change),
             Err(RecvError::Closed) => return,
             // Something was missed: say of every session where it is now.
             Err(RecvError::Lagged(_)) => {
                 for s in local.dashboard_sessions() {
-                    let _ = changes.send(SessionChange {
+                    send(SessionChange {
                         name: s.name,
                         state: s.state,
                         updated_at: s.updated_at,
@@ -781,11 +1023,26 @@ async fn follow(
     }
 }
 
+/// Marks everything beyond a link that does not work, naming the link nearest to here.
+fn beyond(machine: &mut Machine, broken: Option<&str>) {
+    let broken = match broken {
+        Some(link) => {
+            machine.reachable = false;
+            machine.reason = Some(format!("{link} is not answering"));
+            Some(link.to_owned())
+        }
+        None => (!machine.reachable).then(|| machine.name.clone()),
+    };
+    for below in &mut machine.below {
+        beyond(below, broken.as_deref());
+    }
+}
+
 #[async_trait]
 impl Core for Fleet {
     fn agents(&self, caller: &Caller) -> Vec<AgentInfo> {
         let mut agents = self.local.agents(caller);
-        for remote in self.remotes().iter() {
+        for remote in &self.listed() {
             agents.extend(self.agents_of(remote, caller));
         }
         if !agents.iter().any(|a| a.default)
@@ -798,15 +1055,15 @@ impl Core for Fleet {
 
     fn workspaces(&self, caller: &Caller) -> Vec<WorkspaceInfo> {
         let mut workspaces = self.local.workspaces(caller);
-        for remote in self.remotes().iter() {
+        for remote in &self.listed() {
             workspaces.extend(self.workspaces_of(remote, caller));
         }
         workspaces
     }
 
     async fn start(&self, input: StartInput, caller: &Caller) -> Result<SessionView> {
-        let remotes = self.remotes();
-        if remotes.is_empty() {
+        let remotes = self.listed();
+        if self.remotes().is_empty() {
             return self.local.start(input, caller).await;
         }
         let agents = self.agents(caller);
@@ -907,12 +1164,23 @@ impl Core for Fleet {
         options: WaitOptions,
         caller: &Caller,
     ) -> Result<WaitResult> {
-        let Some(target) = self.find(session, caller) else {
-            return self.local.wait(session, options, caller).await;
-        };
-        let most = options
+        let mut most = options
             .max_wait_ms
             .map_or(self.max_wait, Duration::from_millis);
+        // Whoever asks from above waits only so long, and is to hear how it stands before that.
+        let limited = within::left().map(|left| most.min(left.saturating_sub(WAIT_SLACK)));
+        most = limited.unwrap_or(most);
+        let Some(target) = self.find(session, caller) else {
+            let max_wait_ms = match limited {
+                Some(most) => Some(u64::try_from(most.as_millis()).unwrap_or(u64::MAX)),
+                None => options.max_wait_ms,
+            };
+            let options = WaitOptions {
+                max_wait_ms,
+                ..options
+            };
+            return self.local.wait(session, options, caller).await;
+        };
         let mut path = format!(
             "sessions/{}/wait?max_wait_ms={}",
             segment(&target.name),
@@ -940,7 +1208,7 @@ impl Core for Fleet {
             return list;
         }
         let own = self.outlet.own.read();
-        for remote in remotes.iter() {
+        for remote in &self.listed() {
             for (_, s) in self.sessions_of(remote, caller, &own) {
                 if state.is_some_and(|wanted| wanted != s.state) {
                     continue;
@@ -989,8 +1257,9 @@ impl Core for Fleet {
             return self.local.refresh_all(caller).await;
         }
         let own = self.outlet.own.read();
+        let listed = self.listed();
         let there = join_all(
-            remotes
+            listed
                 .iter()
                 .map(|remote| self.refresh_there(remote, caller, &own)),
         );
@@ -1019,7 +1288,8 @@ impl Core for Fleet {
         };
         let own = self.outlet.own.read();
         if let Some(session) = &query.session {
-            if let Some(target) = self.find(session, caller) {
+            let target = self.find(session, caller);
+            if let Some(target) = target.or_else(|| self.find_past(session, caller)) {
                 let there = HistoryQuery {
                     session: Some(target.name),
                     ..query
@@ -1032,10 +1302,12 @@ impl Core for Fleet {
                     false => Ok(found),
                 };
             }
-            if own.contains(session) {
+            // A plain name from above means a session of this machine and no other.
+            if own.contains(session) || self.offered {
                 return self.local.history(query, caller).await;
             }
         }
+        let remotes = self.listed();
         let asked = join_all(
             remotes
                 .iter()
@@ -1046,8 +1318,13 @@ impl Core for Fleet {
         let mut found = Vec::new();
         for (remote, answer) in remotes.iter().zip(answers) {
             match answer {
-                Ok(result) => found.push(result),
-                Err(e) if e.code == ErrorCode::Unreachable => down.push(remote.name.clone()),
+                Ok(mut result) => {
+                    down.extend(result.unreachable.take().unwrap_or_default());
+                    found.push(result);
+                }
+                Err(e) if e.code == ErrorCode::Unreachable => {
+                    down.push(e.at.unwrap_or_else(|| remote.name.clone()));
+                }
                 Err(_) => {}
             }
         }
@@ -1068,6 +1345,8 @@ impl Core for Fleet {
         entries.sort_by(|a, b| b.updated.cmp(&a.updated));
         entries.truncate(limit as usize);
         down.sort();
+        down.dedup();
+        down.truncate(MOST_DOWN);
         Ok(HistoryResult {
             entries,
             unreachable: (!down.is_empty()).then_some(down),
@@ -1077,14 +1356,18 @@ impl Core for Fleet {
 
     fn usage_hint(&self, caller: &Caller) -> Option<String> {
         let mut hints: Vec<String> = self.local.usage_hint(caller).into_iter().collect();
-        for remote in self.remotes().iter() {
-            if self.agents_of(remote, caller).is_empty() {
-                continue;
-            }
-            let view = remote.view();
-            if let Some(hint) = view.usage.hint.as_ref().filter(|_| view.up) {
-                hints.push(format!("{}: {}", remote.name, shorten(hint, 300)));
-            }
+        if !self.offered {
+            let seen: Vec<String> = self
+                .listed()
+                .iter()
+                .filter(|r| !self.agents_of(r, caller).is_empty())
+                .map(|r| r.name.clone())
+                .collect();
+            let there = self.hints().into_iter().filter(|h| {
+                let first = h.machine.split('/').next().unwrap_or_default();
+                seen.iter().any(|s| s == first)
+            });
+            hints.extend(there.map(|h| format!("{}: {}", h.machine, h.hint)));
         }
         (!hints.is_empty()).then(|| hints.join(" "))
     }
@@ -1096,7 +1379,7 @@ impl Core for Fleet {
             return snap;
         }
         let own = self.outlet.own.read();
-        for remote in remotes.iter() {
+        for remote in &self.listed() {
             let sessions = self.sessions_of(remote, caller, &own);
             let agents = self.agents_of(remote, caller);
             let ids = agents.iter().map(|a| a.id.clone()).collect();
@@ -1183,7 +1466,7 @@ impl Core for Fleet {
     ) -> Result<AgentInfo> {
         let remote = agent
             .split_once('/')
-            .and_then(|(machine, id)| Some((self.remote(machine)?, id)));
+            .and_then(|(machine, id)| Some((self.routed(machine)?, id)));
         let Some((remote, id)) = remote else {
             return self.local.set_default_model(agent, model, caller).await;
         };
@@ -1217,16 +1500,16 @@ impl Core for Fleet {
             return rows;
         }
         let own = self.outlet.own.read();
-        for remote in remotes.iter().filter(|r| r.view().up) {
+        for remote in self.listed().iter().filter(|r| r.view().up) {
             for (_, s) in self.sessions_of(remote, &Caller::owner(), &own) {
-                if s.state != SessionState::Closed {
+                if s.state != SessionState::Closed && s.unreachable.is_none() {
                     rows.push(StatusRow {
                         name: s.name,
                         title: s.title,
+                        host: host_of(&s.agent),
                         agent: s.agent,
                         state: s.state,
                         since: s.state_since.unwrap_or(s.updated_at),
-                        host: Some(remote.name.clone()),
                         pending: s.pending,
                     });
                 }
@@ -1240,7 +1523,7 @@ impl Core for Fleet {
         let remotes = self.remotes();
         if !remotes.is_empty() {
             let own = self.outlet.own.read();
-            for remote in remotes.iter() {
+            for remote in &self.listed() {
                 let theirs = self.sessions_of(remote, &Caller::owner(), &own);
                 sessions.extend(theirs.into_iter().map(|(_, s)| s));
             }
@@ -1254,7 +1537,7 @@ impl Core for Fleet {
         if !remotes.is_empty() {
             let owner = Caller::owner();
             let own = self.outlet.own.read();
-            for remote in remotes.iter() {
+            for remote in &self.listed() {
                 let agents = self.agents_of(remote, &owner).into_iter().map(|a| a.id);
                 let sessions = self.sessions_of(remote, &owner, &own);
                 let names = sessions.into_iter().map(|(there, s)| (there, s.name));
@@ -1269,7 +1552,10 @@ impl Core for Fleet {
     }
 
     fn changes(&self) -> broadcast::Receiver<SessionChange> {
-        self.outlet.changes.subscribe()
+        match self.offered {
+            true => self.outlet.offered.subscribe(),
+            false => self.outlet.changes.subscribe(),
+        }
     }
 }
 
@@ -1277,7 +1563,7 @@ impl Core for Fleet {
 impl Accounts for Fleet {
     fn accounts(&self) -> Vec<Account> {
         let mut accounts = self.accounts.accounts();
-        for remote in self.remotes().iter() {
+        for remote in &self.listed() {
             accounts.extend(self.accounts_of(remote));
         }
         accounts
@@ -1299,15 +1585,17 @@ impl Accounts for Fleet {
             return self.accounts.start_login(account).await;
         };
         let path = format!("accounts/{}/login", segment(&id));
-        let call = Call::post(&path, &serde_json::json!({})).map_err(account_error)?;
+        let call =
+            Call::post(&path, &serde_json::json!({})).map_err(|e| account_error(account, e))?;
         let time = self.patient(&remote, false);
-        let login: LoginStart = remote.ask(call.within(time)).await.map_err(account_error)?;
+        let failed = |e| account_error(account, e);
+        let login: LoginStart = remote.ask(call.within(time)).await.map_err(failed)?;
         if !is_sign_in_link(&login.url) {
             return Err(AccountError {
                 code: AccountErrorCode::NoUrl,
                 message: format!(
                     "{} sent a link that is not a Claude sign-in page.",
-                    remote.name
+                    host_of(account).unwrap_or_default()
                 ),
             });
         }
@@ -1329,10 +1617,9 @@ impl Accounts for Fleet {
             code: code.to_owned(),
         };
         let time = self.patient(&remote, true);
-        let call = Call::post(&path, &body)
-            .map_err(account_error)?
-            .within(time);
-        let outcome: LoginOutcome = remote.ask(call).await.map_err(account_error)?;
+        let failed = |e| account_error(account, e);
+        let call = Call::post(&path, &body).map_err(failed)?.within(time);
+        let outcome: LoginOutcome = remote.ask(call).await.map_err(failed)?;
         Ok(LoginOutcome {
             info: outcome
                 .info

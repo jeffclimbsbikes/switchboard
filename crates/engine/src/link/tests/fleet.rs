@@ -493,6 +493,8 @@ async fn a_lying_machine_only_fools_itself() {
     let mut expected = vec![own.clone(), theirs.clone(), "normal".into(), "bait".into()];
     expected.push(format!("evil/{own}"));
     expected.push(format!("evil/{theirs}"));
+    // What it calls a path is further down in its own part of the names, never in someone else's.
+    expected.push("evil/good/x".into());
     expected.sort();
     assert_eq!(listed, expected);
     assert!(fleet.list(None, &ci).is_empty(), "its program is not ours");
@@ -507,7 +509,8 @@ async fn a_lying_machine_only_fools_itself() {
         [
             id("claude", true),
             id("good/claude", false),
-            id("evil/claude", false)
+            id("evil/claude", false),
+            id("evil/good/claude", false)
         ]
     );
 
