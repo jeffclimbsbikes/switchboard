@@ -34,6 +34,7 @@ pub enum Output {
 
 struct Pending {
     id: String,
+    question: bool,
     input: Value,
     suggestions: Option<Value>,
     tool_use_id: String,
@@ -229,6 +230,9 @@ impl Session {
         {
             return Err(format!("unknown option {option_id}"));
         }
+        if self.pending[at].question != matches!(answer, Answer::Question { .. }) {
+            return Err(format!("{request_id} asks for another kind of answer"));
+        }
         let p = self.pending.remove(at);
         let response = match answer {
             Answer::Question { answers } => {
@@ -362,7 +366,8 @@ impl Session {
 
     fn ask(&mut self, request: PermissionRequest) -> Event {
         let id = request.request_id;
-        let pending_request = if request.tool_name == "AskUserQuestion" {
+        let question = request.tool_name == "AskUserQuestion";
+        let pending_request = if question {
             PendingRequest::Question {
                 id: id.clone(),
                 questions: questions(&request.input),
@@ -381,6 +386,7 @@ impl Session {
         };
         self.pending.push(Pending {
             id,
+            question,
             input: request.input,
             suggestions: request.suggestions,
             tool_use_id: request.tool_use_id,
@@ -550,6 +556,32 @@ mod tests {
             sent["response"]["response"]["updatedPermissions"],
             json!([{"type": "addRules"}])
         );
+    }
+
+    #[test]
+    fn an_answer_to_a_question_approves_nothing_and_the_other_way_round() {
+        let mut s = Session::new(0.0);
+        feed(&mut s, can_use("approval"));
+        let mut question = can_use("question");
+        question["request"]["tool_name"] = "AskUserQuestion".into();
+        question["request"]["input"] = json!({"questions": []});
+        feed(&mut s, question);
+        let answers = || Answer::Question {
+            answers: Default::default(),
+        };
+        for (id, wrong, right) in [
+            ("approval", answers(), allow("reject")),
+            ("question", allow("allow"), answers()),
+        ] {
+            assert!(matches!(
+                s.respond(id.into(), wrong)[..],
+                [Output::Event(Event::Refused { .. })]
+            ));
+            assert!(matches!(
+                s.respond(id.into(), right)[..],
+                [Output::Claude(_), Output::Event(Event::Accepted { .. })]
+            ));
+        }
     }
 
     #[test]

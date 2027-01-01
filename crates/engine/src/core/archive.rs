@@ -1,7 +1,7 @@
 //! Old sessions become markdown summaries plus a line in `index.jsonl`, and leave the database.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +25,8 @@ const INTERVAL: Duration = Duration::from_secs(24 * 3600);
 const SUMMARIZER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const EVENTS_BUDGET: usize = 50_000;
 const NATIVE_BUDGET: usize = 100_000;
+/// A longer line of a transcript, an image for example, is skipped instead of read into memory.
+const LONGEST_LINE: u64 = 8 * 1024 * 1024;
 const ITEM_CHARS: usize = 6_000;
 const RESULT_CHARS: usize = 300;
 const OUTLINE_PROMPT_CHARS: usize = 200;
@@ -396,8 +398,23 @@ fn read_transcript(path: &Path) -> Option<String> {
     let file = std::fs::File::open(path).ok()?;
     let mut elider = Elider::new(NATIVE_BUDGET);
     let mut items = Vec::new();
-    for line in BufReader::new(file).split(b'\n') {
-        transcript_items(&String::from_utf8_lossy(&line.ok()?), &mut items);
+    let mut file = BufReader::new(file);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = (&mut file)
+            .take(LONGEST_LINE)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if read == 0 {
+            break;
+        }
+        if read as u64 == LONGEST_LINE && line.last() != Some(&b'\n') {
+            file.skip_until(b'\n').ok()?;
+            items.push("[a very long entry is left out]".to_owned());
+        } else {
+            transcript_items(&String::from_utf8_lossy(&line), &mut items);
+        }
         for item in items.drain(..) {
             if elider.total > 0 {
                 elider.push("\n\n");
@@ -1020,6 +1037,23 @@ pub(crate) mod tests {
             )
             .unwrap();
         db
+    }
+
+    #[test]
+    fn a_huge_line_in_a_transcript_is_skipped_and_the_rest_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let said = |text: &str| serde_json::json!({"type": "user", "message": {"role": "user", "content": text}});
+        let huge = said(&"x".repeat(LONGEST_LINE as usize));
+        std::fs::write(
+            &path,
+            format!("{}\n{huge}\n{}", said("before"), said("after")),
+        )
+        .unwrap();
+        let text = read_transcript(&path).unwrap();
+        assert!(text.contains("before") && text.contains("after"), "{text}");
+        assert!(text.contains("[a very long entry is left out]"), "{text}");
+        assert!(text.len() < 1_000, "{}", text.len());
     }
 
     pub(crate) struct Seed<'a> {
