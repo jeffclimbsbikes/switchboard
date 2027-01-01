@@ -20,7 +20,7 @@ public struct Backoff: Sendable {
 
 @MainActor
 public final class EventMonitor {
-    public enum Update: Sendable { case status(EngineStatus), down }
+    public enum Update: Sendable { case status(EngineStatus), session(SessionChange), down }
 
     private let client: @MainActor () async -> ControlClient?
     private let onUpdate: @MainActor (Update) async -> Void
@@ -63,9 +63,12 @@ public final class EventMonitor {
     private func follow() async {
         if let client = await client() {
             do {
-                for try await status in client.events() {
+                for try await event in client.events() {
                     backoff.reset()
-                    await onUpdate(.status(status))
+                    switch event {
+                    case .status(let status): await onUpdate(.status(status))
+                    case .session(let change): await onUpdate(.session(change))
+                    }
                 }
             } catch {}
         }

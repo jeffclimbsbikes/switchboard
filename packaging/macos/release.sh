@@ -6,7 +6,6 @@
 #                                                  notarized, and other Macs refuse to open the result
 set -euo pipefail
 
-here=$(cd "$(dirname "$0")" && pwd -P)
 [ $# -eq 2 ] || { echo "usage: release.sh <Switchboard.app> <out.dmg>" >&2; exit 64; }
 app=$1
 dmg=$2
@@ -29,9 +28,8 @@ notarize() {
   fi
 }
 
-sign --entitlements "$here/node.entitlements" -i "$id.node" "$app/Contents/Helpers/node"
-sign -i "$id.claude" "$app/Contents/Helpers/switchboard-claude"
-sign -i "$id.engine" "$app/Contents/MacOS/switchboard-engine"
+# The engine's identifier is what people's permissions are granted to.
+sign -i "$id.engine" "$app/Contents/Helpers/switchboard"
 sign "$app"
 codesign --verify --deep --strict "$app"
 

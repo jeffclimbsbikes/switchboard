@@ -11,6 +11,8 @@ struct SetupActions {
     var restart: () -> Void = {}
     var checkAgain: () -> Void = {}
     var showLogs: () -> Void = {}
+    var controlAnother: () -> Void = {}
+    var beControlled: () -> Void = {}
     var done: () -> Void = {}
 }
 
@@ -29,6 +31,7 @@ struct SetupView: View {
             step(2, "Find your agents", model.agents) { agentsStep }
             step(3, "Run in the background", model.background) { backgroundStep }
             step(4, "Full Disk Access", model.diskAccess, optional: true) { diskStep }
+            step(5, "Other machines", model.complete ? .current : .pending, optional: true) { machinesStep }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.attention)
@@ -168,6 +171,15 @@ struct SetupView: View {
                 Button("Open Login Items…", action: actions.loginItems)
             }
         }
+    }
+
+    @ViewBuilder private var machinesStep: some View {
+        note("Run agents on other computers from here, or let another one run agents on this Mac.")
+        VStack(alignment: .leading, spacing: 6) {
+            Button("Control Another Machine…", action: actions.controlAnother)
+            Button("Let Another Switchboard Control This Mac…", action: actions.beControlled)
+        }
+        .disabled(!model.complete)
     }
 
     @ViewBuilder private var diskStep: some View {

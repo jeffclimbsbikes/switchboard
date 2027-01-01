@@ -4,8 +4,8 @@ import Testing
 
 private let program = ProcessInfo.processInfo.environment["SWITCHBOARD_BIN"]
 
-/// The app's client against a real engine, in a home of its own. Set SWITCHBOARD_BIN to the built `switchboard`
-/// command, such as an absolute path to dist/cli.js, to run it.
+/// The app's client against a real engine, in a home of its own. Set SWITCHBOARD_BIN to the absolute path of a built
+/// `switchboard` to run it.
 @Suite(.enabled(if: program?.isEmpty == false))
 struct RealEngineTests {
     private let scratch: Scratch
@@ -20,7 +20,7 @@ struct RealEngineTests {
         try FileManager.default.createDirectory(at: scratch.folder.appending(path: "site"), withIntermediateDirectories: true)
         let inherited = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
         let bin = program ?? "false"
-        let command = try scratch.write("switchboard", "#!/bin/sh\nexec \(bin.hasSuffix(".js") ? "node " : "")\(bin) \"$@\"\n", executable: true)
+        let command = try scratch.write("switchboard", "#!/bin/sh\nexec '\(bin)' \"$@\"\n", executable: true)
         cli = EngineCLI(executable: command, environment: [
             "HOME": scratch.folder.path,
             "PATH": "\(scratch.folder.path)/bin:\(inherited)",
@@ -80,7 +80,11 @@ struct RealEngineTests {
         #expect(second.terminationStatus == 4)
 
         var events = client.events().makeAsyncIterator()
-        #expect(try await events.next()?.pid == running.pid)
+        guard case .status(let first) = try await events.next() else {
+            Issue.record("the stream does not start with the status")
+            return
+        }
+        #expect(first.pid == running.pid)
         try await client.restart()
         while try await events.next() != nil {}
         try await engine.exited()

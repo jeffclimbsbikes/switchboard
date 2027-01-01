@@ -11,7 +11,7 @@ cask "switchboard" do
   depends_on macos: :sonoma
 
   app "Switchboard.app"
-  binary "#{appdir}/Switchboard.app/Contents/MacOS/switchboard-engine", target: "switchboard"
+  binary "#{appdir}/Switchboard.app/Contents/Helpers/switchboard"
 
   # Homebrew does these in this order, on uninstall and on upgrade, and after an upgrade reopens the app if it quit
   # it. The app is what puts the engine back into launchd, so a closed app is opened first when the engine is running.
@@ -31,8 +31,12 @@ cask "switchboard" do
             script:       {
               executable: "/bin/sh",
               args:       ["-c", "i=0; while [ $i -lt 70 ] && /usr/bin/pgrep -qf " \
-                                 "'^#{appdir}/Switchboard.app/Contents/.* serve'; do sleep 1; i=$((i+1)); done"],
+                                 "-U $(id -u) '^switchboard serve --service'; do sleep 1; i=$((i+1)); done"],
             }
+
+  caveats <<~EOS
+    Open Switchboard to set it up. Over SSH, run: switchboard setup
+  EOS
 
   zap trash: [
     "~/.config/switchboard",

@@ -12,9 +12,11 @@ struct ClientTests {
         #expect(status.counts == .init(working: 2, needsYou: 1, idle: 3))
         #expect(status.sessions.map(\.name) == ["heron", "otter", "finch"])
         #expect(status.sessions[0].question == "Which database should it use?")
-        #expect(status.sessions[2].host == "build-box")
+        #expect(status.sessions[2].host == "mini")
         #expect(status.sessions[0].startedAt != nil)
-        #expect(status.peers[1].reason == "connection refused")
+        #expect(status.machines.map(\.reason) == [nil, "connection refused"])
+        #expect(status.upstream?.name == "laptop")
+        #expect(status.request?.account == "sam")
 
         let checks = try await client.checks()
         #expect(checks.agents[1].executable == nil)
@@ -26,6 +28,30 @@ struct ClientTests {
 
         try await client.restart()
         #expect(server.requests.last == "POST /v1/restart HTTP/1.1")
+    }
+
+    @Test func readsTheDashboardAndMachinesFixtures() throws {
+        func read<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+            try JSONDecoder().decode(T.self, from: Fixture.data(name))
+        }
+        let dashboard = try read(DashboardSnapshot.self, "dashboard")
+        #expect(dashboard.agents.map(\.id) == ["claude", "mini/opencode"])
+        #expect(dashboard.catalog?["claude"]?.first?.inputPrice == 5.5)
+        #expect(dashboard.usage?.claude?.windows?.first?.utilization == 0.42)
+        #expect(dashboard.sessions.map(\.name) == ["heron"])
+        #expect(dashboard.sessions.first?.pending?.oneLine == "Which database should it use?")
+
+        let detail = try read(SessionDetail.self, "session")
+        #expect(detail.session.machine == "mini")
+        #expect(detail.subagents.map(\.model) == ["haiku"])
+        #expect(detail.queue.map(\.id) == [7])
+        #expect(Transcript(detail.events).items.count == 2)
+
+        #expect(try read([Machine].self, "machines").map(\.reachable) == [true, false])
+        let upstream = try read(UpstreamState.self, "upstream")
+        #expect(upstream.upstream?.connected == true)
+        #expect(upstream.invitation?.code == "ABCD-EFGH-JKMN")
+        #expect(upstream.request?.name == "office")
     }
 
     @Test func toleratesNewFieldsAndValues() throws {
@@ -53,7 +79,9 @@ struct ClientTests {
         defer { server.stop() }
 
         var versions: [String] = []
-        for try await status in ControlClient(socket: server.path).events() { versions.append(status.version) }
+        for try await event in ControlClient(socket: server.path).events() {
+            if case .status(let status) = event { versions.append(status.version) }
+        }
         #expect(versions == ["1.0.0", "1.0.1"])
     }
 
@@ -100,6 +128,7 @@ struct ClientTests {
         }, onUpdate: { update in
             let word = switch update {
             case .status: "up"
+            case .session: "session"
             case .down: "down"
             }
             if seen.last != word { seen.append(word) }

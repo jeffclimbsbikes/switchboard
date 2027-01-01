@@ -1,7 +1,7 @@
 # Switchboard as an installable app: spec
 
 Single source of truth for `index.html` and every diagram in `diagrams/`. As of 2026-12-31.
-Status: 0.1.0 is out (build steps 1 to 5). Sections marked proposed are not built. Generic on purpose: no names, hosts or details of any one deployment.
+Status: build steps 1 to 8 are done. The released 0.1.0 is step 5; steps 6 to 8 come with the next release. Generic on purpose: no names, hosts or details of any one deployment.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Security. On Linux it is a background service. It starts at login, comes back af
 |---|---|---|
 | **Menu bar app** | strong | Swift, SwiftUI. `Switchboard.app` itself. Shows state, runs first-run setup, registers the engine. No Dock icon. Quitting it does not stop the engine. |
 | **Engine** | strong | The switchboard server: sessions, MCP, dashboard, machines. Registered as a background item with `SMAppService`, run by launchd. |
-| **Launcher** | soft | Tiny signed program `Contents/MacOS/switchboard-engine`. Version 1: finds the bundled Node and the engine's code, then `exec`s it. Goes away when the Rust engine takes the same path and name. |
+| **Launcher** | soft | Only in the released 0.1.0: a tiny signed program that starts the bundled Node. Now the engine is one program, `Contents/Helpers/switchboard`, signed under the same identifier. |
 | **Control socket** | soft | `~/.local/state/switchboard/control.sock`, mode 0600, HTTP + JSON. How the menu bar app and the `switchboard` command talk to the engine. Works even where the web listener is off. |
 | **launchd** | mid | macOS service manager. Starts the engine at login and restarts it after a crash (at most once per 10 s). |
 | **Agents** | mid | Claude Code, OpenCode: the copies already installed on the machine. Never bundled. |
@@ -53,7 +53,7 @@ Question: what are the parts and how do they connect?
 - Lane "macOS": launchd (mid).
 - Lane "Already on the machine": Claude Code (mid), OpenCode (mid).
 - Lane "Your files": Config (plain), State (plain), "Workspaces" (plain), "Messages, Mail" (plain, support text "only with Full Disk Access").
-- Edges: Claude -> Engine "MCP"; Main switchboard <-> Engine "stays connected" (proposed); Menu bar app -> Engine "control socket";
+- Edges: Claude -> Engine "MCP"; Main switchboard <-> Engine "stays connected"; Menu bar app -> Engine "control socket";
   Menu bar app -> launchd "registers"; launchd -> Engine "starts, restarts"; Engine -> Claude Code "starts"; Engine -> OpenCode "starts";
   Engine -> Config "reads"; Engine -> State "reads, writes"; Claude Code -> Workspaces "edits"; Claude Code -> Messages, Mail "reads".
 
@@ -107,7 +107,7 @@ Question: how does a release get to people?
 ## Diagram 07-tests: one test suite, two engines (D2)
 
 Question: how do we know the Rust engine is as good? 
-- "Black-box tests" (strong, "start the real program, act like a client") -> "Engine under test" lane with "TypeScript engine" (mid, "what ships now") and "Rust engine" (dashed/proposed, "next").
+- "Black-box tests" (strong, "start the real program, act like a client") -> "Engine under test" lane with "Engine" (strong, "the built program or a package").
 - Tests reach it only by lane "Outside surfaces": "MCP over HTTP with sign-in", "Peer API, mutual TLS", "Control socket", "Command line" (all soft).
 - Engine -> "Real agents" (mid, "Claude Code and OpenCode, on a cheap real model") and "State on disk" (plain, "SQLite, reopened after every kill").
 - Note card listing what they do: "kill -9 mid-turn, stop twice, full disk, many clients, a peer that drops and returns, a database written by the other engine".
@@ -134,7 +134,7 @@ nothing; 18 when those run in background mode. The cost: a build took about 5 ti
 ordinary build at normal priority slowed the model by about 12%. On Linux the option is a nice value or cgroup weight, not
 measured yet. Before anyone turns it on: check how a Claude Code session feels in background mode, since disk access slows too.
 
-## Setup, in a terminal or a window (proposed 2026-12-31)
+## Setup, in a terminal or a window
 
 - `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, and whether another switchboard
   should control this one. Both call the
@@ -143,13 +143,13 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
   error. `NO_COLOR` and a dumb terminal get plain text. The code is asked for or read from stdin, not passed as an argument.
 - The cask opens the app after a first install, not after an upgrade.
 
-## Connecting machines (proposed 2026-12-31)
+## Connecting machines
 
 - Every switchboard is the same program and works alone. The **main** one is upstream: it can run agents on the machines below it.
   Control goes down only. Progress, questions and answers go up on the same connection. Screens always say who controls whom,
   never just "connect". A machine has at most one main one, and only one level is supported.
 - **The main one dials.** It has to reach the downstream machines; they never need to reach it. There is no second way around.
-- The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes, gone after 5 wrong tries.
+- The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes. Wrong tries are slowed down, and 1000 end it.
   It listens from then on. On the main one, "Control another machine" in the Mac app or the web dashboard, or
   `switchboard add` in a terminal, asks for both.
 - Then the downstream machine shows who is asking and which switchboard, and nothing happens until someone there allows it. So a
@@ -166,7 +166,7 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 - `switchboard machines` lists them, `switchboard machines remove <name>` forgets one. Either side can do it.
 - This replaces `[[peers]]`, `[peer_server]` and hand-made certificates.
 
-## People and access (proposed 2026-12-31)
+## People and access
 
 Question: several people share the main machine and the others. Who may reach what?
 
@@ -206,7 +206,7 @@ Rows are people, columns are computers. Outer box: a computer. Colored box: one 
 Claude login, files, and on the main one the keys to their other machines. A dashed line between accounts: the operating system.
 Lines keep a person's color from their device to their last machine and never cross.
 
-## Mac windows (proposed 2026-12-31)
+## Mac windows
 
 - The dashboard is a native SwiftUI window fed by the control socket, which needs more messages for it: one session's conversation,
   answering, sending, and the machines. No web view. The web dashboard stays on the main switchboard, for phones.
@@ -215,8 +215,8 @@ Lines keep a person's color from their device to their last machine and never cr
 
 ## The Rust engine
 
-Now, before pairing and terminal setup, so those are written once. It must pass the whole suite, open an existing database and idle
-under 30 MB of memory (the TypeScript engine: 83 to 130 MB). Not carried over: agents over SSH (`host`), hand-made peer certificates
+It passes the suite the TypeScript engine passed, opens its database and idles at about 10 MB of memory (the TypeScript engine: 83 to
+130 MB). Not carried over: agents over SSH (`host`), hand-made peer certificates
 and `peers import`. Connected machines are updated together, so it does not talk to older peers.
 The Mac app itself stays in Swift: it is small, and the menu bar, login item and windows are Apple's own interfaces.
 It talks to the engine only through the control socket and the command line.
@@ -225,7 +225,8 @@ It talks to the engine only through the control socket and the command line.
 
 - Full Disk Access through the app is proven with a small signed test app (Apple silicon, macOS 27.3, 2026-12-30): one
   "Switchboard" switch let the engine's Node, its shell, and new and resumed Claude Code sessions read Messages, and a
-  changed build kept it. Not tested: a reboot, and reading Messages with the released app.
+  changed build kept it. Not tested: a reboot, reading Messages with the released app, and whether
+  the permission given to 0.1.0 still holds for the Rust engine.
 - macOS gives a background item at most 60 s to stop. Longer turns are cut and carry on after the restart.
 - Nothing runs before login, because Claude Code's sign-in lives in the login keychain.
 - Sign-in happens in Claude Code itself. Anthropic does not let other apps offer claude.ai login.
@@ -241,9 +242,9 @@ It talks to the engine only through the control socket and the command line.
 | 3. App version 1 (done) | Menu bar, first run, automatic signed releases. |
 | 4. Rust: Claude Code driver (done) | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. |
 | 5. 0.1.0 (done) | One brew command installs it on a Mac or Linux. |
-| 6. Rust engine | Same suite passes; the engine is swapped inside the app and the Linux package. No Node anywhere. |
-| 7. Setup and pairing | `switchboard setup` and `switchboard add` work over SSH, and the Mac window does the same. |
-| 8. Native windows | Dashboard with the map of machines, and the menu fixes from the first real install. |
+| 6. Rust engine (done) | Same suite passes; the engine is swapped inside the app and the Linux package. No Node anywhere. |
+| 7. Setup and pairing (done) | `switchboard setup` and `switchboard add` work over SSH, and the Mac window does the same. |
+| 8. Native windows (done) | Dashboard with the map of machines, and the menu fixes from the first real install. |
 | 9. Move over | The main machine first, then the ones that connect to it. The version stays 0.1.0 until others use it. |
 
 Later: in-app updates, a full settings editor, Intel Macs.

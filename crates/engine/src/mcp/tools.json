@@ -1,0 +1,316 @@
+[
+  {
+    "name": "agents",
+    "title": "What can run",
+    "description": "List the coding agents and workspaces (repositories) this switchboard can use, with what each is for. An agent's host is the machine it runs on, and its workspace must be on that host; an agent may have its own default workspace. Call it to choose which agent or workspace fits a task.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "start",
+    "title": "Start a session",
+    "description": "Start a new coding-agent session on a task, optionally choosing the agent and workspace (see agents). Returns within ~10 s with the session name and its state: working, waiting (the agent has a question), or idle (already done).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The task, in plain words, with any context that helps."
+        },
+        "agent": {
+          "description": "Agent id from the agents tool (default if omitted).",
+          "type": "string"
+        },
+        "workspace": {
+          "description": "Workspace id from the agents tool, on the agent's host (the agent's own default workspace, else that host's default, if omitted).",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model id from the agents tool for the chosen agent.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Short title for the session list.",
+          "type": "string"
+        },
+        "attachments": {
+          "description": "Files for the agent (up to 10), each with exactly one of url or data. Pass links as url; use data only for small files (8 MiB total inline, 50 MiB per download). Files are saved in inbox/ in the session's workspace on the agent's machine and the agent is told their paths.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "description": "http(s) link switchboard downloads (up to 50 MiB; must be reachable from the public internet, private and local addresses are refused).",
+                "type": "string"
+              },
+              "data": {
+                "description": "Base64 file content, for small files you hold yourself.",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name. Required with data; with url it defaults to the link's file name.",
+                "type": "string"
+              },
+              "media_type": {
+                "description": "MIME type, if you know it (informational).",
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "send",
+    "title": "Send a follow-up",
+    "description": "Send the next message to a session (a follow-up, a correction, more context). Resumes parked sessions with their context. If the session is busy (working, waiting on an answer, or running subagents) the message is queued and the result says so with its position: queued messages are delivered together, in order, as the next turn when the current one ends. Set now to true to interrupt the current turn instead and deliver all queued messages plus this one immediately (a pending question is cancelled); on an idle session it is a normal send. Returns within ~10 s.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Session name, e.g. “otter”."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "now": {
+          "description": "Interrupt the current turn and deliver this (with anything queued) right away.",
+          "type": "boolean"
+        },
+        "attachments": {
+          "description": "Files for the agent (up to 10), each with exactly one of url or data. Pass links as url; use data only for small files (8 MiB total inline, 50 MiB per download). Files are saved in inbox/ in the session's workspace on the agent's machine and the agent is told their paths.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "description": "http(s) link switchboard downloads (up to 50 MiB; must be reachable from the public internet, private and local addresses are refused).",
+                "type": "string"
+              },
+              "data": {
+                "description": "Base64 file content, for small files you hold yourself.",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name. Required with data; with url it defaults to the link's file name.",
+                "type": "string"
+              },
+              "media_type": {
+                "description": "MIME type, if you know it (informational).",
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "session",
+        "message"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "wait",
+    "title": "Check on a session",
+    "description": "Wait for progress on a session and get what happened since the cursor: activity lines, a pending question, or the final reply. Returns early when something needs attention.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Session name, e.g. “otter”."
+        },
+        "cursor": {
+          "description": "Cursor from the previous result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "seconds": {
+          "description": "How long to wait at most (0-25). Use 8-10 in voice conversations.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 25
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "respond",
+    "title": "Answer the agent",
+    "description": "Answer a session's pending question or approval. answer is what the user said: an option label or number, allow / deny / always for approvals, or free text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Session name, e.g. “otter”."
+        },
+        "request": {
+          "type": "string",
+          "description": "The pending request id."
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "session",
+        "request",
+        "answer"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "sessions",
+    "title": "List sessions",
+    "description": "List sessions with their state, how many subagents each has running, how many messages are queued for them, and latest activity, newest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "working",
+            "waiting",
+            "idle",
+            "parked",
+            "failed",
+            "closed"
+          ]
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "history",
+    "title": "Search past work",
+    "description": "Find earlier sessions, including old ones that were summarized into the archive. Pass query (all words must match) to search, or session (a name from the results) to read that session's full summary. Newest first. Use it when the user refers to earlier work.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "Words to look for in titles, activity and summaries.",
+          "type": "string"
+        },
+        "session": {
+          "description": "A session name or id from the results: returns its summary.",
+          "type": "string"
+        },
+        "limit": {
+          "description": "How many results (default 10).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "stop",
+    "title": "Stop a session",
+    "description": "interrupt stops the current turn (the session stays usable and its queued messages are kept for the next send); clear_queue drops the messages queued for the session without touching the turn; close ends the session.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Session name, e.g. “otter”."
+        },
+        "mode": {
+          "default": "interrupt",
+          "type": "string",
+          "enum": [
+            "interrupt",
+            "close",
+            "clear_queue"
+          ]
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "destructiveHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "refresh",
+    "title": "Refresh sessions",
+    "description": "Restart a session's agent process with its conversation intact, so it reloads its instructions (AGENTS.md / CLAUDE.md), skills, plugins and MCP servers from disk. No message is sent and no turn starts; the session ends idle. Only works on an idle or parked session; refuses while it is working or waiting on a request (finish or interrupt first). Omit session to refresh every idle session you can see; sessions that are parked already start fresh on their next send.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "description": "Session name. Omit to refresh all idle sessions.",
+          "type": "string"
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  }
+]

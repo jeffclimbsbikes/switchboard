@@ -1,0 +1,21 @@
+{
+  "upstream": {
+    "name": "laptop",
+    "owner": "alex@example.com",
+    "account": "alex",
+    "since": "2026-01-02T08:00:00.000Z",
+    "connected": true
+  },
+  "invitation": {
+    "address": "mini.local:8788",
+    "code": "ABCD-EFGH-JKMN",
+    "expiresAt": "2026-01-05T09:10:00.000Z"
+  },
+  "request": {
+    "id": "f3a9",
+    "name": "office",
+    "owner": "sam@example.com",
+    "account": "sam",
+    "from": "192.0.2.7"
+  }
+}

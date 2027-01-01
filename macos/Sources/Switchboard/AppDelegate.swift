@@ -9,6 +9,22 @@ final class WindowState {
 }
 
 extension NSWindow {
+    /// A window the person sizes, with the sidebar reaching to the top.
+    static func resizable(title: String, content: some View, size: NSSize) -> NSWindow {
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = []
+        host.sceneBridgingOptions = [.toolbars]
+        let window = NSWindow(contentViewController: host)
+        window.title = title
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        window.setContentSize(size)
+        window.contentMinSize = NSSize(width: 940, height: 580)
+        return window
+    }
+
     /// A window that takes the size of its content.
     static func fitting(title: String, content: some View) -> NSWindow {
         let host = NSHostingController(rootView: content)
@@ -29,25 +45,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let log: URL
     private var setupWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var dashboardWindow: NSWindow?
+    private var addWindow: NSWindow?
+    private var controlWindow: NSWindow?
+    private var dashboard: DashboardModel?
+    private(set) var machines: MachinesModel!
     private var accessWatch: Task<Void, Never>?
 
     override init() {
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         log = URL(filePath: home).appending(path: "Library/Logs/Switchboard/engine.log")
-        let launcher = Bundle.main.bundleURL.appending(path: "Contents/MacOS/switchboard-engine")
+        let engine = Bundle.main.bundleURL.appending(path: "Contents/Helpers/switchboard")
         model = AppModel(.init(
-            cli: EngineCLI(executable: launcher),
+            cli: EngineCLI(executable: engine),
             engine: ServiceItem.engine(),
             menuBarApp: ServiceItem.menuBarApp(),
             defaults: .standard,
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         ))
         super.init()
+        machines = MachinesModel { [model] in model.paths.map { ControlClient(socket: $0.socket) } }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
-        if Snapshots.runIfAsked() || Snapshots.openWindowsIfAsked() { return }
+        if Snapshots.openWindowsIfAsked() { return }
         #endif
         Task {
             await model.start()
@@ -56,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if model.needsSetup { showSetup() } else { showSettings() }
+        if model.needsSetup { showSetup() } else { showDashboard() }
         return false
     }
 
@@ -73,6 +95,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         present(settingsWindow)
     }
+
+    func perform(_ primary: MenuModel.Primary) {
+        switch primary {
+        case .setUp: showSetup()
+        case .turnOn: model.turnOn()
+        case .loginItems: SMAppService.openSystemSettingsLoginItems()
+        case .showLogs: showLogs()
+        }
+    }
+
+    func showDashboard() {
+        if dashboardWindow == nil {
+            let dashboard = DashboardModel { [model] in model.paths.map { ControlClient(socket: $0.socket) } }
+            let window = NSWindow.resizable(title: "Switchboard", content: DashboardRoot(controller: self, dashboard: dashboard), size: NSSize(width: 1120, height: 720))
+            window.delegate = self
+            window.center()
+            window.setFrameAutosaveName("Dashboard")
+            (self.dashboard, dashboardWindow) = (dashboard, window)
+            dashboard.start()
+        }
+        present(dashboardWindow)
+    }
+
+    func showAddMachine() {
+        if addWindow == nil {
+            machines.stopAdding()
+            addWindow = window(title: "Control Another Machine", content: AddMachineView(model: machines) { [weak self] in self?.addWindow?.close() })
+        }
+        present(addWindow)
+    }
+
+    /// `invite` shows a code at once, for someone who asked for exactly that.
+    func showControlMe(invite: Bool) {
+        if controlWindow == nil {
+            controlWindow = window(title: "Who Controls This Mac", content: ControlMeRoot(controller: self, invite: invite))
+        }
+        present(controlWindow)
+    }
+
+    func closeControlMe() { controlWindow?.close() }
 
     private func window(title: String, content: some View) -> NSWindow {
         let window = NSWindow.fitting(title: title, content: content)
@@ -98,6 +160,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         closing?.contentViewController = nil
         if closing === setupWindow { setupWindow = nil }
         if closing === settingsWindow { settingsWindow = nil }
+        if closing === addWindow {
+            addWindow = nil
+            machines.stopAdding()
+        }
+        if closing === controlWindow {
+            controlWindow = nil
+            Task { await machines.withdraw() }
+        }
+        if closing === dashboardWindow {
+            dashboard?.stop()
+            (dashboard, dashboardWindow) = (nil, nil)
+        }
         if setupWindow == nil && settingsWindow == nil { accessWatch?.cancel() }
     }
 
@@ -174,6 +248,8 @@ private struct SetupRoot: View {
                 restart: { Task { await model.restart() } },
                 checkAgain: { Task { await model.refresh() } },
                 showLogs: controller.showLogs,
+                controlAnother: controller.showAddMachine,
+                beControlled: { controller.showControlMe(invite: true) },
                 done: controller.closeSetup
             )
         )
@@ -205,7 +281,39 @@ private struct SettingsRoot: View {
                 openConfig: controller.openConfig,
                 showLogs: controller.showLogs,
                 setUp: controller.showSetup
-            )
+            ),
+            machines: MachinesSettings(model: controller.machines, controlAnother: controller.showAddMachine,
+                                       beControlled: { controller.showControlMe(invite: controller.machines.upstream.upstream == nil && controller.machines.upstream.request == nil) })
         )
+        .task { await controller.machines.watch() }
+    }
+}
+
+private struct DashboardRoot: View {
+    let controller: AppDelegate
+    let dashboard: DashboardModel
+
+    var body: some View {
+        let model = controller.model
+        DashboardView(
+            model: dashboard,
+            engine: MenuModel(phase: model.phase, registration: model.registration),
+            actions: DashboardActions(controlAnother: controller.showAddMachine, primary: controller.perform)
+        )
+    }
+}
+
+private struct ControlMeRoot: View {
+    let controller: AppDelegate
+    let invite: Bool
+
+    var body: some View {
+        ControlMeView(model: controller.machines, done: controller.closeControlMe)
+            .task {
+                await controller.machines.load()
+                let state = controller.machines.upstream
+                if invite && state.upstream == nil && state.request == nil { await controller.machines.invite() }
+                await controller.machines.watch()
+            }
     }
 }

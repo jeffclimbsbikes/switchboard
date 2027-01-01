@@ -63,8 +63,11 @@ public struct MenuModel: Equatable, Sendable {
     public var summary: String?
     public var notice: String?
     public var rows: [Row] = []
-    public var peers: [String] = []
-    public var dashboard: URL?
+    public var machines: [String] = []
+    /// Who controls this Mac, when another switchboard does.
+    public var controlledBy: String?
+    /// Who asks to control it and waits for an answer.
+    public var request: ControlRequest?
     public var primary: Primary?
     public var canRestart = false
 
@@ -96,10 +99,11 @@ public struct MenuModel: Equatable, Sendable {
             summary = Self.summary(status.counts)
             if finishing { notice = "Turns in progress finish first. New messages wait." }
             rows = (status.sessions.filter(\.needsYou) + status.sessions.filter { !$0.needsYou }).map { Self.row($0, now: now) }
-            peers = status.peers.filter { !$0.reachable }.map { peer in
-                "\(peer.id) is unreachable" + (peer.reason.map { ": \($0)" } ?? "")
+            machines = status.machines.filter { !$0.reachable }.map { machine in
+                "\(machine.name) is unreachable" + (machine.reason.map { ": \($0)" } ?? "")
             }
-            dashboard = status.dashboard
+            controlledBy = status.upstream.map { "\($0.name) controls this Mac" + ($0.connected ? "" : " · not connected") }
+            request = status.request
             canRestart = registration == .on && !finishing && !conflict
         }
         if conflict {

@@ -2,44 +2,90 @@
 import SwiftUI
 import SwitchboardKit
 
-/// `Switchboard --snapshot <folder>` draws every screen in every state to PNG and quits.
+/// `Switchboard --snapshot <folder>` draws every screen in every state to PNG and quits. It shows nothing: it runs
+/// in place of the app, with no menu bar item or Dock icon, and draws in windows that are never ordered in.
 @MainActor
 enum Snapshots {
-    static func runIfAsked() -> Bool {
+    static func runIfAsked() {
         let arguments = CommandLine.arguments
-        guard let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 else { return false }
+        guard let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let folder = URL(filePath: arguments[index + 1])
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             for (name, view) in screens() {
                 draw(view, appearance, to: folder.appending(path: "\(name)-\(suffix).png"))
             }
+            for (name, size, view) in dashboards(splits: false) {
+                draw(view, size: size, appearance, to: folder.appending(path: "\(name)-\(suffix).png"))
+            }
         }
         icons(to: folder)
-        NSApp.terminate(nil)
-        return true
+        exit(0)
     }
 
     /// `Switchboard --windows` opens every window for real, off screen, and fails when one never stops laying itself out.
     static func openWindowsIfAsked() -> Bool {
         guard CommandLine.arguments.contains("--windows") else { return false }
         var busy: [String] = []
-        for (name, view) in setups() + settings() {
-            let window = NSWindow.fitting(title: name, content: view)
+        let all = (setups() + settings() + pairings()).map { ($0.0, NSWindow.fitting(title: $0.0, content: $0.1)) }
+            + dashboards(splits: true).map { ($0.0, NSWindow.resizable(title: $0.0, content: $0.2, size: $0.1)) }
+        for (name, window) in all {
             window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
             window.orderFrontRegardless()
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            let before = clock()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            let used = Double(clock() - before) / Double(CLOCKS_PER_SEC)
+            // The first window also pays for starting the app, so a busy one gets time to come to rest.
+            var used = 1.0
+            for _ in 0..<6 where used > 0.25 {
+                let before = clock()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                used = Double(clock() - before) / Double(CLOCKS_PER_SEC)
+            }
             print(name, window.frame.size, String(format: "%.2f", used))
             if used > 0.25 { busy.append(name) }
             window.orderOut(nil)
         }
         let resizes = followsItsContent()
+        let shortcuts = hasShortcuts()
+        let closes = menuCloses()
         print(busy.isEmpty ? "all settle" : "never settles: \(busy.joined(separator: ", "))")
         print(resizes ? "the window follows its content" : "the window does not follow its content")
-        exit(busy.isEmpty && resizes ? 0 : 1)
+        exit(busy.isEmpty && resizes && shortcuts && closes ? 0 : 1)
+    }
+
+    private static func hasShortcuts() -> Bool {
+        func keys(_ menu: NSMenu) -> [String] {
+            menu.items.flatMap { item in
+                (item.keyEquivalentModifierMask == .command ? [item.keyEquivalent] : []) + (item.submenu.map(keys) ?? [])
+            }
+        }
+        let found = Set(NSApp.mainMenu.map(keys) ?? [])
+        let missing = [",", "q", "w", "c", "v"].filter { !found.contains($0) }
+        print(missing.isEmpty ? "shortcuts are there" : "missing shortcuts: \(missing)")
+        return missing.isEmpty
+    }
+
+    private static func menuCloses() -> Bool {
+        func settle() { RunLoop.current.run(until: Date().addingTimeInterval(0.6)) }
+        guard let button = MenuBar.button else {
+            print("menu: no status item here, not checked")
+            return true
+        }
+        button.performClick(nil)
+        settle()
+        guard MenuBar.panel != nil else {
+            print("menu: did not open here, not checked")
+            return true
+        }
+        MenuBar.close()
+        settle()
+        let closed = MenuBar.panel == nil
+        button.performClick(nil)
+        settle()
+        let opensAgain = MenuBar.panel != nil
+        MenuBar.close()
+        print("menu closes: \(closed), opens again with one click: \(opensAgain)")
+        return closed && opensAgain
     }
 
     @Observable
@@ -70,7 +116,68 @@ enum Snapshots {
     }
 
     private static func screens() -> [(String, AnyView)] {
-        menus() + setups() + settings()
+        menus() + setups() + settings() + pairings()
+    }
+
+    private static func dashboards(splits: Bool) -> [(String, NSSize, AnyView)] {
+        let size = NSSize(width: 1120, height: 720)
+        let running = MenuModel(phase: .running(.init()), registration: .on)
+        func view(_ model: DashboardModel, engine: MenuModel = running, at: NSSize? = nil, name: String) -> (String, NSSize, AnyView) {
+            (name, at ?? size, AnyView(DashboardView(model: model, engine: engine, now: Samples.now, splits: splits)))
+        }
+        let approval = Samples.session("heron", "Release build", "waiting", 3, pending: Samples.approval)
+        let several = Samples.session("heron", "Export the photo library", "waiting", 3, pending: Samples.several)
+        let loading = DashboardModel { nil }
+        let off = DashboardModel { nil }
+        off.wentDown()
+        let agents = Samples.dashboard(select: nil)
+        agents.place = .agents
+        let usage = Samples.dashboard(select: nil)
+        usage.place = .usage
+        let away = Samples.dashboard(select: "ibis")
+        away.place = .machine("old-laptop")
+        let search = Samples.dashboard(select: nil)
+        search.search = "giraffe"
+        let typed = Samples.dashboard(select: "otter")
+        typed.setDraft("And run the whole suite once more when you are done.", for: "otter")
+        return [
+            view(Samples.dashboard(), name: "dashboard-question"),
+            view(Samples.dashboard(first: approval), name: "dashboard-approval"),
+            view(Samples.dashboard(first: several), name: "dashboard-questions"),
+            view(typed, name: "dashboard-working"),
+            view(Samples.dashboard(), at: NSSize(width: 940, height: 580), name: "dashboard-small"),
+            view(Samples.dashboard(select: nil), name: "dashboard-no-selection"),
+            view(Samples.dashboard(select: "lynx", detail: false), name: "dashboard-conversation-loading"),
+            view(away, name: "dashboard-unreachable"),
+            view(search, name: "dashboard-no-matches"),
+            view(Samples.dashboard(select: nil, machines: [], upstream: nil, sessions: []), name: "dashboard-empty"),
+            view(loading, name: "dashboard-loading"),
+            view(off, engine: MenuModel(phase: .off, registration: .off), name: "dashboard-engine-off"),
+            view(off, engine: MenuModel(phase: .notResponding, registration: .on), name: "dashboard-engine-silent"),
+            view(agents, name: "dashboard-agents"),
+            view(usage, name: "dashboard-usage"),
+        ]
+    }
+
+    private static func pairings() -> [(String, AnyView)] {
+        func add(_ adding: MachinesModel.Adding, address: String = "", code: String = "") -> AnyView {
+            AnyView(AddMachineView(model: Samples.machinesModel(adding: adding), address: address, code: code))
+        }
+        func control(_ state: UpstreamState) -> AnyView {
+            AnyView(ControlMeView(model: Samples.machinesModel(state), now: Samples.now))
+        }
+        return [
+            ("add-1-form", add(.idle)),
+            ("add-2-connecting", add(.connecting, address: "mini.local", code: "7F3K-92QM-XD4T")),
+            ("add-3-waiting", add(.waiting("mini"), address: "mini.local")),
+            ("add-4-connected", add(.connected(Samples.machineList[0]))),
+            ("add-5-failed", add(.failed("The code was not right. Check it, or show a new one on that machine."), address: "mini.local", code: "7F3K-92QM-XD4U")),
+            ("control-1-ask", control(UpstreamState())),
+            ("control-2-code", control(Samples.pairing(invitation: 581))),
+            ("control-3-expired", control(Samples.pairing(invitation: -5))),
+            ("control-4-request", control(Samples.pairing(request: true))),
+            ("control-5-controlled", control(Samples.pairing(upstream: true))),
+        ]
     }
 
     private static let now = Date(timeIntervalSince1970: 1_767_604_500)
@@ -96,20 +203,22 @@ enum Snapshots {
         for index in 1...28 {
             many.append(session("lynx-\(index)", "Refactor module number \(index)", index == 28 ? "starting" : "working", 60 - index * 2))
         }
-        let url = "http://127.0.0.1:8787/dashboard"
-        let peers = [EngineStatus.Peer(id: "attic", reachable: false, reason: "connection refused")]
+        let machines = [EngineStatus.MachineState(name: "attic", reachable: false, reason: "connection refused")]
+        let asking = Samples.pairing(request: true).request
         let phases: [(String, EnginePhase, Bool)] = [
-            ("running", .running(.init(dashboardUrl: url, counts: .init(working: 2, needsYou: 1), sessions: few, peers: peers)), false),
-            ("thirty", .running(.init(dashboardUrl: url, counts: .init(working: 28, needsYou: 2, idle: 4), sessions: many)), false),
+            ("running", .running(.init(counts: .init(working: 2, needsYou: 1), sessions: few, machines: machines)), false),
+            ("controlled", .running(.init(counts: .init(working: 1), sessions: [few[1]], upstream: .init(name: "homeserver"))), false),
+            ("request", .running(.init(counts: .init(idle: 2), request: asking)), false),
+            ("thirty", .running(.init(counts: .init(working: 28, needsYou: 2, idle: 4), sessions: many)), false),
             ("idle", .running(.init(counts: .init(idle: 1))), false),
-            ("finishing", .running(.init(state: .finishing, dashboardUrl: url, counts: .init(working: 1), sessions: [few[1]])), false),
+            ("finishing", .running(.init(state: .finishing, counts: .init(working: 1), sessions: [few[1]])), false),
             ("starting", .starting, false),
             ("off", .off, false),
             ("approval", .needsApproval, false),
             ("not-set-up", .notSetUp, false),
             ("not-responding", .notResponding, false),
             ("updating", .running(.init(state: .finishing, counts: .init(working: 1), sessions: [few[1]])), true),
-            ("conflict", .running(.init(dashboardUrl: url, counts: .init(working: 1), sessions: [few[1]], service: false)), false),
+            ("conflict", .running(.init(counts: .init(working: 1), sessions: [few[1]], service: false)), false),
         ]
         return phases.map { name, phase, updating in
             ("menu-\(name)", AnyView(MenuView(model: MenuModel(phase: phase, registration: .on, updating: updating, now: now))))
@@ -155,31 +264,42 @@ enum Snapshots {
 
     private static func settings() -> [(String, AnyView)] {
         let lines = SetupModel(.init(configExists: true, registration: .on, phase: .running(.init()), checks: checks(access: "granted", signedIn: false))).agentLines
+        func machines(_ state: UpstreamState, _ list: [Machine]) -> AnyView {
+            AnyView(SettingsView(background: .on, atLogin: .on, access: .granted, agents: lines, hasConfig: true, appVersion: "1.0.0",
+                                 machines: MachinesSettings(model: Samples.machinesModel(state, machines: list)), tab: .machines))
+        }
         return [
-            ("settings-on", AnyView(SettingsView(background: .on, atLogin: .on, access: .granted, agents: lines, hasConfig: true, appVersion: "1.0.0", engineVersion: "1.0.0"))),
+            ("settings-machines", machines(Samples.pairing(upstream: true), Samples.machineList)),
+            ("settings-machines-none", machines(UpstreamState(), [])),
+            ("settings-machines-request", machines(Samples.pairing(request: true), [])),
+            ("settings-on", AnyView(SettingsView(background: .on, atLogin: .on, access: .granted, agents: lines, hasConfig: true, appVersion: "1.0.0", engineVersion: "1.0.0",
+                                             machines: MachinesSettings(model: Samples.machinesModel())))),
             ("settings-off", AnyView(SettingsView(background: .off, atLogin: .off, access: .unknown, agents: [], hasConfig: true, appVersion: "1.0.0"))),
             ("settings-approval", AnyView(SettingsView(background: .needsApproval, atLogin: .off, access: .missing, agents: [], hasConfig: false, appVersion: "1.0.0"))),
         ]
     }
 
-    private static func draw(_ view: AnyView, _ appearance: NSAppearance.Name, to file: URL) {
+    /// Draws in a window that is never ordered in. Without a size, the view takes the size of its content.
+    private static func draw(_ view: AnyView, size: NSSize? = nil, _ appearance: NSAppearance.Name, to file: URL) {
         let root = view
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.controlActiveState, .key)
         let host = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 100, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        if size != nil { host.sizingOptions = [] }
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size ?? NSSize(width: 100, height: 100)), styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)
         window.contentView = host
-        window.setContentSize(host.fittingSize)
-        window.orderFrontRegardless()
+        window.setContentSize(size ?? host.fittingSize)
+        host.layoutSubtreeIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        window.setContentSize(host.fittingSize)
+        window.setContentSize(size ?? host.fittingSize)
         host.layoutSubtreeIfNeeded()
         if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
         }
-        window.orderOut(nil)
+        precondition(!window.isVisible, "a snapshot window reached the screen")
+        window.contentView = nil
     }
 
     private static func icons(to folder: URL) {

@@ -100,7 +100,6 @@ struct MenuTests {
         #expect(menu.rows.map(\.name) == ["heron", "finch", "otter"])
         #expect(menu.rows[0].stateText == "needs you 2m")
         #expect(menu.rows[0].question == "Which database should it use?")
-        #expect(menu.peers == ["attic is unreachable: connection refused"])
         #expect(menu.canRestart)
     }
 
@@ -111,13 +110,20 @@ struct MenuTests {
         #expect(other.notice == MenuModel.conflictNotice)
     }
 
+    @Test func saysWhoControlsWhom() throws {
+        var body = try #require(JSONSerialization.jsonObject(with: Data(Fixture.line("status").utf8)) as? [String: Any])
+        body["machines"] = [["name": "mini", "reachable": true], ["name": "attic", "reachable": false, "reason": "connection refused"]]
+        body["upstream"] = ["name": "homeserver", "connected": false]
+        body["request"] = ["id": "r1", "name": "homeserver", "owner": "alex@example.com", "account": "alex", "from": "192.0.2.1"]
+        let status = try JSONDecoder().decode(EngineStatus.self, from: JSONSerialization.data(withJSONObject: body))
+        let menu = MenuModel(phase: .running(status), registration: .on)
+        #expect(menu.machines == ["attic is unreachable: connection refused"])
+        #expect(menu.controlledBy == "homeserver controls this Mac · not connected")
+        #expect(menu.request?.name == "homeserver")
+    }
+
     @Test(arguments: [(30.0, "<1m"), (240, "4m"), (3600, "1h"), (8040, "2h 14m"), (200_000, "2d")])
     func elapsedTime(seconds: Double, text: String) {
         #expect(Format.elapsed(seconds) == text)
-    }
-
-    @Test func opensOnlyWebDashboards() {
-        #expect(EngineStatus(dashboardUrl: "file:///etc/passwd").dashboard == nil)
-        #expect(EngineStatus(dashboardUrl: "https://example.com/dashboard").dashboard != nil)
     }
 }

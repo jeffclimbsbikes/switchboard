@@ -1,33 +1,33 @@
 # Copy to ~/.config/switchboard/config.toml (or pass --config).
 
 listen = "127.0.0.1:8787"
-# public_url = "https://switchboard.example.com"   # required for OAuth (anything but auth = none)
+# public_url = "https://switchboard.example.com"   # required with a sign-in, see [auth]
+# owner = "alex@example.com"  # whose switchboard this is; shown when it controls another machine
 # state_dir = "~/.local/state/switchboard"
 max_wait = "25s"            # no tool call blocks longer than this
 idle_park_after = "30m"     # idle sessions stop their process; send resumes them
 max_live_sessions = 10
 
+# Ids (agents, workspaces) must not contain "/": mini/claude is the agent claude on the machine mini.
 [agents.claude]
 driver = "claude"
-# executable = "~/.local/bin/claude"   # defaults to the SDK's bundled/PATH claude
+# executable = "~/.local/bin/claude"   # defaults to claude on the PATH
 model = "opus"
 # description = "Strongest model; best for hard or open-ended work."   # shown to the client by the agents tool (max 300 chars)
 permission_mode = "default"            # or acceptEdits, plan, bypassPermissions, …
 # append_system_prompt = "You are working on my server."
-# run_as = "alice"                     # run this agent as another Unix user via sudo -n -u (claude and acp)
-# host = "build-box"                   # run this agent on another machine over ssh (claude and acp; not with run_as);
-#                                      # it then needs a workspace with the same host
-# workspace = "home"                   # workspace id this agent starts in when start names none (same host as the agent)
+# workspace = "home"                   # workspace id this agent starts in when start names none
 
 # Any Agent Client Protocol agent:
 # [agents.opencode]
 # driver = "acp"
 # command = ["opencode", "acp"]
+# env = { OPENCODE_CONFIG = "/path/to/opencode.json" }   # added to the agent's environment
 # description = "Fast and cheap; good for small edits."
 # Optional model catalog: start({ model }) must be one of these ids. Prices are USD per million tokens
 # (list price, for comparison). `price_ref` ("ollama:<model>" or "anthropic:<model>") fetches the live list
 # price from the provider's pricing page; input_price/output_price are the fallback. `arena` (a name or a list) ranks
-# the model with LMArena: a leaderboard row matches when its name equals the entry or starts with "<entry> (". `aa` is an Artificial Analysis slug (exact match) for the intelligence and speed axes; it needs the [rankings.artificial_analysis] section below. At most one default; an agent-level `model` wins over it when set.
+# the model with LMArena: a leaderboard row matches when its name equals the entry or starts with "<entry> (". `tbench` is the exact Model name on the Terminal-Bench leaderboard. `aa` is an Artificial Analysis slug (exact match) for the intelligence and speed axes; it needs the [rankings.artificial_analysis] section below. At most one default; an agent-level `model` wins over it when set.
 # models = [
 #   { id = "ollama-cloud/kimi-k3.1-pro", label = "Kimi K3.1 Pro", description = "Strong and cheap.", input_price = 0.6, output_price = 2.5, price_ref = "ollama:kimi-k3.1-pro", arena = "Kimi K3.1 Pro", aa = "kimi-k3-1-pro", default = true },
 #   { id = "ollama-cloud/glm-5.3", notes = "Fast for small edits." },
@@ -36,36 +36,40 @@ permission_mode = "default"            # or acceptEdits, plan, bypassPermissions
 [workspaces]
 home = "~/src/my-project"
 # or, with a description the client can choose by:
-# home = { path = "~/src/my-project", description = "My main project", default = true }
-# A workspace on another machine: the path is on that host (no ~ expansion here); one default per host.
-# box = { path = "~/src/my-project", host = "build-box", description = "Project on the build box" }
+# docs = { path = "~/src/docs", description = "The handbook", default = true }
 
-# Restrict specific people (by sign-in email). Everyone not listed stays unrestricted.
-# [users."alice@example.com"]
-# agents = ["alice"]                    # omit for all agents
-# workspaces = ["home"]                 # omit for all workspaces
-# notify_chat = "123456789"             # Telegram chat for her sessions' notifications
-
-# Remote access for claude.ai: Cloudflare Access guards the one human step.
+# Remote access for claude.ai: Cloudflare Access guards the one human step. It needs public_url above.
 # [auth]
 # login = "cloudflare-access"
 # team = "your-team"            # <team>.cloudflareaccess.com
-# aud = "…"                     # the Access application's AUD tag for /authorize
-# allow = ["you@example.com"]
+# aud = "your-aud-tag"          # the Access application's AUD tag for /authorize
+# allow = ["alex@example.com"]
+
+# A local program without a browser: it sends the token in token_file and sees only the sessions it started.
+# [machine_clients.bot]
+# token_file = "~/.config/switchboard/bot.token"
+# agents = ["claude"]
+# workspaces = ["home"]
+
+# The web listener (MCP over HTTP, OAuth, dashboard) on `listen`. Without [auth] every account on this computer
+# could use it, so it is off; stdio, the Mac app and a main switchboard do not need it.
+[http]
+enabled = false   # true for claude.ai or the web dashboard, with [auth] and public_url
 
 # Plan usage in the dashboard's Usage tab. Both are optional and fail soft.
 # [usage.ollama]                         # undocumented ollama.com/api/me + /api/usage, polled every 10 min
 # api_key_env = "OLLAMA_API_KEY"
 # [usage.claude]
-# probe = true                           # EXPERIMENTAL: read plan windows through the SDK when no live data is fresh
+# probe = true                           # EXPERIMENTAL: read plan windows when no live data is fresh
 
 # Intelligence and speed axes from Artificial Analysis (free API key; 100 requests/day, refreshed daily). Optional.
 # [rankings.artificial_analysis]
 # api_key_env = "ARTIFICIAL_ANALYSIS_API_KEY"
 
-# Summarize sessions idle for 35 days into <state_dir>/archive, then remove them. See README: Archive and history.
+# Summarize sessions idle for 35 days into <state_dir>/archive, then remove them. See README: Archive.
 # [archive]
 # after = "35d"
+# dir = "~/.local/state/switchboard/archive"
 # summarizer = { agent = "claude", model = "claude-haiku-4-5" }
 # max_per_run = 20
 # delete_agent_transcripts = false
@@ -77,22 +81,13 @@ home = "~/src/my-project"
 # command = ["notify-send", "switchboard"]
 # nag_after = "10m"
 
-# Agents on other machines: run a switchboard there (see README: Peers) and add it here.
-# The front door lists the peer's agents, workspaces and sessions as its own over mutual TLS.
-# [[peers]]
-# id = "lab-box"
-# url = "https://192.0.2.10:8443"
-# ca = "/etc/switchboard/peers-ca.crt"
-# cert = "/etc/switchboard/front-door.crt"
-# key = "/etc/switchboard/front-door.key"
+# Several people on one computer: a front door signs them in and reaches each engine here. See docs/door.md.
+# [door]
+# socket = "/run/switchboard/alex/engine.sock"
+# user = "switchboard-door"
 
-# On the machine that has the agents: serve them to a front door, and optionally turn the MCP,
-# OAuth and dashboard listener off so that nothing but mutual TLS is reachable there.
-# [http]
-# enabled = false
-# [peer_server]
-# listen = "192.0.2.10:8443"
-# cert = "/etc/switchboard/peer.crt"
-# key = "/etc/switchboard/peer.key"
-# client_ca = "/etc/switchboard/peers-ca.crt"
-# allow_import = false                   # true only while `switchboard peers import` runs
+# Being controlled by another switchboard (`switchboard control open` shows the code). See docs/link.md.
+# [link]
+# name = "mini"                 # default: this computer's name
+# listen = "0.0.0.0:8788"
+# address = "mini.local"        # what setup shows as its address; default: the host name, or `listen` when that is loopback

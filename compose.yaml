@@ -1,42 +1,51 @@
-x-node: &node
+x-rust: &rust
   build:
     context: .
-    dockerfile: Dockerfile.test
+    dockerfile: crates/blackbox/Dockerfile
+    target: blackbox
   init: true
   volumes:
     - .:/app
-    - node_modules:/app/node_modules
-    - npm-cache:/home/node/.npm
     - cargo-registry:/usr/local/cargo/registry
     - cargo-target:/app/target
-    - /app/dist
 
 services:
   check:
-    <<: *node
-    command: sh -c "npm ci --no-audit --no-fund && npm run check"
-
-  blackbox:
-    <<: *node
-    command: sh -c "npm ci --no-audit --no-fund && npm run build && npm run test:blackbox"
+    <<: *rust
+    command: sh -c "cargo fmt --all --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked"
     environment:
       BLACKBOX_SMALL_DISK: /smalldisk
+      CARGO_BUILD_JOBS:
     tmpfs:
       - /smalldisk:size=4m,mode=1777
 
+  # SWITCHBOARD_BIN tests another program than the one built here.
+  blackbox:
+    <<: *rust
+    command: sh -c "cargo build -p switchboard && cargo test -p blackbox --test blackbox"
+    environment:
+      BLACKBOX_SMALL_DISK: /smalldisk
+      SWITCHBOARD_BIN:
+      CARGO_BUILD_JOBS:
+    tmpfs:
+      - /smalldisk:size=4m,mode=1777
+
+  # A real Claude Code on a real model.
   agents:
-    <<: *node
-    command: sh -c "npm ci --no-audit --no-fund && npm run build && npm run test:blackbox:agents"
+    <<: *rust
+    build:
+      context: .
+      dockerfile: crates/blackbox/Dockerfile
+      target: agents
+    command: sh -c "cargo build -p switchboard && cargo test -p blackbox --test agents"
     environment:
       BLACKBOX_MODEL_URL:
       BLACKBOX_MODEL:
+      CARGO_BUILD_JOBS:
     extra_hosts:
       - host.docker.internal:host-gateway
 
 volumes:
-  node_modules:
-  npm-cache:
-    name: switchboard-npm-cache
   cargo-registry:
     name: switchboard-cargo-registry
   cargo-target:

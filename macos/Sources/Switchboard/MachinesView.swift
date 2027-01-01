@@ -1,0 +1,308 @@
+import SwiftUI
+import SwitchboardKit
+
+/// "Control another machine": this Mac asks to control it.
+struct AddMachineView: View {
+    let model: MachinesModel
+    var done: () -> Void = {}
+    @State var address = ""
+    @State var code = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch model.adding {
+            case .idle, .failed: form
+            case .connecting: waiting("Reaching \(address.isEmpty ? "the machine" : address)…", nil)
+            case .waiting(let name): waiting("Waiting for a yes on \(name)", "The code was right. Someone at \(name) now has to allow it.")
+            case .connected(let machine): connected(machine)
+            }
+        }
+        .padding(20)
+        .frame(width: 440, alignment: .leading)
+    }
+
+    @ViewBuilder private var form: some View {
+        Text("Control another machine").font(.title3.bold())
+        note("This Mac will be able to run agents on it. It will not be able to control this Mac.")
+        note("On that machine, choose “Let another switchboard control this Mac” in the app, or run `switchboard control open`. Then enter what it shows.")
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
+            GridRow {
+                Text("Address").gridColumnAlignment(.trailing)
+                TextField("", text: $address, prompt: Text("mini.local")).textFieldStyle(.roundedBorder).accessibilityLabel("Address")
+            }
+            GridRow {
+                Text("Code")
+                TextField("", text: $code, prompt: Text("XXXX-XXXX-XXXX"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+                    .accessibilityLabel("Code")
+            }
+        }
+        .onSubmit(add)
+        if case .failed(let reason) = model.adding {
+            Label(reason, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.attention).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            Spacer()
+            Button("Cancel", action: done).keyboardShortcut(.cancelAction)
+            Button("Control This Machine", action: add)
+                .keyboardShortcut(.defaultAction)
+                .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    private func add() { model.add(address: address, code: code) }
+
+    @ViewBuilder private func waiting(_ title: String, _ message: String?) -> some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(title).font(.title3.bold())
+        }
+        if let message { plain(message) }
+        HStack {
+            Spacer()
+            Button("Cancel") {
+                model.stopAdding()
+                done()
+            }
+            .keyboardShortcut(.cancelAction)
+        }
+    }
+
+    @ViewBuilder private func connected(_ machine: Machine) -> some View {
+        Label("This Mac now controls \(machine.name)", systemImage: "checkmark.circle.fill").font(.title3.bold()).foregroundStyle(.primary)
+        if let agents = machine.agents, !agents.isEmpty {
+            plain("Its agents: \(agents.joined(separator: ", "))")
+        }
+        HStack {
+            Spacer()
+            Button("Done") {
+                model.stopAdding()
+                done()
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func plain(_ text: String) -> some View {
+        Text(verbatim: text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The other side: show a code, say who is asking, or say who controls this Mac.
+struct ControlMeView: View {
+    let model: MachinesModel
+    var now: Date?
+    var done: () -> Void = {}
+    @State private var clock = Date()
+
+    static let warning = "Whoever controls this Mac can run agents on it as you, with everything your account can reach."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let request = model.upstream.request {
+                asking(request)
+            } else if let upstream = model.upstream.upstream {
+                controlled(upstream)
+            } else if let invitation = model.upstream.invitation {
+                code(invitation, at: now ?? clock)
+                    .task {
+                        while !Task.isCancelled {
+                            clock = Date()
+                            try? await Task.sleep(for: .seconds(1))
+                        }
+                    }
+            } else {
+                idle
+            }
+            if let problem = model.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.attention).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(20)
+        .frame(width: 440, alignment: .leading)
+    }
+
+    private var warningBox: some View {
+        Label(Self.warning, systemImage: "exclamationmark.shield.fill")
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(11)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func plain(_ text: String) -> some View {
+        Text(verbatim: text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var idle: some View {
+        title("Let another switchboard control this Mac")
+        note("It can then delegate work to the agents here. This Mac gets no control over it.")
+        warningBox
+        HStack {
+            Spacer()
+            Button("Close", action: done).keyboardShortcut(.cancelAction)
+            Button("Show a Code") { Task { await model.invite() } }.keyboardShortcut(.defaultAction).disabled(!model.loaded || model.busy)
+        }
+    }
+
+    private func code(_ invitation: Invitation, at date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) { codeBody(invitation, at: date) }
+    }
+
+    @ViewBuilder private func codeBody(_ invitation: Invitation, at date: Date) -> some View {
+        let left = Int(max(0, invitation.expires?.timeIntervalSince(date) ?? 0).rounded(.up))
+        title("Let another switchboard control this Mac")
+        note("On the machine that should control this Mac, choose “Control another machine” in the app, or run `switchboard add`. Then enter:")
+        VStack(spacing: 10) {
+            field("Address", invitation.address, size: 20)
+            field("Code", invitation.code, size: 28)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(14)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+        .opacity(left == 0 ? 0.35 : 1)
+        HStack(spacing: 8) {
+            if left > 0 {
+                ProgressView().controlSize(.small)
+                Text("Works once · \(left / 60):\(String(format: "%02d", left % 60)) left").monospacedDigit().foregroundStyle(.secondary)
+            } else {
+                Text("This code has expired.").foregroundStyle(Color.attention)
+            }
+        }
+        warningBox
+        HStack {
+            Spacer()
+            Button("Cancel") {
+                Task { await model.withdraw() }
+                done()
+            }
+            .keyboardShortcut(.cancelAction)
+            if left == 0 {
+                Button("New Code") { Task { await model.invite() } }.keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private func field(_ label: String, _ value: String, size: CGFloat) -> some View {
+        VStack(spacing: 1) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: size, weight: .semibold, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private func asking(_ request: ControlRequest) -> some View {
+        title("Let \(request.name) control this Mac?")
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
+            row("Who", request.owner ?? "not said")
+            row("Account there", request.account)
+            row("Calling from", request.from)
+        }
+        warningBox
+        plain("Only allow it if you just typed this Mac’s code on \(request.name).")
+        HStack {
+            Spacer()
+            Button("Don’t Allow") { Task { await model.answer(allow: false) } }.keyboardShortcut(.cancelAction)
+            Button("Allow") { Task { await model.answer(allow: true) } }
+        }
+        .disabled(model.busy)
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            Text(value).textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private func controlled(_ upstream: Upstream) -> some View {
+        title("\(upstream.name) controls this Mac")
+        plain((upstream.owner.map { "\($0) can" } ?? "Its owner can") + " run agents on this Mac from \(upstream.name)."
+            + (upstream.connected ? "" : " It is not connected right now."))
+        warningBox
+        plain("Stopping ends this from now on. It does not undo what was already done here.")
+        HStack {
+            Button("Stop Being Controlled", role: .destructive) { Task { await model.leave() } }.disabled(model.busy)
+            Spacer()
+            Button("Done", action: done).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// The machines part of Settings.
+struct MachinesSettings: View {
+    let model: MachinesModel
+    var controlAnother: () -> Void = {}
+    var beControlled: () -> Void = {}
+    @State private var removing: String?
+
+    var body: some View {
+        Form {
+            if let problem = model.problem {
+                Section { Text(problem).foregroundStyle(Color.attention).textSelection(.enabled) }
+            }
+            Section("This Mac controls") {
+                if model.machines.isEmpty {
+                    Text("No other machine.").foregroundStyle(.secondary)
+                }
+                ForEach(model.machines) { machine in
+                    LabeledContent {
+                        Button("Remove…") { removing = machine.name }
+                    } label: {
+                        Text(machine.name)
+                        Text("\(machine.address) · \(machine.reachable ? "online" : machine.reason ?? "not reachable")")
+                    }
+                }
+                Button("Control Another Machine…", action: controlAnother).disabled(!model.loaded)
+            }
+            Section("Who controls this Mac") {
+                if let upstream = model.upstream.upstream {
+                    LabeledContent {
+                        Button("Stop…", action: beControlled)
+                    } label: {
+                        Text("\(upstream.name) controls this Mac")
+                        Text(upstream.connected ? "Connected" : "Not connected right now")
+                    }
+                } else {
+                    if let request = model.upstream.request {
+                        LabeledContent {
+                            Button("Review…", action: beControlled)
+                        } label: {
+                            Text("\(request.name) asks to control this Mac")
+                        }
+                    } else {
+                        Text("No other switchboard does.").foregroundStyle(.secondary)
+                        Button("Let Another Switchboard Control This Mac…", action: beControlled).disabled(!model.loaded)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Stop controlling \(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            Button("Remove", role: .destructive) {
+                if let name = removing { Task { await model.remove(name) } }
+                removing = nil
+            }
+        } message: {
+            Text("This Mac can no longer run agents there. Sessions already running there carry on.")
+        }
+    }
+}
