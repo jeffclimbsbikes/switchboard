@@ -4,7 +4,7 @@
 
 You talk to Claude. Claude hands the work to a real coding agent on a computer you control, relays the agent's questions back to you, and you get a ping when it is done.
 
-![A conversation](docs/design/diagrams/2-conversation.png)
+![A conversation](docs/design/app/diagrams/2-conversation.png)
 
 ## Why
 

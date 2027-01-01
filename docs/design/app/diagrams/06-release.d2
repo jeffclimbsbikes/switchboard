@@ -13,24 +13,35 @@ ci: GitHub Actions {
   class: lane-strong
   direction: down
   checks: |md
-    **Checks and black-box tests**
+    **Preflight**\
+    tag matches the version,\
+    secrets are set
   | {class: soft}
   build: |md
     **Build Switchboard.app**\
-    macOS runner
+    macOS runner, Swift tests
   | {class: strong}
   sign: |md
     **Sign, notarize, staple**\
     Developer ID,\
     protected environment
   | {class: strong}
+  mactest: |md
+    **Black-box tests**\
+    against the signed app
+  | {class: soft}
   linux: |md
     **Build Linux package**\
-    arm64, x86_64
+    tests, arm64, x86_64
+  | {class: soft}
+  smoke: |md
+    **Smoke test**\
+    old and new distros
   | {class: soft}
   checks -> build: {class: edge}
   checks -> linux: {class: edge}
-  build -> sign: {class: edge}
+  build -> sign -> mactest: {class: edge}
+  linux -> smoke: {class: edge}
 }
 release: |md
   **GitHub Release**\
@@ -58,8 +69,8 @@ linux: Linux {
 }
 
 tag -> ci.checks: {class: edge}
-ci.sign -> release: {class: edge}
-ci.linux -> release: {class: edge}
+ci.mactest -> release: {class: edge}
+ci.smoke -> release: {class: edge}
 release -> tap: {class: edge}
 tap -> mac.install: {class: edge}
 tap -> linux.install: {class: edge}

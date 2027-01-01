@@ -31,6 +31,11 @@ list, prompt, resume, answer questions, stop. Remote connector for claude.ai
   step a person takes (`/authorize`, `/dashboard`); the rest is bypassed there and
   checked by switchboard's own tokens.
 
+## Ideas from the first plan, not built (2026-11)
+
+A git worktree per session, allow/ask/block rules per tool (as in Omnara) and an "open in Claude app" link. Whether
+claude.ai voice mode can use custom connector tools was an open question then (`docs/design/research/03-auth-cloudflare.md`).
+
 ## One Rust program (2026-12-31)
 
 - The TypeScript engine was replaced by one program, `switchboard`, and deleted.

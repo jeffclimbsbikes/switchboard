@@ -10,7 +10,7 @@ voice) start, steer, answer and resume real coding-agent sessions (Claude Code,
 OpenCode or any ACP agent) on computers you control. It is one Rust program,
 with a Swift menu bar app for the Mac. What and why: `README.md`. Parts and code
 rules: `docs/engine.md`. Decisions: `docs/NOTES.md`. Design of the app, machines
-and people: `docs/design/app/` (`docs/design/site/` is the older, historical one).
+and people: `docs/design/app/`.
 
 This repository is **public and generic**. Never add personal names, emails,
 domains, hostnames, IPs, account IDs or details of anyone's own deployment to
