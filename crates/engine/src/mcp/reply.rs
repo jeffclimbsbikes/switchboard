@@ -138,6 +138,21 @@ pub(super) fn report(view: &SessionView, waited: &WaitResult) -> Value {
     result(&headline(view, waited), data)
 }
 
+/// The session has what it was given, and nothing more is known since.
+pub(super) fn accepted(view: &SessionView, lost: &str) -> Value {
+    let mut data = object(view);
+    data["next"] = json!(
+        "The agent already has this: do not start or send it again. Tell the user it was delivered, and call wait or sessions later to see how it went."
+    );
+    result(
+        &format!(
+            "“{}” has it, but how it is going cannot be seen right now. {lost}",
+            view.session
+        ),
+        data,
+    )
+}
+
 pub(super) fn queued(sent: &SendResult) -> Value {
     let place = match sent.position {
         Some(n) if n > 1 => format!("number {n} in line"),

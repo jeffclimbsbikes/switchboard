@@ -1,12 +1,11 @@
-/* Theme tokens: regenerate with `python3 scripts/theme.py <preset> --css` (or --hue / --hues). */
 :root {
-  --ink: #0f3557;
-  --text: #23384d;
-  --muted: #4d6680;
-  --accent: #2a6aa8;
-  --line: #dbe7f3;
-  --wash: #f3f8fd;
-  --wash2: #e6f0fa;
+  --ink: #111827;
+  --text: #1f2937;
+  --muted: #4b5563;
+  --accent: #2563eb;
+  --line: #e5e7eb;
+  --wash: #f9fafb;
+  --wash2: #f3f4f6;
   --paper: #ffffff;
 }
 * { box-sizing: border-box; }
@@ -29,11 +28,6 @@ code { font: 13px/1.4 Menlo, Consolas, monospace; background: var(--wash); borde
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
 .chips li { font-size: 13px; margin: 0; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; border: 1px solid var(--accent); }
-.dot.strong { background: #c6ddf3; border-width: 2px; }
-.dot.soft { background: #eef5fc; }
-.dot.mid { background: #dcebf8; }
-.dot.plain { background: var(--paper); }
-.dot.quiet { background: var(--paper); border-color: var(--muted); }
 .toc { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
 .toc ol { max-width: 1440px; margin: 0 auto; padding: 8px 24px; display: flex; gap: 6px; overflow-x: auto; list-style: none; white-space: nowrap; }
 .toc li { margin: 0; }
@@ -68,3 +62,9 @@ tr.pick td { background: var(--wash) !important; }
 .mock img, .mocks.wide img { display: block; width: 100%; max-width: 480px; height: auto; margin: 0; }
 .mocks.wide img { max-width: 100%; }
 section > h3 { color: var(--ink); font-size: 16px; margin: 24px 0 8px; }
+.dot.blue { background: #dbeafe; border-color: #2563eb; }
+.dot.orange { background: #ffedd5; border-color: #ea580c; }
+.dot.green { background: #dcfce7; border-color: #16a34a; }
+.dot.yellow { background: #fef9c3; border-color: #ca8a04; }
+.dot.red { background: #fee2e2; border-color: #dc2626; }
+.dot.grey { background: #f3f4f6; border-color: #6b7280; }

@@ -1,43 +1,35 @@
-...@harbor
-vars: {
-  d2-config: {
-    layout-engine: tala
-  }
-}
-direction: right
+...@plain
+# render: --scale 1 --salt 06-release
+vars: {d2-config: {layout-engine: elk}}
+direction: down
 
-tag: |md
-  **Tag v1.2.3**
-| {class: quiet}
+tag: "Tag v1.2.3" {class: grey}
 ci: GitHub Actions {
-  class: lane-strong
-  direction: down
+  class: box
   checks: |md
     **Preflight**\
-    tag matches the version,\
-    secrets are set
-  | {class: soft}
+    version and secrets
+  | {class: blue}
   build: |md
     **Build Switchboard.app**\
     macOS runner, Swift tests
-  | {class: strong}
+  | {class: blue}
   sign: |md
     **Sign, notarize, staple**\
-    Developer ID,\
-    protected environment
-  | {class: strong}
+    Developer ID, protected
+  | {class: blue}
   mactest: |md
     **Black-box tests**\
-    against the signed app
-  | {class: soft}
+    on the signed app
+  | {class: blue}
   linux: |md
     **Build Linux package**\
     tests, arm64, x86_64
-  | {class: soft}
+  | {class: blue}
   smoke: |md
     **Smoke test**\
     old and new distros
-  | {class: soft}
+  | {class: blue}
   checks -> build: {class: edge}
   checks -> linux: {class: edge}
   build -> sign -> mactest: {class: edge}
@@ -46,31 +38,29 @@ ci: GitHub Actions {
 release: |md
   **GitHub Release**\
   DMG and tarballs
-| {class: mid}
+| {class: grey}
 tap: |md
   **Homebrew tap**\
-  cask and formula,\
-  updated by the workflow
-| {class: mid}
+  cask and formula
+| {class: grey}
 mac: Mac {
-  class: lane
+  class: box
   install: |md
     **brew install --cask**\
     menu bar app + engine
-  | {class: quiet}
+  | {class: blue}
 }
 linux: Linux {
-  class: lane
+  class: box
   install: |md
     **brew install**\
-    engine as a systemd\
-    user service
-  | {class: quiet}
+    systemd user service
+  | {class: blue}
 }
 
 tag -> ci.checks: {class: edge}
 ci.mactest -> release: {class: edge}
 ci.smoke -> release: {class: edge}
-release -> tap: {class: edge}
+release -> tap: workflow updates it {class: edge}
 tap -> mac.install: {class: edge}
 tap -> linux.install: {class: edge}

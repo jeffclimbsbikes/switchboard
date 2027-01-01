@@ -112,7 +112,8 @@ struct MenuTests {
 
     @Test func saysWhoControlsWhom() throws {
         var body = try #require(JSONSerialization.jsonObject(with: Data(Fixture.line("status").utf8)) as? [String: Any])
-        body["machines"] = [["name": "mini", "reachable": true], ["name": "attic", "reachable": false, "reason": "connection refused"]]
+        body["machines"] = [["name": "mini", "reachable": true], ["name": "attic", "reachable": false, "reason": "connection refused"],
+                            ["name": "attic/shed", "reachable": false, "reason": "attic is not answering"]]
         body["upstream"] = ["name": "homeserver", "connected": false]
         body["request"] = ["id": "r1", "name": "homeserver", "owner": "alex@example.com", "account": "alex", "from": "192.0.2.1"]
         let status = try JSONDecoder().decode(EngineStatus.self, from: JSONSerialization.data(withJSONObject: body))

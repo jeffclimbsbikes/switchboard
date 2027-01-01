@@ -69,10 +69,11 @@ public final class DashboardModel {
         public var caption: String
         public var depth: Int
         public var online: Bool
-        /// The switchboard above this Mac: its sessions are only visible there.
+        /// Higher up than this Mac: its sessions are only visible there.
         public var above = false
         /// Another machine under it, of which this Mac only knows the name.
         public var beside = false
+        public var shortName: String { MachinePath.last(name) }
         public var id: String { "\(depth) \(beside) \(name)" }
     }
 
@@ -223,13 +224,23 @@ public final class DashboardModel {
         return status?.machines.first { $0.name == machine }?.reachable ?? true
     }
 
-    /// The switchboard above, this Mac, the machines below it, and the others the one above controls.
+    /// Everyone above, this Mac, the machines below it at any depth, and the others the one above controls.
     public var tree: [Node] {
         var nodes: [Node] = []
-        let depth = status?.upstream == nil ? 0 : 1
+        var depth = 0
         if let upstream = status?.upstream {
-            nodes.append(Node(place: .all, name: upstream.name, caption: upstream.connected ? "controls this Mac" : "controls this Mac · not connected",
-                              depth: 0, online: upstream.connected, above: true))
+            let links = Chain.links(name: upstream.name, owner: upstream.owner, above: upstream.above).dropLast()
+            depth = links.count
+            for link in links {
+                var caption = "controls \(link.controls ?? "")"
+                if link.depth == links.count - 1 {
+                    if !upstream.connected { caption += " · not connected" }
+                    if let reason = upstream.reason { caption += " · \(reason)" }
+                    if let unknown = Chain.unknown(above: upstream.name, upstream.above) { caption += " · \(unknown.lowercased(with: nil))" }
+                }
+                nodes.append(Node(place: .all, name: link.name, caption: caption, depth: link.depth,
+                                  online: upstream.connected, above: true))
+            }
         }
         let here = switch link {
         case .up: caption(nil)
@@ -240,7 +251,7 @@ public final class DashboardModel {
         for machine in status?.machines ?? [] {
             nodes.append(Node(place: .machine(machine.name), name: machine.name,
                               caption: machine.reachable ? caption(machine.name) : machine.reason ?? "not reachable",
-                              depth: depth + 1, online: machine.reachable))
+                              depth: depth + machine.name.split(separator: "/").count, online: machine.reachable))
         }
         if let upstream = status?.upstream {
             for other in upstream.others ?? [] {

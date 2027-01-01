@@ -22,12 +22,14 @@ TypeScript engine 0.1.0, which it replaced.
 | `cli/` | the commands, `serve`, noticing that the program was replaced, terminal setup |
 
 `Core` (`api.rs`) is the main seam. `SessionManager` implements it for this machine; `Fleet` wraps one and adds the machines
-below. MCP, dashboard, control socket and link server only ever see a `Core`.
+below, at any depth. MCP, dashboard, control socket and link server only ever see a `Core`; the link server's is the fleet as
+the switchboard above is to see it (`Fleet::offered`).
 
 ## Changed from the TypeScript engine, on purpose
 
-- Agents and workspaces of another machine are `machine/id` (`mini/claude`, `mini/dev`). `/` is not allowed in an id. Session
-  names stay plain; one that exists twice is shown as `machine/name`.
+- Agents and workspaces of another machine are `machine/id` (`mini/claude`, `mini/dev`), and of one further down a longer path
+  (`mini/studio/claude`). `/` is not allowed in an id of one's own. Session names of one's own machines stay plain; one that
+  exists twice, or is further down, is shown by its path.
 - The engine belongs to one person. There are no per-person rules in it. A `[machine_clients.<name>]` entry has
   `token_file`, `agents` and `workspaces`, and sees only the sessions it started.
 - New config: `owner` (an email), `[door]` (`socket`, `user`), `[link]` (`name`, `listen`, `address`).

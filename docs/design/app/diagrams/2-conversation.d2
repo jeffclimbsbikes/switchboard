@@ -1,0 +1,27 @@
+...@plain
+# render: --scale 1 --salt 2-conversation
+vars: {d2-config: {layout-engine: elk}}
+shape: sequence_diagram
+
+you: You {class: grey; style.bold: true}
+claude: |md
+  **Claude**\
+  voice chat
+| {class: grey}
+sb: switchboard {class: blue; style.bold: true}
+code: |md
+  **Claude Code**\
+  session otter
+| {class: green}
+
+you -> claude: "\"Build us a packing list app\"" {class: edge}
+claude -> sb: start {class: edge}
+sb -> code: new session {class: edge}
+code -> sb: "asks: share with Sam?" {class: edge}
+sb -> claude: "waiting, with the question" {class: edge}
+claude -> you: "\"Just you, or Sam too?\"" {class: edge}
+you -> claude: "\"Both of us\"" {class: edge}
+claude -> sb: "respond \"both\"" {class: edge}
+sb -> code: answer {class: edge}
+code -> sb: "done: packing.example.com" {class: edge}
+sb -> you: "notification, if nobody is waiting" {class: edge}

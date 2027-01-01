@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::skip_serializing_none;
 
-use super::Sibling;
+use super::keys::KeyHash;
+use super::{Above, Sibling};
 use crate::api::{AccountError, AccountErrorCode, Error, ErrorCode, StopMode};
-use crate::types::{AttachmentInput, UsageSnapshot};
+use crate::types::{AgentInfo, AttachmentInput, UsageSnapshot};
 
 pub const PREFIX: &str = "/link/v1/";
 pub const PROTOCOL: u32 = 1;
@@ -24,11 +25,20 @@ pub const PAIR_LIMIT: usize = 4 * 1024;
 pub const ANSWER_LIMIT: usize = 16 * 1024 * 1024;
 /// Values in one answer. Two bytes of JSON can become a hundred in memory, so its size alone says little.
 const MOST_VALUES: usize = 500_000;
-/// The list of the other machines under a main one.
-pub const OTHERS_LIMIT: usize = 64 * 1024;
+/// The longest chain above a switchboard: names of one letter fill a path before this is reached.
+pub const MOST_ABOVE: usize = 512;
+/// What a main one says about the others under it and about who is above; also who asks to control a machine,
+/// which has the chain in it.
+pub const ABOVE_LIMIT: usize = 512 * 1024;
+/// The longest id of anything as it is called here, with the machines in front.
+pub const PATH_LIMIT: usize = 1024;
 pub const EVENT_LIMIT: usize = 64 * 1024;
 /// Whom the main one asks for: `program:<name>` or an email, percent-encoded. Absent for its owner.
 pub const FOR_HEADER: &str = "switchboard-for";
+/// How long the sender will still wait for the answer, in milliseconds.
+pub const WITHIN_HEADER: &str = "switchboard-within";
+/// The longest `program:<name>`: the name grows by `main/` with every machine it is passed down.
+pub const CALLER_LIMIT: usize = 3_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairProof {
@@ -62,6 +72,157 @@ impl Who {
             },
             account: plain_text(&self.account, 64)?,
         })
+    }
+}
+
+/// One switchboard in the chain above a machine: who it is and the hash of its key, by which a loop is told.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub name: String,
+    pub owner: Option<String>,
+    pub account: String,
+    pub key_hash: String,
+}
+
+impl Link {
+    pub fn new(who: &Who, key: KeyHash) -> Self {
+        Self {
+            name: who.name.clone(),
+            owner: who.owner.clone(),
+            account: who.account.clone(),
+            key_hash: key.to_string(),
+        }
+    }
+
+    pub fn key(&self) -> Option<KeyHash> {
+        KeyHash::parse(&self.key_hash)
+    }
+
+    pub fn checked(self) -> Option<Self> {
+        self.key()?;
+        let who = Who {
+            name: self.name,
+            owner: self.owner,
+            account: self.account,
+        };
+        let who = who.checked()?;
+        Some(Self {
+            name: who.name,
+            owner: who.owner,
+            account: who.account,
+            key_hash: self.key_hash,
+        })
+    }
+
+    pub fn shown(&self) -> Above {
+        Above {
+            name: self.name.clone(),
+            owner: self.owner.clone(),
+            account: self.account.clone(),
+        }
+    }
+}
+
+/// Every entry as it may be kept, or nothing: a chain with a piece missing could hide a loop.
+pub fn checked_chain(chain: Vec<Link>) -> Option<Vec<Link>> {
+    if chain.len() > MOST_ABOVE {
+        return None;
+    }
+    chain.into_iter().map(Link::checked).collect()
+}
+
+/// A chain that goes in a circle is cut after the first one that comes twice, which is enough for each in the
+/// circle to find itself.
+pub fn cut_circle(chain: impl IntoIterator<Item = Link>) -> Vec<Link> {
+    let mut seen = HashSet::new();
+    let mut cut = Vec::new();
+    for link in chain {
+        let again = !seen.insert(link.key_hash.clone());
+        cut.push(link);
+        if again || cut.len() >= MOST_ABOVE {
+            break;
+        }
+    }
+    cut
+}
+
+/// Who asks to control a machine, and who controls that one, nearest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Introduction {
+    #[serde(flatten)]
+    pub who: Who,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub above: Vec<Link>,
+}
+
+/// `POST above`: the sender's other machines, and the sender with everyone above it.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AboveBody {
+    pub others: List<Sibling>,
+    pub above: Vec<Link>,
+    /// There may be more above the last one: a link up there is down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
+}
+
+/// A machine below the one that tells of it, in `GET machines`.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Below {
+    /// From the teller down, such as `workstation/studio`.
+    pub machine: String,
+    pub reachable: bool,
+    /// Why the teller's link to it, or that of the one above it, does not work.
+    pub reason: Option<String>,
+    pub version: Option<String>,
+    /// Its own agents, by the teller's names.
+    #[serde(default)]
+    pub agents: Vec<String>,
+}
+
+impl Entry for Below {
+    const MOST: usize = 200;
+
+    fn id(&self) -> &str {
+        &self.machine
+    }
+
+    fn checked(mut self) -> Option<Self> {
+        if !good_path(&self.machine) {
+            return None;
+        }
+        self.reason = self.reason.map(|r| line(&r));
+        self.version = self.version.and_then(|v| plain_text(&v, 40));
+        let machine = &self.machine;
+        self.agents.retain(|a| {
+            let own = a
+                .strip_prefix(machine.as_str())
+                .and_then(|a| a.strip_prefix('/'));
+            own.is_some_and(good_id)
+        });
+        self.agents.truncate(AgentInfo::MOST);
+        Some(self)
+    }
+}
+
+/// The note on plan usage of a machine below the one that tells of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hint {
+    pub machine: String,
+    pub hint: String,
+}
+
+impl Entry for Hint {
+    const MOST: usize = 200;
+
+    fn id(&self) -> &str {
+        &self.machine
+    }
+
+    fn checked(mut self) -> Option<Self> {
+        self.hint = shorten(&self.hint, 300).into_owned();
+        good_path(&self.machine).then_some(self)
     }
 }
 
@@ -120,10 +281,12 @@ pub struct CodeBody {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct UsageAnswer {
     pub usage: UsageSnapshot,
     pub hint: Option<String>,
+    #[serde(default)]
+    pub below: List<Hint>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -134,6 +297,9 @@ pub struct ErrorBody {
     pub code: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub account: bool,
+    /// The machine `error` begins with, from the sender down; empty for the sender itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 /// Whether there is more in this JSON than any honest answer has; told without reading it into memory.
@@ -163,8 +329,14 @@ pub trait Entry: DeserializeOwned {
 }
 
 /// The entries of a list that make sense, each once. They are read one by one, so what is left out takes no room.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct List<T>(pub Vec<T>);
+
+impl<T: Serialize> Serialize for List<T> {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(to)
+    }
+}
 
 impl<T> Default for List<T> {
     fn default() -> Self {
@@ -237,11 +409,15 @@ fn read_code<T: DeserializeOwned>(name: &str) -> Option<T> {
 
 impl From<ErrorBody> for Error {
     fn from(body: ErrorBody) -> Self {
+        let message = shorten(&body.error, 2_000).into_owned();
+        let at = body
+            .machine
+            .filter(|m| (m.is_empty() || good_path(m)) && message.starts_with(m.as_str()));
         let code = read_code(&body.code)
-            // Only this side knows whether it can reach a machine.
-            .filter(|c| *c != ErrorCode::Unreachable)
+            // Only this side knows whether it can reach the sender; of what is beyond, the sender knows.
+            .filter(|c| *c != ErrorCode::Unreachable || at.is_some())
             .unwrap_or(ErrorCode::BadInput);
-        Self::new(code, shorten(&body.error, 2_000))
+        Self { code, message, at }
     }
 }
 
@@ -261,6 +437,27 @@ pub fn machine_name(text: &str) -> Option<String> {
         && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
         && chars.all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
     good.then(|| text.to_owned())
+}
+
+/// An id as it comes from a machine: its own, or that of something further down with the machines in front.
+pub fn good_path(text: &str) -> bool {
+    let part = |p: &str| good_id(p) && p != "." && p != "..";
+    text.len() <= PATH_LIMIT && text.split('/').all(part)
+}
+
+/// Whether `id` of `machine` is not too long to be called `machine/id`.
+pub fn fits(machine: &str, id: &str) -> bool {
+    machine.len() + 1 + id.len() <= PATH_LIMIT
+}
+
+/// What a machine says, cut to one line without anything invisible.
+pub fn line(text: &str) -> String {
+    let line: String = text
+        .chars()
+        .map(|c| if unseen(c) { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = line.split_whitespace().collect();
+    shorten(&words.join(" "), 200).into_owned()
 }
 
 /// The id of a session, agent, workspace or account on a machine: no `/`, nothing invisible.
@@ -284,12 +481,7 @@ pub fn plain_text(text: &str, max: usize) -> Option<String> {
 
 /// What a machine says, as one line for a log or a list. Whoever reads it must see that it is a quote.
 pub fn quoted(text: &str) -> String {
-    let line: String = text
-        .chars()
-        .map(|c| if unseen(c) { ' ' } else { c })
-        .collect();
-    let words: Vec<&str> = line.split_whitespace().collect();
-    format!("\"{}\"", shorten(&words.join(" "), 200))
+    format!("\"{}\"", line(text))
 }
 
 pub fn shorten(text: &str, max: usize) -> Cow<'_, str> {
