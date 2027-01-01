@@ -4,7 +4,11 @@
     "owner": "alex@example.com",
     "account": "alex",
     "since": "2026-01-02T08:00:00.000Z",
-    "connected": true
+    "connected": true,
+    "others": [
+      { "name": "office", "online": true },
+      { "name": "studio", "online": false }
+    ]
   },
   "invitation": {
     "address": "mini.local:8788",

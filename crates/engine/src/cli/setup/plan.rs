@@ -279,6 +279,7 @@ mod tests {
             account: "alex".into(),
             since: String::new(),
             connected: true,
+            others: None,
         });
         let mut wanted = answers();
         wanted.service = Some(false);

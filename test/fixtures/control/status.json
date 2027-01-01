@@ -36,7 +36,10 @@
     { "name": "mini", "reachable": true },
     { "name": "attic", "reachable": false, "reason": "connection refused" }
   ],
-  "upstream": { "name": "laptop", "owner": "alex@example.com", "connected": true },
+  "upstream": { "name": "laptop", "owner": "alex@example.com", "connected": true, "others": [
+    { "name": "office", "online": true },
+    { "name": "studio", "online": false }
+  ] },
   "request": {
     "id": "f3a9",
     "name": "office",

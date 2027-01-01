@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::config::Config;
-use crate::link::{ControlRequest, Upstream};
+use crate::link::{ControlRequest, Sibling, Upstream};
 use crate::testing::{StubCore, StubLinks, machine, row, script};
 use crate::types::{PendingRequest, Question, SessionState};
 
@@ -265,6 +265,10 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
             account: "alex".into(),
             since: "2026-01-05T09:00:00.000Z".into(),
             connected: true,
+            others: Some(vec![Sibling {
+                name: "attic".into(),
+                online: false,
+            }]),
         });
         state.request = Some(ControlRequest {
             id: "r1".into(),
@@ -277,7 +281,12 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
     let status = rig.status().await;
     assert_eq!(
         status["upstream"],
-        json!({"name": "laptop", "owner": "alex@example.com", "connected": true})
+        json!({
+            "name": "laptop",
+            "owner": "alex@example.com",
+            "connected": true,
+            "others": [{"name": "attic", "online": false}],
+        })
     );
     assert_eq!(status["request"]["id"], "r1");
     assert_eq!(status["dashboardUrl"], "http://localhost:9999/dashboard");

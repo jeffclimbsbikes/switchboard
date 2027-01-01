@@ -41,11 +41,14 @@ struct DashboardView: View {
             Label("Usage", systemImage: "gauge.with.dots.needle.50percent").tag(DashboardModel.Place.usage)
             SwiftUI.Section("Machines") {
                 ForEach(model.tree) { node in
-                    if node.above {
+                    if node.above || node.beside {
                         machine(node).selectionDisabled()
                     } else {
                         machine(node).tag(node.place)
                     }
+                }
+                if let unknown = model.othersUnknown {
+                    Text(unknown).font(.caption).foregroundStyle(.secondary).lineLimit(2).padding(.leading, 12).selectionDisabled()
                 }
             }
         }
@@ -67,7 +70,7 @@ struct DashboardView: View {
 
     private func machine(_ node: DashboardModel.Node) -> some View {
         HStack(spacing: 7) {
-            Image(systemName: node.above ? "arrow.down.circle" : node.depth > (model.tree.first?.above == true ? 1 : 0) ? "desktopcomputer" : "laptopcomputer")
+            Image(systemName: symbol(node))
                 .foregroundStyle(node.online ? .secondary : .tertiary)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 0) {
@@ -84,6 +87,11 @@ struct DashboardView: View {
         .padding(.leading, CGFloat(node.depth) * 12)
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private func symbol(_ node: DashboardModel.Node) -> String {
+        if node.above { return "arrow.down.circle" }
+        return node.place == .machine(nil) ? "laptopcomputer" : "desktopcomputer"
     }
 
     @ViewBuilder private var detail: some View {

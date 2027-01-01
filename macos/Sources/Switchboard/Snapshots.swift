@@ -151,6 +151,8 @@ enum Snapshots {
             view(away, name: "dashboard-unreachable"),
             view(search, name: "dashboard-no-matches"),
             view(Samples.dashboard(select: nil, machines: [], upstream: nil, sessions: []), name: "dashboard-empty"),
+            view(Samples.dashboard(upstream: .init(name: "homeserver", others: Samples.siblings)), name: "dashboard-siblings"),
+            view(Samples.dashboard(upstream: .init(name: "homeserver", connected: false)), name: "dashboard-siblings-unknown"),
             view(loading, name: "dashboard-loading"),
             view(off, engine: MenuModel(phase: .off, registration: .off), name: "dashboard-engine-off"),
             view(off, engine: MenuModel(phase: .notResponding, registration: .on), name: "dashboard-engine-silent"),
@@ -207,7 +209,7 @@ enum Snapshots {
         let asking = Samples.pairing(request: true).request
         let phases: [(String, EnginePhase, Bool)] = [
             ("running", .running(.init(counts: .init(working: 2, needsYou: 1), sessions: few, machines: machines)), false),
-            ("controlled", .running(.init(counts: .init(working: 1), sessions: [few[1]], upstream: .init(name: "homeserver"))), false),
+            ("controlled", .running(.init(counts: .init(working: 1), sessions: [few[1]], upstream: .init(name: "homeserver", others: []))), false),
             ("request", .running(.init(counts: .init(idle: 2), request: asking)), false),
             ("thirty", .running(.init(counts: .init(working: 28, needsYou: 2, idle: 4), sessions: many)), false),
             ("idle", .running(.init(counts: .init(idle: 1))), false),
@@ -270,6 +272,8 @@ enum Snapshots {
         }
         return [
             ("settings-machines", machines(Samples.pairing(upstream: true), Samples.machineList)),
+            ("settings-machines-siblings", machines(Samples.pairing(upstream: true, others: Samples.siblings.map { ["name": $0.name, "online": $0.online] }), [])),
+            ("settings-machines-siblings-unknown", machines(Samples.pairing(upstream: true, others: nil), [])),
             ("settings-machines-none", machines(UpstreamState(), [])),
             ("settings-machines-request", machines(Samples.pairing(request: true), [])),
             ("settings-on", AnyView(SettingsView(background: .on, atLogin: .on, access: .granted, agents: lines, hasConfig: true, appVersion: "1.0.0", engineVersion: "1.0.0",

@@ -142,7 +142,7 @@ On Linux, a service stops when your last login ends unless lingering is on (`log
 
 ![One person's laptop, a home server and the machines it controls](docs/design/app/diagrams/08-machines.svg)
 
-Every computer runs the same program. One of them, the **main** one, can run agents on the others. Control goes one way only: the main one controls the machine, and the machine can do nothing to the main one.
+Every computer runs the same program. One of them, the **main** one, can run agents on the others. Control goes one way only: the main one controls the machine, and the machine can do nothing to the main one. It learns the names of the main one’s other machines and whether they are online, nothing more.
 
 On the machine that will be controlled (here `mini`):
 

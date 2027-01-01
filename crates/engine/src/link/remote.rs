@@ -2,6 +2,7 @@
 //! both up to date. Everything a machine says is checked here and only ever counts for that machine.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
@@ -19,8 +20,9 @@ use super::events::parse_id;
 use super::keys::{KeyHash, write_private};
 use super::names::{Names, OwnNames};
 use super::pace::Pace;
+use super::roster::Roster;
 use super::wire::{
-    Entry, Hello, List, PROTOCOL, UsageAnswer, good_id, plain_text, quoted, shorten,
+    Entry, Hello, List, PAIR_LIMIT, PROTOCOL, UsageAnswer, good_id, plain_text, quoted, shorten,
 };
 use super::{Machine, Notice, Notify as NotifyFn};
 use crate::api::{Account, Error, ErrorCode, Program, SessionChange};
@@ -166,6 +168,7 @@ pub struct Outlet {
     pub own: OwnNames,
     /// The programs that may use this switchboard.
     pub programs: Vec<Program>,
+    pub roster: Roster,
 }
 
 /// Changes that only say where a session is now: of each session the latest is enough.
@@ -481,6 +484,7 @@ impl Remote {
             Ok(stream) => tokio::select! {
                 trouble = self.listen(stream) => trouble,
                 trouble = self.keep_fresh() => trouble,
+                never = self.tell_others() => match never {},
             },
             Err(CallError::Trouble(trouble)) => trouble,
             Err(CallError::Refused { error, .. }) => Trouble::Garbled(quoted(&error.message)),
@@ -529,6 +533,33 @@ impl Remote {
             }
             // A flood of changes must not become a flood of requests.
             sleep(self.times.settle / 5).await;
+        }
+    }
+
+    /// Tells the machine which others there are, and again after every change.
+    async fn tell_others(&self) -> Infallible {
+        let mut others = self.outlet.roster.follow(self.key);
+        let mut told = None;
+        loop {
+            let now = others.now();
+            if told.as_ref() != Some(&now) {
+                let said = match Call::post("others", &now) {
+                    Ok(call) => self.client.call::<IgnoredAny>(call.up_to(PAIR_LIMIT)).await,
+                    Err(e) => Err(e),
+                };
+                match said {
+                    Ok(_) => told = Some(now),
+                    Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow)) => {
+                        sleep(self.times.settle).await;
+                        continue;
+                    }
+                    // It refused, and saying it again would not help. That is no reason to do without the machine.
+                    Err(_) => std::future::pending().await,
+                }
+                // A machine that comes and goes all the time must not keep the others busy.
+                sleep(self.times.settle).await;
+            }
+            others.changed().await;
         }
     }
 
@@ -627,6 +658,7 @@ impl Remote {
         if !was {
             tracing::info!("{} is connected", self.name);
             self.status.send_modify(|(up, _)| *up = true);
+            self.outlet.roster.online(self.key, true);
             self.tell_all();
         }
     }
@@ -648,6 +680,7 @@ impl Remote {
             *failed += 1;
         });
         if was {
+            self.outlet.roster.online(self.key, false);
             self.tell_all();
         }
     }

@@ -53,6 +53,10 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   travels: both sides prove it over the two keys they saw, so a relay in the
   middle fails. After that each side pins the other's key. No certificate
   authority, nothing expires, nothing to copy by hand.
+- **A machine learns the names of the others** under the same main one and whether
+  they are online, nothing more. A name is enough to show a person where their Mac
+  sits; anything else would help whoever broke into one machine to the next. Without
+  a connection the list is unknown, not old: a stale "online" would be a lie.
 - **The front door** (`docs/door.md`) gives several people on one computer one
   address. It runs unprivileged, with no agents, files or keys to machines. The
   owner checks matter because everyone behind it has an account on the same

@@ -16,6 +16,7 @@ struct ClientTests {
         #expect(status.sessions[0].startedAt != nil)
         #expect(status.machines.map(\.reason) == [nil, "connection refused"])
         #expect(status.upstream?.name == "laptop")
+        #expect(status.upstream?.others == [.init(name: "office", online: true), .init(name: "studio", online: false)])
         #expect(status.request?.account == "sam")
 
         let checks = try await client.checks()
@@ -50,8 +51,16 @@ struct ClientTests {
         #expect(try read([Machine].self, "machines").map(\.reachable) == [true, false])
         let upstream = try read(UpstreamState.self, "upstream")
         #expect(upstream.upstream?.connected == true)
+        #expect(upstream.upstream?.others?.map(\.name) == ["office", "studio"])
         #expect(upstream.invitation?.code == "ABCD-EFGH-JKMN")
         #expect(upstream.request?.name == "office")
+    }
+
+    @Test func readsAControllerThatSaysNothingAboutOtherMachines() throws {
+        let status = Data(#"{"name": "laptop", "connected": false}"#.utf8)
+        #expect(try JSONDecoder().decode(EngineStatus.Controller.self, from: status).others == nil)
+        let upstream = Data(#"{"upstream": {"name": "laptop", "account": "alex", "since": "", "connected": true}}"#.utf8)
+        #expect(try JSONDecoder().decode(UpstreamState.self, from: upstream).upstream?.others == nil)
     }
 
     @Test func toleratesNewFieldsAndValues() throws {

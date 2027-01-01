@@ -151,7 +151,7 @@ enum Samples {
     ]
 
     static func dashboard(select: String? = "heron", first: [String: Any]? = nil, machines: [EngineStatus.MachineState] = Samples.machines,
-                          upstream: EngineStatus.Controller? = .init(name: "homeserver", owner: "alex@example.com"),
+                          upstream: EngineStatus.Controller? = .init(name: "homeserver", owner: "alex@example.com", others: []),
                           sessions: [[String: Any]]? = nil, detail: Bool = true) -> DashboardModel {
         let model = DashboardModel { nil }
         let sessions = sessions ?? Samples.sessions(first: first)
@@ -164,12 +164,14 @@ enum Samples {
         return model
     }
 
+    static let siblings: [Sibling] = [.init(name: "mini", online: true), .init(name: "studio", online: false)]
+
     static let machineList: [Machine] = decode([Machine].self, [
         ["name": "workstation", "address": "workstation.local", "reachable": true, "agents": ["workstation/claude"]],
         ["name": "old-laptop", "address": "old-laptop.local", "reachable": false, "reason": "offline since Tuesday", "agents": []],
     ])
 
-    static func pairing(invitation: Int? = nil, request: Bool = false, upstream: Bool = false) -> UpstreamState {
+    static func pairing(invitation: Int? = nil, request: Bool = false, upstream: Bool = false, others: [[String: Any]]? = []) -> UpstreamState {
         var object: [String: Any] = [:]
         if let seconds = invitation {
             object["invitation"] = ["address": "mini.local", "code": "7F3K-92QM-XD4T", "expiresAt": now.addingTimeInterval(Double(seconds)).formatted(.iso8601)]
@@ -178,7 +180,8 @@ enum Samples {
             object["request"] = ["id": "r1", "name": "homeserver", "owner": "alex@example.com", "account": "alex", "from": "192.0.2.10"]
         }
         if upstream {
-            object["upstream"] = ["name": "homeserver", "owner": "alex@example.com", "account": "alex", "since": ago(60 * 24), "connected": true]
+            object["upstream"] = ["name": "homeserver", "owner": "alex@example.com", "account": "alex", "since": ago(60 * 24), "connected": others != nil]
+                .merging(others.map { ["others": $0] } ?? [:]) { $1 }
         }
         return decode(UpstreamState.self, object)
     }

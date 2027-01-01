@@ -40,8 +40,10 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
         public var name: String
         public var owner: String?
         public var connected: Bool
-        public init(name: String, owner: String? = nil, connected: Bool = true) {
-            (self.name, self.owner, self.connected) = (name, owner, connected)
+        /// The other machines it controls; absent while that is not known.
+        public var others: [Sibling]?
+        public init(name: String, owner: String? = nil, connected: Bool = true, others: [Sibling]? = nil) {
+            (self.name, self.owner, self.connected, self.others) = (name, owner, connected, others)
         }
     }
 

@@ -91,9 +91,17 @@ new session, or `program:<name>` for a machine client of the main one. The machi
 | `POST /link/v1/agents/<a>/model` | `{model: string or null}` to `AgentInfo` |
 | `GET /link/v1/accounts`, `/accounts/<id>`; `POST /accounts/<id>/login`, `/accounts/<id>/code` | as the `Accounts` trait |
 | `GET /link/v1/events` | server-sent `session` events (`SessionChange`), ids `<boot>:<n>`; `Last-Event-ID` replays the last 500, else one `resync` event; one `removed` event, then the end, when the machine removes its main one; a comment every 15 s |
+| `POST /link/v1/others` | `[{"name", "online"}]`, the other machines under this main one, to `{}`; sent after connecting and after every change |
 | `DELETE /link/v1/me` | the main one gives up this machine: the machine removes the pair on its side |
 
 A machine only offers its own agents, never those of machines below it.
+
+**A connected machine learns the names of the others and whether they are online, and nothing more:** no address, account, owner, agent
+or session. The main one sends the whole list each time, at most once a second. The machine reads 64 KB and 200 entries of it, and keeps only
+names that could be a switchboard's, each once without regard to case, and none that is its own or the main one's. The list is in
+memory only. It counts for the connection it came on: while the main one is not connected, and until it has said anew, the machine
+says that it does not know. It is gone when control ends. Only the machine's own person sees it, on the control socket: not the MCP
+tools, and so not its programs.
 
 Removing works on either side while the other is away, and ends open requests and streams at once on the side that does it.
 What the other side learns:
