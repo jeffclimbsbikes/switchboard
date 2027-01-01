@@ -94,7 +94,7 @@ async fn decide(ui: &Ui, socket: &Path, asked: &ControlRequest) -> anyhow::Resul
         "Account {} at {} is asking. It will be able to run agents here as you. {}",
         asked.account,
         asked.from,
-        consent(&asked.name, &asked.above)
+        consent(asked)
     )));
     let allow = match ui.select(question).await {
         Ok(chosen) => chosen == 1,
@@ -109,7 +109,7 @@ async fn decide(ui: &Ui, socket: &Path, asked: &ControlRequest) -> anyhow::Resul
     api(socket, "POST", "/v1/upstream/answer", Some(body)).await?;
     Ok(if allow {
         ui.done(&format!("{name} can now run agents on this computer"), "");
-        ui.say(Tone::Dim, &clean(&consent(&asked.name, &asked.above)));
+        ui.say(Tone::Dim, &clean(&consent(asked)));
         Paired::Controlled(name)
     } else {
         ui.done(&format!("Refused {name}"), "");

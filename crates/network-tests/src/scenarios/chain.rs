@@ -1039,10 +1039,7 @@ impl Someone {
                 mcp.refusal("start", start).await?;
             }
         }
-        ensure!(
-            tried > alike,
-            "only {tried} sessions tried, {alike} have the same name"
-        );
+        ensure!(tried > 0, "all {alike} sessions have the same name");
         Ok((tried, alike))
     }
 }

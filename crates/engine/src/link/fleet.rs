@@ -896,6 +896,8 @@ impl Fleet {
 
     fn rename_entry(&self, remote: &Remote, e: &mut HistoryEntry, own: &Names) {
         e.path = None;
+        // Asked for by it, the question has to find its way back.
+        e.id = remote.inside(&e.id);
         e.agent = remote.inside(&e.agent);
         e.workspace = e.workspace.as_deref().map(|w| remote.inside(w));
         let qualify = self.offered || e.session.contains('/') || own.contains(&e.session);
@@ -1362,16 +1364,14 @@ impl Core for Fleet {
     fn usage_hint(&self, caller: &Caller) -> Option<String> {
         let mut hints: Vec<String> = self.local.usage_hint(caller).into_iter().collect();
         if !self.offered {
-            let seen: Vec<String> = self
+            let seen: HashSet<String> = self
                 .listed()
                 .iter()
-                .filter(|r| !self.agents_of(r, caller).is_empty())
-                .map(|r| r.name.clone())
+                .flat_map(|r| self.agents_of(r, caller))
+                .filter_map(|a| a.host)
                 .collect();
-            let there = self.hints().into_iter().filter(|h| {
-                let first = h.machine.split('/').next().unwrap_or_default();
-                seen.iter().any(|s| s == first)
-            });
+            let there = self.hints().into_iter();
+            let there = there.filter(|h| seen.contains(&h.machine));
             hints.extend(there.map(|h| format!("{}: {}", h.machine, h.hint)));
         }
         (!hints.is_empty()).then(|| hints.join(" "))

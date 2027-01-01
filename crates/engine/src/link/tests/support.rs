@@ -414,7 +414,7 @@ impl Core for FakeCore {
         });
         let mut entries: Vec<HistoryEntry> = live.chain(locked(&self.history).clone()).collect();
         if let Some(name) = &query.session {
-            entries.retain(|e| e.session == *name);
+            entries.retain(|e| e.session == *name || e.id == *name);
             if entries.is_empty() {
                 return Err(Error::new(
                     ErrorCode::NotFound,
@@ -841,6 +841,8 @@ pub enum Wire {
     Cut,
     /// Everything stays connected and nothing arrives.
     Silent,
+    /// New connections take a third of a second longer.
+    Late,
     /// What is connected stays so; new connections are closed at once.
     Closed,
 }
@@ -873,7 +875,11 @@ impl Proxy {
                     continue;
                 }
                 let stopped = stopped.clone();
+                let late = *wires.borrow() == Wire::Late;
                 tokio::spawn(async move {
+                    if late {
+                        tokio::time::sleep(Duration::from_millis(330)).await;
+                    }
                     let Ok(other) = TcpStream::connect(target.unwrap()).await else {
                         return;
                     };

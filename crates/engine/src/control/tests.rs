@@ -279,6 +279,7 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
             account: "sam".into(),
             from: "192.0.2.7".into(),
             above: Vec::new(),
+            partial: false,
         });
     }
     let status = rig.status().await;

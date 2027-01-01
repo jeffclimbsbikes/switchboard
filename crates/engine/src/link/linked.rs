@@ -409,7 +409,7 @@ impl Links for Linked {
         if machine == mine {
             return Err(bad(format!("{address} is this switchboard itself.")));
         }
-        let above = self.server.above();
+        let (above, partial) = self.server.above();
         if above.iter().any(|l| l.key() == Some(machine)) {
             return Err(bad(format!(
                 "{address} is above this switchboard: it already controls this one, directly or through others. Controlling it would make a loop."
@@ -451,7 +451,11 @@ impl Links for Linked {
 
         let adding = self.reserve(&answer, name.clone(), machine, mine)?;
         let path = format!("pair/{}", segment(&adding.id));
-        let introduction = Introduction { who: me, above };
+        let introduction = Introduction {
+            who: me,
+            above,
+            partial,
+        };
         let introduced = match Call::post(&path, &introduction) {
             Ok(call) => client.call::<PairState>(call.up_to(PAIR_LIMIT)).await,
             Err(e) => Err(e),

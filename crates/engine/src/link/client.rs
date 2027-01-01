@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use http::{Method, Request, Response, StatusCode, header};
+use http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::client::conn::http1;
@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
@@ -245,8 +245,8 @@ impl Client {
         if call.body.is_some() {
             request = request.header(header::CONTENT_TYPE, "application/json");
         }
-        let within = call.time.unwrap_or(self.times.call).as_millis();
-        request = request.header(WITHIN_HEADER, within.to_string());
+        let began = Instant::now();
+        let time = call.time.unwrap_or(self.times.call);
         if let Some(who) = call.on_behalf_of {
             request = request.header(FOR_HEADER, super::wire::segment(who));
         }
@@ -267,6 +267,11 @@ impl Client {
                 .handshake(TokioIo::new(stream))
                 .await
                 .map_err(|e| closed(&e))?;
+            // The other side counts from when it reads this; connecting has used some of it up.
+            let left = time.saturating_sub(began.elapsed()).as_millis() as u64;
+            request
+                .headers_mut()
+                .insert(WITHIN_HEADER, HeaderValue::from(left));
             let driver = Driver(tokio::spawn(async move {
                 let _ = connection.await;
             }));

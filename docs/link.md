@@ -55,11 +55,11 @@ Each side uses its own key hash and the one it **saw in the TLS handshake**, nev
    used up, and the answer is 200 `{id, name, proof}`.
 3. `D` checks `proof_L`. Wrong means someone sits in between: it stops and says so. It also stops when it already has a machine
    of that name. Until this proof, whoever answers could be anyone, so nothing they write is shown to the person.
-4. `D -> POST /link/v1/pair/<id> {name, owner?, account, above}`, once and within 30 s. `above` is who controls `D`, nearest
+4. `D -> POST /link/v1/pair/<id> {name, owner?, account, above, partial}`, once and within 30 s. `above` is who controls `D`, nearest
    first, as for `POST above` below. Who is asking is told only now, to a machine that
    has proved the code; whoever else answers at that address learns nobody's name or email. `L` refuses names that a person
    could misread (control characters, text that hides or reorders itself).
-5. `L` shows who asks, and who is above them, and says that they control this machine with it. `D` can leave out or invent
+5. `L` shows who asks, and who is above them (and that there may be more, with `partial`), and says that they control this machine with it. `D` can leave out or invent
    who is above it; `L` only believes that the one asking proved the code. Nothing happens until a person there allows it. `L` refuses after 5 minutes. `D` does not rely on that: it gives up
    after 10 minutes, whatever `L` says, and a yes after that adds nothing.
 6. `D -> GET /link/v1/pair/<id>` answers after a change or 20 s: `{"state": "waiting" | "allowed" | "refused"}`, only to the key
@@ -126,7 +126,8 @@ sender (`""` is the sender), and each switchboard on the way up puts the name it
 error says which machine did not answer and that what was asked for may still happen there.
 
 **A broken link** leaves what is beyond it listed as unreachable, with the reason naming the link. Changes, and what needs a
-person, that happened beyond it arrive once when it is back. A switchboard that is no longer controlled by the one above it
+person, that happened beyond it arrive once when it is back. What waits to be told is held in memory: when a switchboard on
+the way restarts while the one above it is away, the sessions are still shown as they are, but that notice is gone. A switchboard that is no longer controlled by the one above it
 (`not_paired`, or another key) takes everything beyond that link out of what it offers, so the top forgets it; it stays in that
 switchboard's own list until its person removes it.
 

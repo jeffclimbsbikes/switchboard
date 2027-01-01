@@ -317,7 +317,7 @@ fn asking(r: &ControlRequest) -> String {
         who(&r.name, r.owner.as_deref()),
         printable(&r.account),
         printable(&r.from),
-        printable(&consent(&r.name, &r.above))
+        printable(&consent(r))
     )
 }
 
@@ -414,7 +414,7 @@ pub async fn control(
                     who(&asked.name, asked.owner.as_deref())
                 );
                 if allow {
-                    println!("{}", printable(&consent(&asked.name, &asked.above)));
+                    println!("{}", printable(&consent(&asked)));
                 }
             }
         }

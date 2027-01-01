@@ -143,6 +143,8 @@ public struct ControlRequest: Decodable, Equatable, Sendable, Identifiable {
     public var from: String
     /// Who controls the one asking, nearest first.
     public var above: [Above]?
+    /// A link up there is down, so there may be more.
+    public var partial: Bool?
 
     /// Who a yes lets in, in the engine's words.
     public var consent: String {
@@ -150,6 +152,7 @@ public struct ControlRequest: Decodable, Equatable, Sendable, Identifiable {
             return "\(name) will control this machine, and so can whoever controls \(name), now or later."
         }
         return "\(name) will control this machine, and so will whoever controls \(name): \(above.map(\.person).joined(separator: ", "))."
+            + (partial == true ? " There may be others further up: a link there is down." : "")
     }
 }
 

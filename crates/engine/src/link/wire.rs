@@ -154,6 +154,9 @@ pub struct Introduction {
     pub who: Who,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub above: Vec<Link>,
+    /// As in `AboveBody`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 /// `POST above`: the sender's other machines, and the sender with everyone above it.

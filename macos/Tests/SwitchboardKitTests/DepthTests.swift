@@ -37,6 +37,8 @@ struct DepthTests {
         #expect(try request(#","above":[]"#).consent == alone)
         #expect(try request(#","above":[{"name":"desk","owner":"alex","account":"a"},{"name":"laptop","account":"a"}]"#).consent
             == "office will control this machine, and so will whoever controls office: desk (alex), laptop.")
+        #expect(try request(#","above":[{"name":"desk","account":"a"}],"partial":true"#).consent
+            == "office will control this machine, and so will whoever controls office: desk. There may be others further up: a link there is down.")
     }
 
     @Test func saysWhoIsHigherUpAndWhyThereIsALoop() {

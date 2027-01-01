@@ -437,6 +437,7 @@ mod tests {
                 account: "alex".into(),
             },
             above: Vec::new(),
+            partial: false,
         }
     }
 

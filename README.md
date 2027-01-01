@@ -176,7 +176,7 @@ A machine can control others too, and whoever controls it can use them through i
 
 - **A yes covers everyone above.** Letting `workstation` control `studio` lets `homeserver` and the laptop do it too. The question names them, and every machine shows who is above it.
 - **Keys stay between neighbours.** The laptop never gets a key to `studio`, and need not be able to reach it.
-- **A cut in the middle** stops no work. What is beyond it shows as away, and what happened there arrives once when the link is back.
+- **A cut in the middle** stops no work. What is beyond it shows as away, and what happened there arrives once when the link is back. If a machine on the way restarts while the one above it is away, its waiting notices are gone, but the sessions still show.
 - **Loops are refused.** [How it works](docs/design/app/architecture.md#any-depth).
 
 ## A computer shared by several people

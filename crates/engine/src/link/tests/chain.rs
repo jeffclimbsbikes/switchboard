@@ -214,7 +214,13 @@ async fn the_top_works_with_the_bottom_as_with_its_neighbour() {
     let found = fleet.history(one, &me()).await.unwrap();
     assert_eq!(found.entries[0].session, session);
     let found = fleet.history(HistoryQuery::default(), &me()).await.unwrap();
-    assert!(found.entries.iter().any(|e| e.session == session));
+    let entry = found.entries.iter().find(|e| e.session == session).unwrap();
+    let by_id = HistoryQuery {
+        session: Some(entry.id.clone()),
+        ..HistoryQuery::default()
+    };
+    let by_id = fleet.history(by_id, &me()).await.unwrap();
+    assert_eq!(by_id.entries[0].session, session, "{}", entry.id);
     assert_eq!(found.unreachable, None);
     let stopped = fleet.stop(&session, StopMode::Close, &me()).await.unwrap();
     assert_eq!(stopped.state, SessionState::Closed);
@@ -311,6 +317,7 @@ async fn who_is_above_is_known_all_the_way_down_and_someone_new_is_told() {
     let request = attic.linked.upstream().request.unwrap();
     let names: Vec<_> = request.above.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["workstation", "homeserver", "laptop"]);
+    assert!(!request.partial);
     attic.linked.answer(&request.id, true).await.unwrap();
     eventually("it is connected", || {
         studio.linked.machines().iter().any(|m| m.reachable)
@@ -327,6 +334,18 @@ async fn who_is_above_is_known_all_the_way_down_and_someone_new_is_told() {
         above(&studio).is_none() && above(&attic).is_none()
     })
     .await;
+    let mut shed = Node::new("shed");
+    let (address, code) = shed.invite().await;
+    waiting(
+        studio
+            .linked
+            .add(&address.to_string(), &code)
+            .await
+            .unwrap(),
+    );
+    let request = shed.linked.upstream().request.unwrap();
+    assert!(request.partial, "{:?}", request.above);
+    shed.linked.answer(&request.id, false).await.unwrap();
     laptop.start();
     sits_under(&studio, &["homeserver", "laptop"]).await;
     assert_eq!(studio.notes().len(), 2, "nobody is new");
@@ -437,6 +456,11 @@ async fn a_program_from_above_sees_what_it_started_at_any_depth() {
         list.into_iter().map(|s| s.view.session).collect::<Vec<_>>()
     };
     assert_eq!(seen(&ci), std::slice::from_ref(&own));
+    let hint = fleet.usage_hint(&ci).unwrap_or_default();
+    assert!(
+        hint.contains(&format!("{STUDIO}: ")) && !hint.contains("workstation: "),
+        "not of machines it may not use: {hint}"
+    );
     let sent = fleet.send(&own, "more", sends(), &ci).await.unwrap();
     assert_eq!(sent.view.session, own);
     let waited = fleet.wait(&own, WaitOptions::default(), &ci).await;
@@ -876,6 +900,31 @@ async fn a_silent_link_deep_down_costs_no_more_than_its_time_and_is_named() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     let there = session.rsplit('/').next().unwrap();
     assert!(turns(studio, there) <= 2, "never repeated");
+}
+
+#[tokio::test]
+async fn a_slow_way_to_a_machine_does_not_hide_it_behind_a_silent_one() {
+    let mut nodes: Vec<Node> = ["laptop", "homeserver", "workstation"]
+        .map(|n| Node::with(n, short()))
+        .into();
+    let (near, far) = (Proxy::new().await, Proxy::new().await);
+    let (a, b) = nodes.split_at_mut(1);
+    pair(&a[0], &mut b[0], Some(&near)).await;
+    let (a, b) = nodes.split_at_mut(2);
+    pair(&a[1], &mut b[0], Some(&far)).await;
+    let laptop = &nodes[0];
+    knows(laptop, "homeserver/workstation/claude").await;
+    let fleet = laptop.fleet();
+    let started = fleet
+        .start(start("homeserver/claude", "count"), &me())
+        .await;
+    let session = started.unwrap().session;
+
+    near.set(Wire::Late);
+    far.set(Wire::Silent);
+    let found = fleet.history(HistoryQuery::default(), &me()).await.unwrap();
+    assert!(found.entries.iter().any(|e| e.session == session));
+    assert_eq!(found.unreachable.unwrap(), ["homeserver/workstation"]);
 }
 
 #[tokio::test]

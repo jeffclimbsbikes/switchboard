@@ -263,11 +263,13 @@ impl Server {
     }
 
     /// Who is above this machine, nearest first, as far as is known: the main one also while it is away.
-    pub fn above(&self) -> Vec<Link> {
+    /// And whether there may be more above the last one.
+    pub fn above(&self) -> (Vec<Link>, bool) {
         let state = self.lock();
         let main = state.upstream_link();
-        let further = state.live_chain().links.into_iter().skip(1);
-        main.into_iter().chain(further).collect()
+        let chain = state.live_chain();
+        let further = chain.links.into_iter().skip(1);
+        (main.into_iter().chain(further).collect(), chain.partial)
     }
 
     async fn reshape(self: Arc<Self>, mut shape: watch::Receiver<u64>) {
@@ -446,6 +448,7 @@ impl Server {
                 account: r.who.who.account,
                 from: r.from,
                 above: r.who.above.iter().map(Link::shown).collect(),
+                partial: r.who.partial,
             }),
         }
     }
@@ -671,7 +674,8 @@ impl Server {
         }
     }
 
-    /// Keeps the link key as it is until the answer is dropped.
+    /// Keeps the link key as it is until the answer is dropped, unless a main one is left meanwhile: that one may
+    /// have a copy, which matters more than the machine being added.
     pub fn hold_key(self: &Arc<Self>) -> KeyHold {
         self.lock().adding += 1;
         KeyHold(self.clone())
@@ -1026,7 +1030,11 @@ impl Connection {
                         "This would make a loop: the one asking is, directly or through others, controlled by this machine already.",
                     ));
                 }
-                let introduced = Introduction { who, above };
+                let introduced = Introduction {
+                    who,
+                    above,
+                    partial: introduced.partial,
+                };
                 if !server.lock().pairing.introduce(id, key, introduced) {
                     return Err(Failure::NotPaired);
                 }

@@ -119,6 +119,9 @@ pub struct ControlRequest {
     /// Who controls the one asking, as it says itself, nearest first. They control this machine with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub above: Vec<Above>,
+    /// A link up there is down, so there may be more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 /// Another machine under the same main switchboard: all that this one learns about it.

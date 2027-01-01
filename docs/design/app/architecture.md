@@ -197,7 +197,8 @@ it. Nothing else is new. Each link is the same link, so a chain of four works li
   a second way to the same machine.
 - **Each person has their own chain**, from their account to their account. Nothing crosses to another person at any depth.
 - **A cut in the middle** marks everything beyond it as away on the machines above and names the link that is down. Below the cut
-  work goes on. When it is back, what happened meanwhile arrives once.
+  work goes on. When it is back, what happened meanwhile arrives once,
+  unless a switchboard on the way restarted while the one above it was away: then the notice is gone, the session still shows.
 - **Nothing runs twice.** A machine in the middle passes a request on once and never repeats it by itself. If the answer is lost, the one who asked is
   told that it may have happened, as with one link.
 - **Time shrinks on the way down.** A request says how long its sender will still wait, and each machine passes on a little less.

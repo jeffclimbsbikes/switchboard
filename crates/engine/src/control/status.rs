@@ -176,15 +176,20 @@ fn within(host: &str, machine: &str) -> bool {
 }
 
 /// Who a person lets in with a yes: the one asking, and whoever controls that one.
-pub fn consent(name: &str, above: &[Above]) -> String {
+pub fn consent(asking: &ControlRequest) -> String {
+    let (name, above) = (&asking.name, &asking.above);
     if above.is_empty() {
         return format!(
             "{name} will control this machine, and so can whoever controls {name}, now or later."
         );
     }
     let all: Vec<String> = above.iter().map(person).collect();
+    let more = match asking.partial {
+        true => " There may be others further up: a link there is down.",
+        false => "",
+    };
     format!(
-        "{name} will control this machine, and so will whoever controls {name}: {}.",
+        "{name} will control this machine, and so will whoever controls {name}: {}.{more}",
         all.join(", ")
     )
 }
@@ -332,7 +337,7 @@ pub fn describe(s: &Status) -> String {
             "{} asks to control this machine: switchboard control allow, or control deny",
             r.name
         ));
-        lines.push(format!("  {}", consent(&r.name, &r.above)));
+        lines.push(format!("  {}", consent(r)));
     }
     lines
         .iter()

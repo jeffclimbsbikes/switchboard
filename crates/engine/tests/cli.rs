@@ -512,6 +512,7 @@ async fn control_shows_a_code_answers_who_asks_and_leaves() {
                 account: "alex".into(),
                 from: "192.0.2.7".into(),
                 above: Vec::new(),
+                partial: false,
             }),
             ..UpstreamState::default()
         };
