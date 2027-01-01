@@ -16,6 +16,7 @@ mod slots;
 mod store;
 mod tls;
 mod wire;
+mod within;
 
 #[cfg(test)]
 mod tests;
@@ -33,7 +34,8 @@ pub use store::migrate;
 
 use crate::api::{Attention, Result};
 
-/// A session on another machine needs someone, is done or has failed.
+/// A session on a machine below needs someone, is done or has failed; or, with the session `link`, someone new
+/// is above this machine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
     /// As it is called here.
@@ -47,18 +49,33 @@ pub type Notify = Arc<dyn Fn(Notice) + Send + Sync>;
 /// A session name that is not in the set.
 pub type PickName = Arc<dyn Fn(&HashSet<String>) -> String + Send + Sync>;
 
-/// A machine this switchboard controls.
+/// A machine this switchboard controls, directly or through others.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Machine {
+    /// As it is called here: `mini`, or `mini/studio` for one below `mini`.
     pub name: String,
-    pub address: String,
+    /// Only of a machine controlled directly.
+    pub address: Option<String>,
     pub reachable: bool,
     /// Why not, in a few words; only when not reachable.
     pub reason: Option<String>,
     pub version: Option<String>,
-    /// Its agents as they are called here, such as `mini/claude`.
+    /// Its own agents as they are called here, such as `mini/claude`.
     pub agents: Vec<String>,
+    /// The machines it controls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub below: Vec<Machine>,
+}
+
+/// A switchboard above this one or above one that asks to control this one.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Above {
+    pub name: String,
+    pub owner: Option<String>,
+    /// The account it runs in there.
+    pub account: String,
 }
 
 #[skip_serializing_none]
@@ -99,6 +116,9 @@ pub struct ControlRequest {
     /// The account it runs in there.
     pub account: String,
     pub from: String,
+    /// Who controls the one asking, as it says itself, nearest first. They control this machine with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub above: Vec<Above>,
 }
 
 /// Another machine under the same main switchboard: all that this one learns about it.
@@ -117,8 +137,13 @@ pub struct Upstream {
     pub account: String,
     pub since: String,
     pub connected: bool,
+    /// Why nothing is passed on although it is connected: the two control each other, through others perhaps.
+    pub reason: Option<String>,
     /// The other machines it controls. Absent while that is not known: it is not connected or has not said.
     pub others: Option<Vec<Sibling>>,
+    /// Who controls it, nearest first; empty when nobody does. Absent while that is not known: it is not
+    /// connected, has not said, or a link further up is down.
+    pub above: Option<Vec<Above>>,
 }
 
 #[skip_serializing_none]
