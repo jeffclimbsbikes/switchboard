@@ -133,10 +133,9 @@ async fn a_session_there_works_like_one_here() {
         list.iter().any(|s| s.pending.is_some())
     })
     .await;
-    assert!(
-        main.notes()
-            .contains(&(asking.session.clone(), "Proceed?".into()))
-    );
+    // The list can know of it a moment before the event that tells the person.
+    let told = (asking.session.clone(), "Proceed?".into());
+    eventually("the person is told", || main.notes().contains(&told)).await;
     let answered = fleet.respond(&asking.session, "wrong", "yes", &me).await;
     assert_eq!(answered.unwrap_err().code, ErrorCode::NoPendingRequest);
     fleet

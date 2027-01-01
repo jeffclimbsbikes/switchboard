@@ -215,6 +215,11 @@ Rows are people, columns are computers. Outer box: a computer. Colored box: one 
 Claude login, files, and on the main one the keys to their other machines. A dashed line between accounts: the operating system.
 Lines keep a person's color from their device to their last machine and never cross.
 
+## Diagram 10-test-network: the machines the tests use (D2)
+
+For the README and `test/network/README.md`. homeserver and workstation, each with alex's and sam's switchboard; the main ones control
+the ones on workstation. An intruder attacks. A real Mac joins as `mini` with `MAC=1`.
+
 ## Mac windows
 
 - The dashboard is a native SwiftUI window fed by the control socket: sessions, their conversations,

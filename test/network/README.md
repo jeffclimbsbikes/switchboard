@@ -5,6 +5,8 @@ Every scenario gets its own machines, so they all run at once. The scenarios are
 the engines with `docker exec`, their command lines, their control sockets and a real MCP client. They use the `fake`
 agent and need no model. Docker is all you need.
 
+![The machines](../../docs/design/app/diagrams/10-test-network.svg)
+
     make network-test                      # everything
     ONLY=pairing,door make network-test    # some of it
     MAC=1 make network-test                # this Mac joins as `mini`, natively (needs Rust)

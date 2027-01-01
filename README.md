@@ -246,7 +246,28 @@ cargo build --release -p switchboard      # target/release/switchboard
 macos/build.sh                            # the Mac app, signed for this machine only
 ```
 
-Tests and working rules: [AGENTS.md](AGENTS.md).
+Working rules: [AGENTS.md](AGENTS.md).
+
+## How it is tested
+
+GitHub runs these for every change, on clean Linux and Mac machines. They need no model and no account. The two that are run by hand say so.
+
+**A network of machines.** `make network-test` builds the engine, starts a small home network in Docker and uses it the way people do: two people, each with their own account and switchboard on every machine, pair them, run agents from one on the other, and pull the plug. You only need Docker.
+
+![Two machines with two people each, an intruder, and a real Mac that can join](docs/design/app/diagrams/10-test-network.svg)
+
+Each scenario gets its own machines and network, so they all run at once, and everything is removed afterwards:
+
+- **Pairing:** two people pair at the same time and see only their own machines.
+- **Walls:** the other account on the same computer can read nothing and connect to nothing.
+- **Front door:** real sign-ins, forged ones, people who are not on the list, and someone who is removed.
+- **Attacks:** an intruder in the middle of the connection, wrong codes by the hundred, and a machine that only pretends.
+- **Life:** a machine is paused, cut off or killed in the middle of work. Nothing is lost and nothing runs twice.
+- **Upgrade and memory:** state written by an older version still opens, and an idle engine stays under 30 MB.
+
+macOS cannot run in Docker, so by hand, `MAC=1 make network-test` lets the Mac you run it on join as one more machine. Details: [test/network/README.md](test/network/README.md).
+
+**The rest.** `cargo test` covers the parts, and a black-box suite that starts the real program, kills it at bad moments and fills its disk; it also runs against the finished packages. `test/door/run.sh` sets up the front door on a Linux system with real accounts. On GitHub's Macs the app opens every window, is installed, upgraded and removed with Homebrew, and has its program replaced while it runs. A few tests drive a real Claude Code on a real model; those are run by hand.
 
 ## More
 
