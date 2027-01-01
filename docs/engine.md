@@ -1,30 +1,30 @@
 # The engine
 
 One Rust program, `switchboard` (`crates/engine`). One engine runs per person per computer, as that person's account.
-Why: `docs/design/app/architecture.md`, "People and access" and "The Rust engine". Until it is done, `src/*.ts` is the
-reference for behaviour and wording: same tools, same JSON, same sentences, same database.
+Why: `docs/NOTES.md` and `docs/design/app/architecture.md`, "People and access". It opens the database of the
+TypeScript engine 0.1.0, which it replaced.
 
 ## Parts
 
-| Module | What it does | TypeScript it replaces |
-|---|---|---|
-| `types`, `api`, `drivers/mod`, `config`, `link/mod` | the contracts between the parts | `types.ts`, `core/api.ts`, `drivers/driver.ts` |
-| `config/parse` | reads and checks the config | `config.ts` |
-| `core/sessions`, `store`, `answers`, `activity`, `names`, `leftovers`, `notifier` | sessions, their log and recovery | same names |
-| `core/attachments`, `archive`, `history` | files for agents, summaries of old work | same names |
-| `core/usage`, `pricing`, `rankings`, `terminal_bench`, `catalog`, `accounts` | plan usage, prices, model rankings, Claude login | same names; `catalog` is `agentModels` and friends from `config.ts` |
-| `drivers/*` | Claude Code (the `claude-driver` crate, in this process), ACP, OpenCode's subagents, the test agent | `drivers/*` |
-| `mcp/` | the MCP tools | `mcp/server.ts` |
-| `http/` | MCP over HTTP, OAuth, the web dashboard | `http/*` |
-| `control/` | the control socket, status, checks, first config | `control/*` |
-| `link/` | pairing, the connection between two switchboards, the fleet | `peer/*`, with a new protocol: `docs/link.md` |
-| `door/` | the front door for several people on one computer | new: `docs/door.md` |
-| `cli/` | the commands, `serve`, terminal setup | `cli.ts`, `serve.ts` |
+| Module | What it does |
+|---|---|
+| `types`, `api`, `drivers/mod`, `config`, `link/mod` | the contracts between the parts |
+| `config/parse` | reads and checks the config |
+| `core/sessions`, `store`, `answers`, `activity`, `names`, `leftovers`, `notifier` | sessions, their log and recovery |
+| `core/attachments`, `archive`, `history` | files for agents, summaries of old work |
+| `core/usage`, `pricing`, `rankings`, `terminal_bench`, `catalog`, `accounts` | plan usage, prices, model rankings, Claude login |
+| `drivers/*` | Claude Code (the `claude-driver` crate, in this process), ACP, OpenCode's subagents, the test agent |
+| `mcp/` | the MCP tools |
+| `http/` | MCP over HTTP, OAuth, the web dashboard |
+| `control/` | the control socket, status, checks, first config |
+| `link/` | pairing, the connection between two switchboards, the fleet (`docs/link.md`) |
+| `door/` | the front door for several people on one computer (`docs/door.md`) |
+| `cli/` | the commands, `serve`, terminal setup |
 
 `Core` (`api.rs`) is the main seam. `SessionManager` implements it for this machine; `Fleet` wraps one and adds the machines
 below. MCP, dashboard, control socket and link server only ever see a `Core`.
 
-## Changed on purpose
+## Changed from the TypeScript engine, on purpose
 
 - Agents and workspaces of another machine are `machine/id` (`mini/claude`, `mini/dev`). `/` is not allowed in an id. Session
   names stay plain; one that exists twice is shown as `machine/name`.

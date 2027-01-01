@@ -1,7 +1,7 @@
 # Copy to ~/.config/switchboard/config.toml (or pass --config).
 
 listen = "127.0.0.1:8787"
-# public_url = "https://switchboard.example.com"   # required for OAuth (anything but auth = none)
+# public_url = "https://switchboard.example.com"   # required with a sign-in, see [auth]
 # owner = "alex@example.com"  # whose switchboard this is; shown when it controls another machine
 # state_dir = "~/.local/state/switchboard"
 max_wait = "25s"            # no tool call blocks longer than this
@@ -22,11 +22,12 @@ permission_mode = "default"            # or acceptEdits, plan, bypassPermissions
 # [agents.opencode]
 # driver = "acp"
 # command = ["opencode", "acp"]
+# env = { OPENCODE_CONFIG = "/path/to/opencode.json" }   # added to the agent's environment
 # description = "Fast and cheap; good for small edits."
 # Optional model catalog: start({ model }) must be one of these ids. Prices are USD per million tokens
 # (list price, for comparison). `price_ref` ("ollama:<model>" or "anthropic:<model>") fetches the live list
 # price from the provider's pricing page; input_price/output_price are the fallback. `arena` (a name or a list) ranks
-# the model with LMArena: a leaderboard row matches when its name equals the entry or starts with "<entry> (". `aa` is an Artificial Analysis slug (exact match) for the intelligence and speed axes; it needs the [rankings.artificial_analysis] section below. At most one default; an agent-level `model` wins over it when set.
+# the model with LMArena: a leaderboard row matches when its name equals the entry or starts with "<entry> (". `tbench` is the exact Model name on the Terminal-Bench leaderboard. `aa` is an Artificial Analysis slug (exact match) for the intelligence and speed axes; it needs the [rankings.artificial_analysis] section below. At most one default; an agent-level `model` wins over it when set.
 # models = [
 #   { id = "ollama-cloud/kimi-k3.1-pro", label = "Kimi K3.1 Pro", description = "Strong and cheap.", input_price = 0.6, output_price = 2.5, price_ref = "ollama:kimi-k3.1-pro", arena = "Kimi K3.1 Pro", aa = "kimi-k3-1-pro", default = true },
 #   { id = "ollama-cloud/glm-5.3", notes = "Fast for small edits." },
@@ -50,9 +51,10 @@ home = "~/src/my-project"
 # agents = ["claude"]
 # workspaces = ["home"]
 
-# Turn the MCP, OAuth and dashboard listener off, for a machine that only another switchboard drives.
-# [http]
-# enabled = true
+# The web listener (MCP over HTTP, OAuth, dashboard) on `listen`. Without [auth] every account on this computer
+# could use it, so it is off; stdio, the Mac app and a main switchboard do not need it.
+[http]
+enabled = false   # true for claude.ai or the web dashboard, with [auth] and public_url
 
 # Plan usage in the dashboard's Usage tab. Both are optional and fail soft.
 # [usage.ollama]                         # undocumented ollama.com/api/me + /api/usage, polled every 10 min
@@ -64,9 +66,10 @@ home = "~/src/my-project"
 # [rankings.artificial_analysis]
 # api_key_env = "ARTIFICIAL_ANALYSIS_API_KEY"
 
-# Summarize sessions idle for 35 days into <state_dir>/archive, then remove them. See README: Archive and history.
+# Summarize sessions idle for 35 days into <state_dir>/archive, then remove them. See README: Archive.
 # [archive]
 # after = "35d"
+# dir = "~/.local/state/switchboard/archive"
 # summarizer = { agent = "claude", model = "claude-haiku-4-5" }
 # max_per_run = 20
 # delete_agent_transcripts = false

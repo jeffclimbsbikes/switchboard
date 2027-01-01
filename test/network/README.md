@@ -8,7 +8,6 @@ agent and need no model. Docker is all you need.
     make network-test                      # everything
     ONLY=pairing,door make network-test    # some of it
     MAC=1 make network-test                # this Mac joins as `mini`, natively (needs Rust)
-    ENGINE=ts make network-test            # the TypeScript engine, to check the rig; what it lacks fails
     BLACKBOX_MODEL_URL=http://host.docker.internal:11434 BLACKBOX_MODEL=… make network-test-model
 
 | Scenario                              | Promise                                                                                |
@@ -26,5 +25,5 @@ agent and need no model. Docker is all you need.
 Images are built once; cargo keeps its downloads in `switchboard-cargo-registry` and its build in
 `switchboard-rig-target` (`SWITCHBOARD_RIG_TARGET` to change). Everything else is removed after each run.
 
-`FIXTURE=1 test/network/run.sh` wrote `fixtures/` with the TypeScript engine. `compose.yaml` is written out in full; a
+`fixtures/` was written by the TypeScript engine 0.1.0 before it was deleted. `compose.yaml` is written out in full; a
 new scenario needs its machines there.

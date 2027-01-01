@@ -1,6 +1,7 @@
 # Notes: headless Claude Code login
 
-Researched read-only on the Pi (Claude Code 2.1.326, Debian/Trixie, aarch64). No login was
+Behind the web dashboard's Claude login card (`crates/engine/src/core/accounts.rs`).
+Researched read-only with Claude Code 2.1.326 on Debian, aarch64. No login was
 completed, no code was pasted, no token was read or copied. Probing used a throwaway
 `CLAUDE_CONFIG_DIR` and was killed at the prompt.
 
@@ -27,17 +28,17 @@ completed, no code was pasted, no token was read or copied. Probing used a throw
 - The redirect URI is `platform.claude.com/oauth/code/callback`, a hosted page that displays a
   code (form `<code>#<state>`). The user copies it and it is pasted on stdin followed by newline.
   There is no usable automatic path: although the CLI also opens a loopback listener (127.0.0.1,
-  random port), the authorize URL does not redirect to it, and the Pi is not the user's browser.
+  random port), the authorize URL does not redirect to it, and the user's browser is usually on
+  another device.
 - With stdin at EOF it exits non-zero: `Couldn't log in: Input ended before a code was pasted. ...`
   So the process must keep stdin open while waiting.
-- It tries to open a browser (fails harmlessly on a headless Pi).
+- It tries to open a browser (fails harmlessly on a headless computer).
 - Credentials land in `$CLAUDE_CONFIG_DIR` (default `~/.claude`) `/.credentials.json`, mode 0600,
   plus `.claude.json`. An unrelated fresh config dir starts logged out.
 
 ## Reading status without secrets
 
-`claude auth status` (about 0.3 s, also via `sudo -n -u <user> -H -- /usr/bin/claude auth status`)
-returns, for a claude.ai login: `loggedIn`, `authMethod`, `loginExpiresAt` (ISO time the stored
+`claude auth status` (about 0.3 s) returns, for a claude.ai login: `loggedIn`, `authMethod`, `loginExpiresAt` (ISO time the stored
 login, i.e. refresh credential, ends), `subscriptionType`, `storedClaudeAiLogin`, `planTier`,
 plus identity fields (`email`, `orgId`, `orgName`) that switchboard deliberately drops. Logged out:
 `loggedIn:false`, `loginExpiresAt:null`, exit 1.
@@ -59,15 +60,3 @@ Status mapping used by switchboard:
 
 `expired_refreshable` is inferred from the field name and could not be exercised without an
 expired login; the dashboard treats it like logged out (needs a login).
-
-## Agent SDK
-
-`@anthropic-ai/claude-agent-sdk/sdk.d.ts` has no login API. It only reports state: `SDKAuthStatus`
-(`type: 'auth_status'`), `ApiKeySource`, `credential_expires_at` on results, and the
-`forceLoginMethod` setting. Login must go through the CLI.
-
-## Accounts on the Pi
-
-Agents: `claude` runs as jeff (`~/.local/bin/claude`), `apps` as `diana` (`/usr/bin/claude`).
-jeff has passwordless sudo, which is how switchboard (running as jeff) reaches diana's login
-the same way `run_as` agents are launched. `svc` and `agent` have no Claude login.
