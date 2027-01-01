@@ -214,7 +214,7 @@
 <ul class="points">
   <li><b>One person only?</b> Then there is no separate front door. Your switchboard signs you in itself.</li>
   <li>On a Mac, both people must be logged in for their agents to run. One can be in the background.</li>
-  <li>After an update, each person's copy has to restart. On a Mac their menu bar app does that when it next starts; on Linux they restart their service.</li>
+  <li>After an update, <b>everyone's engine on that computer</b> notices that its program was replaced and restarts once its turns are done, not only the one of the person who updated.</li>
   <li>The front door is tested with real accounts on Linux. Its setup on a Mac only against a simulated computer.</li>
   <li><b>What the walls do not stop:</b> an administrator of a computer can get into every account on it, and whoever controls the front door could pretend to be anyone. Keep the main machine well protected.</li>
 </ul>
@@ -274,13 +274,13 @@
 </section>
 
 <section id="give-way" data-trove-id="give-way" data-trove-label="Agents that give way">
-<h2><span class="n">12</span>Agents that give way (not built)</h2>
+<h2><span class="n">12</span>Agents that give way</h2>
 <ul class="points">
-  <li>A possible option, <b>off by default</b>, for machines with more important work, such as a local AI model.</li>
-  <li>Agents, builds and tests would get lower CPU priority. The engine stays normal, so it answers quickly.</li>
-  <li>On a Mac it would use macOS <b>background mode</b>. In a worst-case test the model kept 18 tokens a second instead of 9.</li>
-    <li>The cost: a build took about 5 times as long. Nothing would be paused or stopped.</li>
-    <li>Still to check: how a Claude Code session feels in background mode, and the Linux equivalent.</li>
+  <li>An option per agent, <b>off by default</b> (<code>background = true</code>), for machines with more important work, such as a local AI model.</li>
+  <li>The agent, its builds and its tests get lower priority. The engine stays normal, so it answers quickly.</li>
+  <li>On a Mac it uses macOS <b>background mode</b>. In a worst-case test the model kept 18 tokens a second instead of 9.</li>
+  <li>The cost: a build took about 5 times as long. Nothing is paused or stopped.</li>
+  <li>On Linux it is the lowest nice value. Not measured: its effect there, and how a Claude Code session feels in background mode.</li>
 </ul>
 </section>
 

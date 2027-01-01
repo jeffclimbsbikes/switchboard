@@ -2,7 +2,7 @@
 //! new one. One installed program serves every account on a computer, and an update only restarts the engine of
 //! the person who made it.
 
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -48,6 +48,25 @@ pub fn started_by() -> io::Result<PathBuf> {
         Some(path) if path.is_absolute() => Ok(path),
         _ => std::env::current_exe(),
     }
+}
+
+/// Whether a Linux program is as long as its header says. Cut off, it can still start and even answer, since
+/// its end is only read when it is needed. A cut-off Mac program lacks its signature and never starts.
+fn is_whole(path: &Path) -> io::Result<bool> {
+    let mut file = std::fs::File::open(path)?;
+    let mut header = [0; 64];
+    let read = file.read(&mut header)?;
+    // 64 bit, little-endian; anything else, such as a script, has no such header.
+    if read < header.len() || !header.starts_with(b"\x7fELF\x02\x01") {
+        return Ok(true);
+    }
+    let number = |at: usize, bytes: usize| {
+        let bytes = header[at..at + bytes].iter().rev();
+        bytes.fold(0u64, |sum, b| sum << 8 | u64::from(*b))
+    };
+    // The table of sections, which linkers write last.
+    let table = number(0x3a, 2) * number(0x3c, 2);
+    Ok(file.metadata()?.len() >= number(0x28, 8).saturating_add(table))
 }
 
 pub struct Program {
@@ -124,6 +143,9 @@ impl Program {
     /// The version of the program that is there now, if it runs and would start with this config.
     async fn try_out(&self) -> Result<String, String> {
         let program = self.path.display();
+        if !is_whole(&self.path).unwrap_or(false) {
+            return Err(format!("{program} is not complete"));
+        }
         let (ok, version) = self.ask(&["--version".as_ref()]).await;
         let version = version.trim();
         if !ok || version.is_empty() || version.contains(char::is_whitespace) {

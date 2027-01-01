@@ -380,3 +380,42 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   version redundant; on Linux it passes.
 - The Mac linker's UUID covers object file paths; `-oso_prefix` makes the program the same from any checkout.
 - The tap `jeffclimbsbikes/homebrew-tap` uses `master`.
+
+## An update restarts every engine (2026-12-31)
+
+- One installed program serves every account, and an update only restarts the engine of whoever made it. So each
+  engine that a service manager starts again (`serve` with `SWITCHBOARD_SERVICE=1`) looks once a minute at the path
+  it was started by: one `stat`, no watcher. Not `stdio` or a `serve` by hand: nothing would bring them back.
+- Replaced means another device and inode, size or modification time. A running program keeps its inode, so a new
+  file never has the same one. The time alone is not enough: release tarballs set it, and a release can be rebuilt
+  under one version number, so the version says nothing either.
+- The path is `argv[0]` when that is absolute (systemd), else the system's answer (launchd passes a bare name). On
+  Linux `/proc/self/exe` is the real file, which Homebrew leaves behind when it moves its links.
+- It restarts when the new program was the same at two looks, is whole, answers `--version`, and its `check` can read
+  the config, and nothing ran at two looks in a row: 2 to 3 minutes after an update on an idle engine. One that fails is
+  logged once, tried again every 10 minutes, and the old engine goes on.
+- The config is checked because nobody is watching this restart: an engine that refuses it would be started over and
+  over. A Linux program that is cut off can answer both questions, since its end is only read when needed, so its
+  length is compared with its header. A crash later in the start is not caught.
+- Nothing runs: no turn, subagent, question, login, archive run or pairing under way, and no message kept in a
+  queue, since a restart would send one that `stop` had held back. Sessions of other machines do not count.
+- No upper limit. The old program works as well as before, a question can wait for days, and a limit would cut off
+  work nobody asked to cut. Whoever wants the new one sooner restarts by hand.
+- macOS, tried with a small ad-hoc signed app: a process whose app is moved away and deleted runs on, but
+  `codesign -v <pid>` fails from then on. One whose file is written over in place is killed (SIGKILL) at the next page
+  it reads, and launchd starts it again.
+- `brew upgrade` by the same person stops the engine before it moves the app, so there is nothing left to notice.
+  The Mac app asks only an engine older than itself to restart: with another person's update, the app in memory is the
+  old one and would have cut off the new engine.
+- `--look-every` exists for the tests.
+
+## Agents that give way (2026-12-31)
+
+- `background = true` on an agent. Background mode on a Mac (`setpriority` with `PRIO_DARWIN_BG`), because a nice value
+  changed nothing there; nice 19 elsewhere. Measurements: `docs/design/app/architecture.md`.
+- Set in the child between fork and exec. From outside after the start, whatever the agent had already started would
+  miss it, and on Linux its other threads too. A wrapper (`taskpolicy`, `nice`) would hide "not found" errors. The
+  price is the only `unsafe` in the repository, in `claude-driver/src/process.rs`.
+- The system hands it on to every child. The process macOS holds responsible for privacy permissions stays the same
+  (compared with and without it).
+- No I/O priority of its own on Linux: without one it follows the nice value (`ioprio_set(2)`).

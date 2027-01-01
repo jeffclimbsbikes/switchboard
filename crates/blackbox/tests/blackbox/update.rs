@@ -5,7 +5,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use blackbox::{EXIT_OK, Mcp, Proc, Sandbox, free_port, listening, status, until};
+use blackbox::{EXIT_OK, Mcp, Proc, Sandbox, ask, free_port, status, try_ask, until};
 use serde_json::json;
 
 const LOOK_MS: u64 = 200;
@@ -25,10 +25,13 @@ impl Installed {
         let sandbox = Sandbox::new();
         place(&sandbox);
         let port = free_port();
-        let agents = json!({ "agents": { "fake": { "driver": "fake" } } });
+        let over = json!({
+            "agents": { "fake": { "driver": "fake" } },
+            "link": { "name": "mini", "listen": format!("127.0.0.1:{}", free_port()) },
+        });
         Self {
             program: sandbox.root.join(program),
-            config: sandbox.write_config(&sandbox.settings(port, agents)),
+            config: sandbox.write_config(&sandbox.settings(port, over)),
             url: format!("http://127.0.0.1:{port}"),
             sandbox,
         }
@@ -53,8 +56,13 @@ impl Installed {
         engine
     }
 
+    /// A Mac checks a program it has not seen before, which takes seconds, so this and `says` are patient.
     async fn up(&self) {
-        listening(&self.sandbox.socket()).await;
+        let socket = self.sandbox.socket();
+        until("the engine", 60_000, async || {
+            try_ask(&socket, "GET", "/v1/status").await.ok().map(drop)
+        })
+        .await;
     }
 
     async fn stays(&self, engine: &Proc) {
@@ -66,9 +74,8 @@ impl Installed {
         );
     }
 
-    /// Waits for it: a Mac checks a program it has not seen before it runs, which takes seconds.
     async fn says(&self, engine: &Proc, what: &str) {
-        until(what, 30_000, async || {
+        until(what, 60_000, async || {
             self.log(engine).contains(what).then_some(())
         })
         .await;
@@ -76,7 +83,7 @@ impl Installed {
 
     /// The old engine ends by itself, and the next one is content with what it was started from.
     async fn is_replaced(&self, engine: &Proc) {
-        assert_eq!(engine.exited_within(40_000).await, EXIT_OK);
+        assert_eq!(engine.exited_within(60_000).await, EXIT_OK);
         let log = self.log(engine);
         assert!(log.contains("this program was replaced"), "{log}");
         let next = self.start().await;
@@ -187,23 +194,27 @@ async fn a_tarball_unpacked_over_it_is_noticed() {
 }
 
 #[tokio::test]
-async fn half_a_program_or_one_that_fails_changes_nothing_until_a_good_one_comes() {
+async fn part_of_a_program_or_one_that_fails_changes_nothing_until_a_good_one_comes() {
     let installed = Installed::plain();
     let engine = installed.start().await;
     let sandbox = &installed.sandbox;
+    let warned = async |times: usize| {
+        until("a warning", 60_000, async || {
+            let log = installed.log(&engine);
+            (log.matches("the old one keeps running").count() == times).then_some(())
+        })
+        .await;
+        installed.stays(&engine).await;
+    };
     let whole = std::fs::metadata(&installed.program).unwrap().len();
-    let half = sandbox.copy_program("half", Some(whole / 2));
-    std::fs::rename(half, &installed.program).unwrap();
-    installed.says(&engine, "does not run").await;
-    installed.stays(&engine).await;
+    for (n, bytes) in [whole / 2, whole - 1].into_iter().enumerate() {
+        let part = sandbox.copy_program("part", Some(bytes));
+        std::fs::rename(part, &installed.program).unwrap();
+        warned(n + 1).await;
+    }
     let fails = sandbox.script("fails", "echo 'cannot load a library' >&2; exit 127");
     std::fs::rename(fails, &installed.program).unwrap();
-    until("the second warning", 30_000, async || {
-        let warnings = installed.log(&engine).matches("does not run").count();
-        (warnings == 2).then_some(())
-    })
-    .await;
-    installed.stays(&engine).await;
+    warned(3).await;
 
     let good = sandbox.copy_program("good", None);
     std::fs::rename(good, &installed.program).unwrap();
@@ -221,6 +232,22 @@ async fn a_config_the_new_program_refuses_keeps_the_old_one_running() {
     installed.says(&engine, "does not accept the config").await;
     installed.stays(&engine).await;
     std::fs::write(&installed.config, config).unwrap();
+    installed.is_replaced(&engine).await;
+}
+
+#[tokio::test]
+async fn a_code_someone_is_typing_over_is_not_cut_off() {
+    let installed = Installed::plain();
+    let engine = installed.start().await;
+    let socket = installed.sandbox.socket();
+    let (code, invitation) = ask(&socket, "POST", "/v1/upstream/invitation").await;
+    assert_eq!(code, 200, "{invitation}");
+    let new = installed.sandbox.copy_program("new", None);
+    std::fs::rename(new, &installed.program).unwrap();
+    installed.says(&engine, "was replaced").await;
+    installed.stays(&engine).await;
+    // Answers without a body.
+    let _ = try_ask(&socket, "DELETE", "/v1/upstream/invitation").await;
     installed.is_replaced(&engine).await;
 }
 

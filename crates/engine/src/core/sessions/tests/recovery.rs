@@ -60,6 +60,7 @@ async fn after_a_crash_cut_off_work_goes_on_with_its_queue_and_idle_sessions_res
 #[tokio::test(start_paused = true)]
 async fn it_is_quiet_only_when_a_restart_would_change_nothing() {
     let rig = boot(&memory(), fake()).await;
+    assert!(!rig.quiet(), "before it has looked at what was cut off");
     rig.when_recovered().await;
     assert!(rig.quiet());
     let done = rig.finished("count").await;

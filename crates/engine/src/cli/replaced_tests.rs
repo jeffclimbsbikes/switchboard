@@ -156,6 +156,8 @@ async fn one_that_does_not_run_never_leads_to_a_restart_and_a_later_good_one_doe
         "echo \"$1\" >> \"$0.asked\"; exit 1",
         "echo \"$1\" >> \"$0.asked\"",
         "echo \"$1\" >> \"$0.asked\"; kill -9 $$",
+        "echo \"$1\" >> \"$0.asked\"; [ \"$1\" = --version ] && echo 0.2.0 && exit 1; echo 'auth: none'",
+        "echo \"$1\" >> \"$0.asked\"; [ \"$1\" = --version ] || echo 'auth: none'",
         // A program that runs and refuses the config: nothing on stdout.
         "echo \"$1\" >> \"$0.asked\"\n[ \"$1\" = --version ] && echo 0.2.0 || { echo no >&2; exit 1; }",
     ] {
@@ -192,6 +194,24 @@ async fn a_file_that_is_no_program_never_leads_to_a_restart() {
         watched.says_nothing().await;
         assert_eq!(watched.asked.load(Ordering::SeqCst), 0);
     }
+}
+
+#[test]
+fn a_linux_program_cut_off_by_one_byte_is_not_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("program");
+    // 300 bytes: the header, something, and 2 sections of 64 bytes from 172 on.
+    let mut program = vec![0u8; 300];
+    program[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    program[0x28] = 172;
+    program[0x3a] = 64;
+    program[0x3c] = 2;
+    std::fs::write(&path, &program).unwrap();
+    assert!(is_whole(&path).unwrap());
+    std::fs::write(&path, &program[..299]).unwrap();
+    assert!(!is_whole(&path).unwrap());
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    assert!(is_whole(&path).unwrap());
 }
 
 #[tokio::test]

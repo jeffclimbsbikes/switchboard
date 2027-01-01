@@ -1250,7 +1250,13 @@ pub(crate) mod tests {
     async fn writes_summary_and_index_then_deletes_the_rows() {
         let s = Setup::new();
         seed(&s.db, Seed::default());
-        let run = s.service(|_| {}).run(false).await;
+        let service = s.service(|_| {});
+        let mut run = std::pin::pin!(service.run(false));
+        assert!(!service.is_running());
+        assert!(futures_util::poll!(&mut run).is_pending());
+        assert!(service.is_running());
+        let run = run.await;
+        assert!(!service.is_running());
         assert_eq!(run.failed, []);
         let file = "2026/01/2026-01-01-amber-fake.md";
         assert_eq!(run.sessions[0].file.as_deref(), Some(file));
