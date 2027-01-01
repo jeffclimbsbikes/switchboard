@@ -16,6 +16,7 @@ model = "opus"
 # description = "Strongest model; best for hard or open-ended work."   # shown to the client by the agents tool (max 300 chars)
 permission_mode = "default"            # or acceptEdits, plan, bypassPermissions, …
 # append_system_prompt = "You are working on my server."
+# background = true                    # it and all it starts give way to other work on this computer, such as a local model; builds get much slower
 # workspace = "home"                   # workspace id this agent starts in when start names none
 
 # Any Agent Client Protocol agent:

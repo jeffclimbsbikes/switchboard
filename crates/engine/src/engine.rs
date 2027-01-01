@@ -350,6 +350,19 @@ impl Engine for Running {
         Box::pin(self.sessions.drain(DRAIN_LIMIT))
     }
 
+    fn quiet(&self) -> bool {
+        // Codes and logins under way are only in memory.
+        let pairing = self.linked.upstream();
+        self.sessions.quiet()
+            && self.accounts.active_logins() == 0
+            && !self
+                .archive
+                .as_ref()
+                .is_some_and(ArchiveService::is_running)
+            && pairing.invitation.is_none()
+            && pairing.request.is_none()
+    }
+
     async fn close(&self) {
         self.stop.cancel();
         self.usage.stop();

@@ -34,6 +34,27 @@ fn executing(rows: &Rows<'_>) -> rusqlite::Result<Vec<SessionRow>> {
 }
 
 impl Shared {
+    pub fn quiet(&self) -> bool {
+        // Before that, sessions that will go on may still look parked.
+        if !*self.recovered.borrow() {
+            return false;
+        }
+        let still = self.store.read(|rows| {
+            let queues = rows.queue_counts()?;
+            // A queue kept by an interrupt goes out after a restart, and nobody asked for that.
+            let queued = rows.list(None)?.iter().any(|row| {
+                row.state == SessionState::Waiting
+                    || (!matches!(row.state, SessionState::Closed | SessionState::Failed)
+                        && queues.contains_key(&row.name))
+            });
+            Ok(!queued && executing(rows)?.is_empty())
+        });
+        still.unwrap_or_else(|err| {
+            tracing::error!("could not read the sessions: {err}");
+            false
+        })
+    }
+
     /// No new turns start from here on. Running ones get up to `limit` to finish; whatever is still
     /// executing then is marked to go on after the restart, interrupted, and returned.
     pub async fn drain(&self, limit: Duration) -> Vec<String> {

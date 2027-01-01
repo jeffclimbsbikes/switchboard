@@ -15,7 +15,7 @@ use agent_client_protocol_schema::v1::{
     ToolCallStatus,
 };
 use async_trait::async_trait;
-use claude_driver::process::{Line, MAX_LINE, read_line, write_lines};
+use claude_driver::process::{Line, MAX_LINE, give_way, read_line, write_lines};
 use rustix::process::{Pid, Signal, kill_process};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -41,6 +41,8 @@ pub struct AcpDriver {
     command: Vec<String>,
     env: BTreeMap<String, String>,
     model: Option<String>,
+    /// The agent and everything it starts give way to other work on the computer.
+    pub background: bool,
     /// How OpenCode's subagents are followed.
     pub opencode: WatchOptions,
     /// How long an agent may take to open a conversation.
@@ -53,6 +55,7 @@ impl AcpDriver {
             command,
             env,
             model,
+            background: false,
             opencode: WatchOptions::default(),
             handshake_timeout: HANDSHAKE,
         }
@@ -71,7 +74,8 @@ impl Driver for AcpDriver {
         };
         let mut env = self.env.clone();
         env.extend(options.env.clone());
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .current_dir(&options.cwd)
             .envs(&env)
@@ -79,7 +83,11 @@ impl Driver for AcpDriver {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        if self.background {
+            give_way(&mut command);
+        }
+        let mut child = command
             .spawn()
             .map_err(|err| format!("cannot start {program}: {err}"))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {

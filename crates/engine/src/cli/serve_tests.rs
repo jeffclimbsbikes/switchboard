@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -7,12 +8,13 @@ use tokio::task::{JoinHandle, LocalSet};
 
 use super::*;
 use crate::control::client::request;
-use crate::testing::{StubCore, StubLinks};
+use crate::testing::{StubCore, StubLinks, script};
 
 /// Drains once `finish` is called.
 struct StubEngine {
     core: Arc<StubCore>,
     finish: watch::Sender<bool>,
+    quiet: AtomicBool,
     calls: Mutex<Vec<&'static str>>,
 }
 
@@ -40,6 +42,9 @@ impl Engine for StubEngine {
             let _ = finish.wait_for(|f| *f).await;
             vec!["heron".into()]
         })
+    }
+    fn quiet(&self) -> bool {
+        self.quiet.load(Ordering::SeqCst)
     }
     async fn close(&self) {
         self.called("close");
@@ -92,6 +97,10 @@ impl Served {
 }
 
 async fn serve() -> Served {
+    serve_program(None).await
+}
+
+async fn serve_program(program: Option<(Program, Duration)>) -> Served {
     let dir = tempfile::Builder::new()
         .prefix("sb")
         .tempdir_in("/tmp")
@@ -106,6 +115,7 @@ async fn serve() -> Served {
     let engine = Arc::new(StubEngine {
         core: core.clone(),
         finish: watch::Sender::new(false),
+        quiet: AtomicBool::new(false),
         calls: Mutex::default(),
     });
     let parts = Parts {
@@ -115,7 +125,10 @@ async fn serve() -> Served {
     };
     let (signal, receive) = mpsc::unbounded_channel();
     let exit = tokio::task::spawn_local(async move {
-        supervise(config, Path::new("/c.toml"), true, parts, || Ok(receive)).await
+        supervise(config, Path::new("/c.toml"), true, program, parts, || {
+            Ok(receive)
+        })
+        .await
     });
     let served = Served {
         _dir: dir,
@@ -161,6 +174,36 @@ async fn restart_drains_once_and_a_signal_during_it_joins_it() {
         served.signal.send(()).unwrap();
         served.until_state("finishing").await;
         assert!(!served.exit.is_finished());
+        served.engine.finish.send_replace(true);
+        let (code, calls, _) = served.exit().await;
+        assert_eq!(code, 0);
+        assert_eq!(calls, ["open", "drain", "close"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_replaced_program_drains_like_a_restart_once_nothing_runs() {
+    local(async {
+        let dir = tempfile::tempdir().unwrap();
+        let runs = "echo \"$1\" >> \"$0.asked\"; echo 0.1.0";
+        let path = script(dir.path(), "program", runs);
+        let program = Program::at(path.clone(), Path::new("/c.toml")).unwrap();
+        let served = serve_program(Some((program, Duration::from_millis(10)))).await;
+        std::fs::rename(script(dir.path(), "new", runs), path).unwrap();
+        while !dir.path().join("program.asked").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        served.until_state("running").await;
+        assert_eq!(served.engine.calls(), ["open"]);
+
+        served.engine.quiet.store(true, Ordering::SeqCst);
+        served.until_state("finishing").await;
+        // Someone else asking for the same meanwhile changes nothing.
+        served.ask("POST", "/v1/restart").await.unwrap();
+        served.signal.send(()).unwrap();
+        served.until_state("finishing").await;
         served.engine.finish.send_replace(true);
         let (code, calls, _) = served.exit().await;
         assert_eq!(code, 0);

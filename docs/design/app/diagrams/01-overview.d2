@@ -65,7 +65,7 @@ files: Your files {
 }
 
 clients.claude -> app.engine: MCP {class: edge}
-clients.front <-> app.engine: "stays connected" {class: proposed}
+clients.front <-> app.engine: "stays connected" {class: edge}
 app.menu -> app.engine: control socket {class: edge}
 app.menu -> mac.launchd: registers {class: edge}
 mac.launchd -> app.engine: "starts, restarts" {class: edge}

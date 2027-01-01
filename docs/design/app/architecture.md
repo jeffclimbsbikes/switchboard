@@ -36,7 +36,7 @@ Bundle id `io.github.jeffclimbsbikes.switchboard`, engine label `io.github.jeffc
 Both are fixed before the first release: macOS ties permissions to them.
 Mac: Apple silicon, macOS 14 or later. Linux: arm64 and x86_64.
 
-## Control socket messages (new)
+## Control socket messages
 
 | Call | Returns / does |
 |---|---|
@@ -62,14 +62,16 @@ Question: what are the parts and how do they connect?
 Question: whose name gets Full Disk Access, before and with the app? Two mirrored rows on the same grid.
 - Lane "Before": launchd (mid) -> "node" (plain, "a bare copy of Node") -> Claude Code (mid) -> Messages (plain).
   Note card: "The switch in System Settings says node".
-- Lane-strong "With the app": launchd (mid) -> Launcher (soft, "signed as Switchboard") -> Engine (strong) -> Claude Code (mid) -> Messages (plain).
+- Lane-strong "With the app": launchd (mid) -> Engine (strong, "signed as Switchboard") -> Claude Code (mid) -> Messages (plain).
   Note card: "The switch says Switchboard".
 - The last hop in "With the app", Claude Code -> Messages, is a plain edge labeled "works", as in "Before" (tested, see Honest limits).
 
-## Figure 3: the screens of 0.1.0
+## Figures 3 to 6: the screens
 
-Real screenshots with sample data in `screens/`: `menu-running-light`, `setup-4-turn-on-light` and `settings-on-light` from
-`Switchboard --snapshot` (see `macos/README.md`). Take them again when a screen changes.
+Real screenshots with sample data in `screens/`, from `Switchboard --snapshot` (see `macos/README.md`), the light ones:
+`menu.png` (`menu-running`), `setup.png` (`setup-4-turn-on`), `settings.png` (`settings-on`), `setup-ready.png`
+(`setup-8-ready`), `code.png` (`control-2-code`), `allow.png` (`control-4-request`), `dashboard.png` (`dashboard-question`).
+Take them again when a screen changes. The terminal panels in figures 4 and 5 are mockups written in `index.html`.
 
 ## Diagram 04-staying-up: engine states (D2)
 
@@ -99,49 +101,54 @@ Tested on a Mac with a signed build on 2026-12-31.
 ## Diagram 06-release: from a tag to brew install (D2)
 
 Question: how does a release get to people?
-- "Tag v1.2.3" (quiet) -> lane-strong "GitHub Actions": "Checks and black-box tests" (soft) -> two parallel builds:
-  "Build Switchboard.app" (strong, "macOS runner") -> "Sign, notarize, staple" (strong, "Developer ID, protected environment"); and "Build Linux package" (soft, "arm64, x86_64").
+- "Tag v1.2.3" (quiet) -> lane-strong "GitHub Actions": "Preflight" (soft, "tag matches the version, secrets are set") -> two parallel paths:
+  "Build Switchboard.app" (strong, "macOS runner, Swift tests") -> "Sign, notarize, staple" (strong, "Developer ID, protected environment") -> "Black-box tests" (soft, "against the signed app"); and "Build Linux package" (soft, "tests, arm64, x86_64") -> "Smoke test" (soft, "old and new distros").
 - Both -> "GitHub Release" (mid, "DMG and tarballs") -> "Homebrew tap" (mid, "cask and formula, updated by the workflow").
 - Homebrew tap -> lane "Mac": "brew install --cask" (quiet, "menu bar app + engine"); -> lane "Linux": "brew install" (quiet, "engine as a systemd user service").
 
-## Diagram 07-tests: one test suite, two engines (D2)
+## Diagram 07-tests: how it is tested (D2)
 
-Question: how do we know the Rust engine is as good? 
+Question: how do we know it works?
 - "Black-box tests" (strong, "start the real program, act like a client") -> "Engine under test" lane with "Engine" (strong, "the built program or a package").
-- Tests reach it only by lane "Outside surfaces": "MCP over HTTP with sign-in", "Peer API, mutual TLS", "Control socket", "Command line" (all soft).
-- Engine -> "Real agents" (mid, "Claude Code and OpenCode, on a cheap real model") and "State on disk" (plain, "SQLite, reopened after every kill").
-- Note card listing what they do: "kill -9 mid-turn, stop twice, full disk, many clients, a peer that drops and returns, a database written by the other engine".
+- Tests reach it only by lane "Outside surfaces": "MCP over HTTP with sign-in", "Machine link, mutual TLS, pinned keys", "Control socket", "Command line" (all soft).
+- Engine -> "Stand-in agents" (mid, "most tests, no model"), "Real Claude Code" (mid, "a separate group, on a cheap real model") and "State on disk" (plain, "SQLite, reopened after every kill").
+- Note card listing what they do: "kill -9 mid-turn, stop twice, full disk, many clients, a machine that drops and returns, a state directory written by 0.1.0".
 
-## Black-box tests: what must be covered
+## Black-box tests: what is covered
 
-Kill at each point of a turn and of queue delivery, then reopen the same database: nothing lost, nothing delivered twice.
-Graceful stop and second signal. OAuth end to end. Many clients on one session. A connected machine down and back. Disk full. Tool schemas and results compared as data. A database from the TypeScript engine opened by
-the Rust engine. No tests that only look for words in a page.
-Agents in this suite are the real Claude Code and OpenCode on a cheap real model, never scripted stand-ins. To hit an exact
-moment, the agent is asked to run a command that waits for the test, and the kill happens while it waits. Tests that need no
-model (sign-in, config, command line, pairing) are a separate, faster group. Today's unit tests stay as they are.
-The suite takes the program to test as a parameter, runs in Docker Compose on Linux and natively on a Mac.
+Kill at points of a turn and of queue delivery, then reopen the same database: nothing lost, nothing delivered twice.
+Graceful stop and second signal. OAuth end to end. Many clients on one session. A connected machine down and back. Disk full.
+Tool schemas and results compared as data (`crates/blackbox/contract.json`). The Rust engine passed the suite the TypeScript
+engine passed. Most of the suite uses stand-in agents; the tests in `tests/agents` run a real Claude Code on a cheap real model.
+Several machines and accounts run in Docker (`test/network/README.md`), which also opens a state directory written by 0.1.0.
+The suite takes the program to test as a parameter (`SWITCHBOARD_BIN`), runs in Docker Compose on Linux and natively on a Mac.
 
 ## Agents that give way (option, off by default)
 
 On a machine that also runs something more important, such as a local AI model, agents and everything they start
-(builds, tests) can run at a lower CPU priority. The engine itself stays at normal priority, so it answers quickly.
-Nothing is paused or stopped. It is one config key, applied by the engine when it starts an agent.
+(builds, tests) can run at a lower priority. The engine itself stays at normal priority, so it answers quickly.
+Nothing is paused or stopped. It is one key of an agent in the config, `background = true`, applied by the engine each time it
+starts that agent, resumed sessions included.
 
-On a Mac the option means macOS background mode (what `taskpolicy -b` sets), not a nice number. Measured on an M6 Mac mini on
+On a Mac it means macOS background mode (what `taskpolicy -b` sets), not a nice number. Measured on an M6 Mac mini on
 2026-12-30 with a 9B model: it writes 23 to 24 tokens a second alone; 9 next to twelve memory-heavy processes, and nice 20 changes
-nothing; 18 when those run in background mode. The cost: a build took about 5 times as long in background mode (one rough run). An
-ordinary build at normal priority slowed the model by about 12%. On Linux the option is a nice value or cgroup weight, not
-measured yet. Before anyone turns it on: check how a Claude Code session feels in background mode, since disk access slows too.
+nothing; 18 when those run in background mode. The cost: a build took about 5 times as long in background mode (one rough run),
+and macOS slows disk and network access too. An ordinary build at normal priority slowed the model by about 12%.
+
+On Linux it is nice 19, which also lowers the disk priority where the I/O scheduler has one. Nice only weighs against processes
+in the same control group, so next to another systemd service it may change little: give the more important service a higher
+`CPUWeight`. The effect on Linux is not measured, and neither is how a Claude Code session feels in background mode.
 
 ## Setup, in a terminal or a window
 
-- `switchboard setup` asks what the Mac window asks: folders, agents, run in the background, and whether another switchboard
-  should control this one. Both call the
-  same engine code. Running it again changes nothing that is already right.
+- `switchboard setup` asks for folders, agents, an email, whether to run in the background and whether another switchboard
+  should control this one. The Mac window does the same through the command line and the control socket. Running it again
+  changes nothing that is already right.
 - It is interactive only when stdin and stdout are a terminal. Otherwise every answer comes from an option and a missing one is an
   error. `NO_COLOR` and a dumb terminal get plain text. The code is asked for or read from stdin, not passed as an argument.
-- The cask opens the app after a first install, not after an upgrade.
+- Homebrew does not let a cask open its app after an install (its `postflight_steps` run without that right), so the install line in
+  the README ends with `open /Applications/Switchboard.app`, and the cask says so too. By path: macOS does not know a
+  new app by name at once. The first run shows setup.
 
 ## Connecting machines
 
@@ -187,10 +194,12 @@ Question: several people share the main machine and the others. Who may reach wh
 - Names resolve inside a person's own switchboard, so everyone can have `mini/claude`.
 - Two engines on one computer must not fight over a port: setup picks a free one, and the address it shows includes the port when
   it is not the usual one.
-- A Mac engine runs while its person is logged in, also in the background. After an app update every engine on that computer notices
-  that its program was replaced and restarts once its turns are done, not only the one of the person who updated.
+- A Mac engine runs while its person is logged in, also in the background.
+- After an app update every engine on that computer notices that its program was replaced and restarts once its turns are done,
+  not only the one of the person who updated. It waits until the new program is complete, runs and accepts the config.
 - **Limits, stated on the page:** an administrator of a computer can enter every account on it, and whoever controls the front
   door can act as anyone it knows.
+- Front door setup on a Mac is only tested against a simulated computer.
 - Tests, with two real accounts: each person starts and sees only their own; asking for the other's agent, session, history or
   attachment by exact name fails like one that does not exist; the front door cannot read either account's files; an engine
   refuses a local connection from the other account; removing a person or a machine ends access at once.
@@ -208,14 +217,14 @@ Lines keep a person's color from their device to their last machine and never cr
 
 ## Mac windows
 
-- The dashboard is a native SwiftUI window fed by the control socket, which needs more messages for it: one session's conversation,
+- The dashboard is a native SwiftUI window fed by the control socket: sessions, their conversations,
   answering, sending, and the machines. No web view. The web dashboard stays on the main switchboard, for phones.
   On Linux `switchboard status` shows the same in the terminal.
 - The menu bar menu closes when it opens a window and shows no shortcuts. The windows have the usual ones.
 
 ## The Rust engine
 
-It passes the suite the TypeScript engine passed, opens its database and idles at about 10 MB of memory (the TypeScript engine: 83 to
+It passed the suite the TypeScript engine passed, opens its database and idles at about 10 MB of memory (the TypeScript engine: 83 to
 130 MB). Not carried over: agents over SSH (`host`), hand-made peer certificates
 and `peers import`. Connected machines are updated together, so it does not talk to older peers.
 The Mac app itself stays in Swift: it is small, and the menu bar, login item and windows are Apple's own interfaces.
@@ -227,18 +236,20 @@ It talks to the engine only through the control socket and the command line.
   "Switchboard" switch let the engine's Node, its shell, and new and resumed Claude Code sessions read Messages, and a
   changed build kept it. Not tested: a reboot, reading Messages with the released app, and whether
   the permission given to 0.1.0 still holds for the Rust engine.
-- macOS gives a background item at most 60 s to stop. Longer turns are cut and carry on after the restart.
+- An engine whose app was replaced and deleted keeps running until nothing is running, but macOS can no longer check its signature.
+  Whether its agents keep Full Disk Access until then is not tested, nor is this restart with a signed app under launchd.
+- macOS gives a background item at most 60 s to stop; Linux waits up to 10 minutes. Longer turns are cut and carry on after the restart.
 - Nothing runs before login, because Claude Code's sign-in lives in the login keychain.
 - Sign-in happens in Claude Code itself. Anthropic does not let other apps offer claude.ai login.
 - Moving from an older setup means granting Full Disk Access once more, to Switchboard. Later updates keep it.
-- Linux: `brew services` runs it per user; a machine nobody logs in to needs lingering turned on once.
+- Linux: `switchboard setup` makes it a systemd user service; a machine nobody logs in to needs lingering turned on once.
 
 ## Build order
 
 | Step | What works at the end |
 |---|---|
 | 1. Permission proof (done) | A tiny signed app starts Claude Code, new and resumed, and it can read Messages. |
-| 2. Black-box tests (done) | The real program is started, killed and restarted by tests, and today's engine passes. Fixed: tasks lost in a crash, two servers on one state, leftover agents. |
+| 2. Black-box tests (done) | The real program is started, killed and restarted by tests, and the TypeScript engine passes. Fixed: tasks lost in a crash, two servers on one state, leftover agents. |
 | 3. App version 1 (done) | Menu bar, first run, automatic signed releases. |
 | 4. Rust: Claude Code driver (done) | Approvals, questions, interrupt and resume work from Rust against a real Claude Code. |
 | 5. 0.1.0 (done) | One brew command installs it on a Mac or Linux. |

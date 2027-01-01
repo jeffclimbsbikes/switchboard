@@ -4,7 +4,7 @@
 
 You talk to Claude. Claude hands the work to a real coding agent on a computer you control, relays the agent's questions back to you, and you get a ping when it is done.
 
-![A conversation](docs/design/diagrams/2-conversation.png)
+![A conversation](docs/design/app/diagrams/2-conversation.png)
 
 ## Why
 
@@ -51,8 +51,7 @@ Install and sign in to the agents you use (Claude Code, OpenCode) yourself. swit
 ### Mac (macOS 14 or later, Apple silicon)
 
 ```sh
-brew install --cask jeffclimbsbikes/tap/switchboard
-open -a Switchboard
+brew install --cask jeffclimbsbikes/tap/switchboard && open /Applications/Switchboard.app
 ```
 
 Or take the disk image from the [releases page](https://github.com/jeffclimbsbikes/switchboard/releases). The menu bar app asks which folders and agents to use, then runs the engine in the background: it starts at login, comes back after a crash, and keeps running when you quit the app. If agents need Full Disk Access, you grant it to Switchboard once.
@@ -89,8 +88,10 @@ On a Mac, `switchboard setup` works too, but running in the background is switch
 | Installed with | Update | Remove |
 |---|---|---|
 | Homebrew, Mac | `brew upgrade --cask switchboard` | `brew uninstall --cask switchboard` (`--zap` also deletes config, state and logs) |
-| Homebrew, Linux | `brew upgrade switchboard && systemctl --user restart switchboard` | `systemctl --user disable --now switchboard`, delete `~/.config/systemd/user/switchboard.service`, `brew uninstall switchboard` |
-| Tarball | stop the service, unpack the new one over the old, `systemctl --user daemon-reload`, start it | `systemctl --user disable --now switchboard`, delete `~/.local/bin/switchboard`, `~/.local/share/doc/switchboard`, `~/.local/share/systemd/user/switchboard.service` and `~/.config/systemd/user/switchboard.service` |
+| Homebrew, Linux | `brew upgrade switchboard` | `systemctl --user disable --now switchboard`, delete `~/.config/systemd/user/switchboard.service`, `brew uninstall switchboard` |
+| Tarball | unpack the new one over the old, then `systemctl --user daemon-reload` | `systemctl --user disable --now switchboard`, delete `~/.local/bin/switchboard`, `~/.local/share/doc/switchboard`, `~/.local/share/systemd/user/switchboard.service` and `~/.config/systemd/user/switchboard.service` |
+
+An engine that runs in the background notices within a few minutes that its program was replaced and restarts once nothing is running. That holds for everyone who uses switchboard on that computer, not only for who updated it. To have the new one at once, restart it: "Restart Engine" in the app, or `systemctl --user restart switchboard`.
 
 On Linux your config stays in `~/.config/switchboard` and your sessions in `~/.local/state/switchboard`.
 
@@ -142,7 +143,7 @@ On Linux, a service stops when your last login ends unless lingering is on (`log
 
 ![One person's laptop, a home server and the machines it controls](docs/design/app/diagrams/08-machines.svg)
 
-Every computer runs the same program. One of them, the **main** one, can run agents on the others. Control goes one way only: the main one controls the machine, and the machine can do nothing to the main one.
+Every computer runs the same program. One of them, the **main** one, can run agents on the others. Control goes one way only: the main one controls the machine, and the machine can do nothing to the main one. It learns the names of the main one’s other machines and whether they are online, nothing more.
 
 On the machine that will be controlled (here `mini`):
 
@@ -199,6 +200,7 @@ You will mostly touch:
 - `[agents.<id>]`: `driver = "claude"` (with `executable`, `model`, `permission_mode`, ...) or `"acp"` (with `command`).
 - `[workspaces]`: the folders agents may work in.
 - `description` on either, so Claude can pick the right one.
+- `background = true` on an agent, if the computer has more important work, such as a local model: the agent and its builds then give way to it, and take longer.
 
 ```sh
 switchboard check       # is the config valid, are the agents and folders there

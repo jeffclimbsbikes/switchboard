@@ -148,12 +148,14 @@ pub fn create_drivers(config: &Config) -> Drivers {
                 model: agent.model.clone(),
                 permission_mode: permission_mode.clone(),
                 append_system_prompt: append_system_prompt.clone(),
+                background: agent.background,
             }),
-            AgentKind::Acp { command, env } => Arc::new(acp::AcpDriver::new(
-                command.clone(),
-                env.clone(),
-                agent.model.clone(),
-            )),
+            AgentKind::Acp { command, env } => {
+                let mut driver =
+                    acp::AcpDriver::new(command.clone(), env.clone(), agent.model.clone());
+                driver.background = agent.background;
+                Arc::new(driver)
+            }
             AgentKind::Fake => Arc::new(fake::FakeDriver::default()),
         };
         drivers.insert(agent.id.clone(), driver);

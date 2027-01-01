@@ -35,8 +35,7 @@ launchd -> engine: "4. SIGTERM, up to 60 s" {class: edge}
 engine -> agents: "5. let turns finish" {class: edge}
 engine -> engine: "6. mark cut-off turns \"carry on\"" {class: edge}
 brew -> brew: "7. replace Switchboard.app" {class: edge}
-brew -> app: "8. open the new version" {class: proposed}
-app -> launchd: "9. register the engine again" {class: proposed}
-launchd -> engine: "10. start" {class: proposed}
-engine -> agents: "11. resume cut-off sessions" {class: proposed}
-engine."Dashed, steps 8 to 11: how it should work, tested in step 3 of the build order": {class: note}
+brew -> app: "8. open the new version" {class: edge}
+app -> launchd: "9. register the engine again" {class: edge}
+launchd -> engine: "10. start" {class: edge}
+engine -> agents: "11. resume cut-off sessions" {class: edge}

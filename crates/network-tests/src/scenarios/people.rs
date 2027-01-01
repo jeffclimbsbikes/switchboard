@@ -140,7 +140,40 @@ pub async fn pairing(lab: Lab) -> Result<Notes> {
             "sam's history finds {query}: {theirs}"
         );
     }
-    Ok(vec!["both pairs at once; each sees only their own".into()])
+    siblings(&lab, &alex, &sam).await?;
+    Ok(vec![
+        "both pairs at once; each sees only their own".into(),
+        "a machine learns the names of its owner's others and whether they are online".into(),
+    ])
+}
+
+/// alex adds a third machine: workstation hears of it, and sam's engine there does not.
+async fn siblings(lab: &Lab, alex: &Person, sam: &Person) -> Result<()> {
+    let studio = lab.on("studio", "alex").await?;
+    let owner = format!("owner = \"{}\"", email("alex"));
+    studio
+        .configure(&config(8787, &owner, &link("studio", 8788)))
+        .await?;
+    studio.start().await?;
+    pair(&alex.main, &studio, "studio:8788").await?;
+    let learns = async |machine: &Account, expected: Value| {
+        let what = format!("{} to learn {expected}", machine.label);
+        until(&what, Duration::from_secs(20), async || {
+            let others = &upstream(machine).await?["upstream"]["others"];
+            ensure!(*others == expected, "it says {others}");
+            Ok(Some(()))
+        })
+        .await
+    };
+    let online = |name: &str, online: bool| json!([{ "name": name, "online": online }]);
+    learns(&alex.far, online("studio", true)).await?;
+    learns(&studio, online("workstation", true)).await?;
+    learns(&sam.far, json!([])).await?;
+    studio.stop().await?;
+    learns(&alex.far, online("studio", false)).await?;
+    let out = alex.main.cli("machines remove studio").await?;
+    ensure!(out.code == 0, "machines remove: {}", out.all());
+    learns(&alex.far, json!([])).await
 }
 
 // ---- the front door

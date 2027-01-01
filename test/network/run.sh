@@ -53,7 +53,7 @@ profiles=""
 for scenario in $wanted; do
   for service in $known; do
     case "$service" in
-      "$scenario"-homeserver | "$scenario"-workstation | "$scenario"-intruder) services="$services $service" ;;
+      "$scenario"-homeserver | "$scenario"-workstation | "$scenario"-studio | "$scenario"-intruder) services="$services $service" ;;
     esac
   done
   case "$scenario" in mac | model) profiles="$profiles --profile $scenario" ;; esac

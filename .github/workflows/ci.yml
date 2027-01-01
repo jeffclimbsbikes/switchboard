@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - run: shellcheck -S warning packaging/*.sh packaging/*/*.sh macos/build.sh test/network/run.sh test/door/run.sh
+      - run: shellcheck -S warning packaging/*.sh packaging/*/*.sh macos/*.sh test/network/run.sh test/door/run.sh
       - run: '"$(packaging/tools.sh actionlint)"'
 
   network:
@@ -170,3 +170,5 @@ jobs:
         run: cargo test --locked -p blackbox --test blackbox
         env:
           SWITCHBOARD_BIN: ${{ github.workspace }}/macos/dist/Switchboard.app/Contents/Helpers/switchboard
+      - run: macos/test-update.sh macos/dist/Switchboard.app
+      - run: packaging/homebrew/test-cask.sh macos/dist/Switchboard.app

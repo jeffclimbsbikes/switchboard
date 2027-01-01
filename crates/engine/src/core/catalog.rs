@@ -154,6 +154,7 @@ pub(crate) mod tests {
             models,
             description: None,
             default: false,
+            background: false,
             kind: AgentKind::Fake,
         }
     }

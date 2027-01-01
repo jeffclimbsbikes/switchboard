@@ -10,6 +10,7 @@ mod names;
 mod pace;
 mod pair;
 mod remote;
+mod roster;
 mod server;
 mod slots;
 mod store;
@@ -100,6 +101,13 @@ pub struct ControlRequest {
     pub from: String,
 }
 
+/// Another machine under the same main switchboard: all that this one learns about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sibling {
+    pub name: String,
+    pub online: bool,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +117,8 @@ pub struct Upstream {
     pub account: String,
     pub since: String,
     pub connected: bool,
+    /// The other machines it controls. Absent while that is not known: it is not connected or has not said.
+    pub others: Option<Vec<Sibling>>,
 }
 
 #[skip_serializing_none]

@@ -44,14 +44,10 @@ app: With the app {
     **launchd**\
     starts at login
   | {class: mid; width: 128; height: 64}
-  launcher: |md
-    **Launcher**\
-    signed as Switchboard
-  | {class: soft; width: 188; height: 64}
   engine: |md
     **Engine**\
-    the server
-  | {class: strong; width: 120; height: 64}
+    signed as Switchboard
+  | {class: strong; width: 188; height: 64}
   claude: |md
     **Claude Code**\
     runs the session
@@ -65,6 +61,6 @@ app: With the app {
     **Switchboard**
   | {class: note; width: 172; height: 64}
 
-  launchd -> launcher -> engine -> claude: {class: edge}
+  launchd -> engine -> claude: {class: edge}
   claude -> messages: works {class: edge}
 }

@@ -14,8 +14,8 @@ does: |md
   **What the tests do**\
   `kill -9` mid-turn, stop twice,\
   full disk, many clients,\
-  a peer that drops and returns,\
-  a database written by the other engine
+  a machine that drops and returns,\
+  a state directory written by 0.1.0
 | {class: note}
 
 surfaces: Outside surfaces {
@@ -25,8 +25,9 @@ surfaces: Outside surfaces {
     with sign-in
   | {class: soft}
   peer: |md
-    **Peer API**\
-    mutual TLS
+    **Machine link**\
+    mutual TLS,\
+    pinned keys
   | {class: soft}
   sock: |md
     **Control socket**\
@@ -39,21 +40,18 @@ surfaces: Outside surfaces {
 }
 under: Engine under test {
   class: lane-strong
-  ts: |md
-    **TypeScript engine**\
-    what ships now
-  | {class: mid}
-  rust: |md
-    **Rust engine**\
-    next
-  | {
-    class: mid
-    style.stroke-dash: 4
-  }
+  engine: |md
+    **Engine**\
+    the built program or a package
+  | {class: strong}
 }
+fake: |md
+  **Stand-in agents**\
+  most tests, no model
+| {class: mid}
 real: |md
-  **Real agents**\
-  Claude Code and OpenCode,\
+  **Real Claude Code**\
+  a separate group,\
   on a cheap real model
 | {class: mid}
 disk: |md
@@ -63,5 +61,6 @@ disk: |md
 
 tests -> surfaces: {class: edge}
 surfaces -> under: {class: edge}
+under -> fake: starts {class: edge}
 under -> real: starts {class: edge}
 under -> disk: reads, writes {class: edge}

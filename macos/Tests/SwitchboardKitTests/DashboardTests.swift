@@ -137,6 +137,26 @@ struct DashboardTests {
         #expect(model.tree.map(\.online) == [false])
     }
 
+    @Test func showsTheOtherMachinesBesideThisMac() {
+        let model = DashboardModel { nil }
+        let machines = [EngineStatus.MachineState(name: "attic", reachable: true)]
+        model.apply(status: EngineStatus(machines: machines, upstream: .init(name: "homeserver", others: [
+            .init(name: "attic", online: false), .init(name: "office", online: true),
+        ])))
+        #expect(model.tree.map(\.name) == ["homeserver", "This Mac", "attic", "attic", "office"])
+        #expect(model.tree.map(\.depth) == [0, 1, 2, 1, 1])
+        #expect(model.tree.map(\.beside) == [false, false, false, true, true])
+        #expect(model.tree.map(\.online) == [true, true, true, false, true])
+        #expect(Set(model.tree.map(\.id)).count == 5)
+        #expect(model.othersUnknown == nil)
+
+        model.apply(status: EngineStatus(upstream: .init(name: "homeserver", connected: false)))
+        #expect(model.tree.map(\.name) == ["homeserver", "This Mac"])
+        #expect(model.othersUnknown == "Other machines of homeserver: not known")
+        model.apply(status: EngineStatus())
+        #expect(model.othersUnknown == nil)
+    }
+
     @Test func followsASessionAndReadsOnlyWhatIsNew() async throws {
         let harness = Harness()
         defer { harness.server.stop() }
