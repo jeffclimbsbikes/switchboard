@@ -122,6 +122,8 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 launchd and systemd start programs with a bare `PATH`, and agents need git, node and the like. With
 `SWITCHBOARD_SERVICE=1` in its environment, `serve` asks the user's login shell for its `PATH` once at start (3 s at
 most) and adds the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) if they are missing.
+It also restarts by itself, like `/v1/restart`, after its program was replaced, once nothing is running (`docs/NOTES.md`,
+"An update restarts every engine"). The log says when it noticed and when it restarts.
 `init` looks up `PATH` the same way, with or without the variable. Agents do not get `SWITCHBOARD_SERVICE` in
 their environment.
 The engine carries no Claude Code. An agent without `executable` runs `claude` from `PATH`; `check` and

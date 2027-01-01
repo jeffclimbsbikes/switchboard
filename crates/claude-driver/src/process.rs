@@ -66,6 +66,39 @@ pub async fn write_lines(mut pipe: ChildStdin, mut messages: mpsc::UnboundedRece
     }
 }
 
+/// What `command` starts, and everything that starts in turn, gives way to other work on this computer: macOS's
+/// background mode, or the lowest priority elsewhere. It cannot go back by itself to a better nice value.
+///
+/// Set between fork and exec, so nothing it starts can be too early for it, it stays our direct child, and macOS
+/// holds the same app responsible for it as before.
+#[expect(
+    unsafe_code,
+    reason = "std has no safe way to set the priority of a child"
+)]
+pub fn give_way(command: &mut Command) {
+    // SAFETY: between fork and exec only async-signal-safe work is allowed: this is one system call, and an
+    // error made from errno, which does not allocate.
+    unsafe {
+        command.pre_exec(lower_priority);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "no crate we use wraps background mode")]
+fn lower_priority() -> io::Result<()> {
+    // SAFETY: plain numbers in, a number out. 0 is the calling process.
+    match unsafe { libc::setpriority(libc::PRIO_DARWIN_PROCESS, 0, libc::PRIO_DARWIN_BG) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Disk access follows: without an I/O priority of its own, a process has the one of its nice value.
+#[cfg(not(target_os = "macos"))]
+fn lower_priority() -> io::Result<()> {
+    Ok(rustix::process::setpriority_process(None, 19)?)
+}
+
 pub enum Step {
     Line(Line),
     StdoutClosed,
@@ -88,7 +121,8 @@ pub struct Claude {
 
 impl Claude {
     pub fn spawn(start: &Start) -> Result<Self, String> {
-        let mut child = Command::new(&start.executable)
+        let mut command = Command::new(&start.executable);
+        command
             .args(claude_args(start))
             .current_dir(&start.cwd)
             .env_clear()
@@ -96,15 +130,17 @@ impl Claude {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|err| {
-                format!(
-                    "cannot start {} in {}: {err}",
-                    start.executable,
-                    start.cwd.display()
-                )
-            })?;
+            .kill_on_drop(true);
+        if start.background {
+            give_way(&mut command);
+        }
+        let mut child = command.spawn().map_err(|err| {
+            format!(
+                "cannot start {} in {}: {err}",
+                start.executable,
+                start.cwd.display()
+            )
+        })?;
         let mut tasks = Vec::new();
 
         let (stdin, messages) = mpsc::unbounded_channel();

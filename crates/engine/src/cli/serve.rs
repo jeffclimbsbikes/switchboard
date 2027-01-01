@@ -12,6 +12,7 @@ use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
+use super::replaced::{self, Program};
 use super::{EXIT_STATE_TAKEN, log};
 use crate::api::Core;
 use crate::config::Config;
@@ -31,6 +32,9 @@ pub trait Engine: Send + Sync {
     /// No new turns from the moment this returns (`Core::draining` is true by then); the future resolves,
     /// with the sessions it had to interrupt, once the running ones ended.
     fn drain(&self) -> Pin<Box<dyn Future<Output = Vec<String>> + Send + '_>>;
+    /// Whether a restart now would go unnoticed: nothing runs, waits for a person, or would start by itself
+    /// afterwards.
+    fn quiet(&self) -> bool;
     /// Closes the listeners and ends every agent process.
     async fn close(&self);
     /// MCP over stdin and stdout, until stdin ends.
@@ -100,7 +104,25 @@ fn signals() -> std::io::Result<mpsc::UnboundedReceiver<()>> {
     Ok(receive)
 }
 
-pub async fn run(config: Arc<Config>, config_path: &Path, service: bool) -> anyhow::Result<u8> {
+/// With `service`, something starts the engine again when it exits; the value is how often to look whether the
+/// program was replaced.
+pub async fn run(
+    config: Arc<Config>,
+    config_path: &Path,
+    service: Option<Duration>,
+) -> anyhow::Result<u8> {
+    let program = service.and_then(|every| {
+        let found = replaced::started_by().and_then(|path| Program::at(path, config_path));
+        match found {
+            Ok(program) => Some((program, every)),
+            Err(e) => {
+                log(&format!(
+                    "warning: will not notice an update of this program: {e}"
+                ));
+                None
+            }
+        }
+    });
     let claim = match claim_state(&config.state_dir) {
         Ok(claim) => claim,
         Err(e @ ClaimError::Taken(_)) => {
@@ -110,7 +132,15 @@ pub async fn run(config: Arc<Config>, config_path: &Path, service: bool) -> anyh
         Err(e) => return Err(e.into()),
     };
     let parts = engine::listening(config.clone()).await?;
-    let code = supervise(config, config_path, service, parts, signals).await?;
+    let code = supervise(
+        config,
+        config_path,
+        service.is_some(),
+        program,
+        parts,
+        signals,
+    )
+    .await?;
     drop(claim);
     // A second signal asks to be gone now, whatever is still running.
     std::process::exit(code.into())
@@ -122,6 +152,7 @@ async fn supervise(
     config: Arc<Config>,
     config_path: &Path,
     service: bool,
+    program: Option<(Program, Duration)>,
     parts: Parts,
     signals: impl FnOnce() -> std::io::Result<mpsc::UnboundedReceiver<()>>,
 ) -> anyhow::Result<u8> {
@@ -152,6 +183,14 @@ async fn supervise(
         }
     };
 
+    let replaced = async {
+        match &program {
+            Some((program, every)) => program.replaced(*every, || engine.quiet()).await,
+            None => pending().await,
+        }
+    };
+    tokio::pin!(replaced);
+
     let mut signalled = false;
     let mut drain = None;
     let interrupted = loop {
@@ -164,6 +203,7 @@ async fn supervise(
                 signalled = true;
             }
             Some(()) = restarts.recv() => {}
+            () = &mut replaced, if drain.is_none() => log("restarting into the new program"),
             done = async {
                 match drain.as_mut() {
                     Some(drain) => drain.await,

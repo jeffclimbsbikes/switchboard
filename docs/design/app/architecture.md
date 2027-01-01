@@ -123,17 +123,21 @@ engine passed. Most of the suite uses stand-in agents; the tests in `tests/agent
 Several machines and accounts run in Docker (`test/network/README.md`), which also opens a state directory written by 0.1.0.
 The suite takes the program to test as a parameter (`SWITCHBOARD_BIN`), runs in Docker Compose on Linux and natively on a Mac.
 
-## Agents that give way (not built; an option, off by default)
+## Agents that give way (option, off by default)
 
 On a machine that also runs something more important, such as a local AI model, agents and everything they start
-(builds, tests) can run at a lower CPU priority. The engine itself stays at normal priority, so it answers quickly.
-Nothing is paused or stopped. It is one config key, applied by the engine when it starts an agent.
+(builds, tests) can run at a lower priority. The engine itself stays at normal priority, so it answers quickly.
+Nothing is paused or stopped. It is one key of an agent in the config, `background = true`, applied by the engine each time it
+starts that agent, resumed sessions included.
 
-On a Mac the option means macOS background mode (what `taskpolicy -b` sets), not a nice number. Measured on an M6 Mac mini on
+On a Mac it means macOS background mode (what `taskpolicy -b` sets), not a nice number. Measured on an M6 Mac mini on
 2026-12-30 with a 9B model: it writes 23 to 24 tokens a second alone; 9 next to twelve memory-heavy processes, and nice 20 changes
-nothing; 18 when those run in background mode. The cost: a build took about 5 times as long in background mode (one rough run). An
-ordinary build at normal priority slowed the model by about 12%. On Linux the option is a nice value or cgroup weight, not
-measured yet. Before anyone turns it on: check how a Claude Code session feels in background mode, since disk access slows too.
+nothing; 18 when those run in background mode. The cost: a build took about 5 times as long in background mode (one rough run),
+and macOS slows disk and network access too. An ordinary build at normal priority slowed the model by about 12%.
+
+On Linux it is nice 19, which also lowers the disk priority where the I/O scheduler has one. Nice only weighs against processes
+in the same control group, so next to another systemd service it may change little: give the more important service a higher
+`CPUWeight`. The effect on Linux is not measured, and neither is how a Claude Code session feels in background mode.
 
 ## Setup, in a terminal or a window
 
@@ -190,8 +194,9 @@ Question: several people share the main machine and the others. Who may reach wh
 - Names resolve inside a person's own switchboard, so everyone can have `mini/claude`.
 - Two engines on one computer must not fight over a port: setup picks a free one, and the address it shows includes the port when
   it is not the usual one.
-- A Mac engine runs while its person is logged in, also in the background. An engine does not notice that its program was
-  replaced: each person's menu bar app restarts their own when it next starts, and on Linux they restart their service.
+- A Mac engine runs while its person is logged in, also in the background.
+- After an app update every engine on that computer notices that its program was replaced and restarts once its turns are done,
+  not only the one of the person who updated. It waits until the new program is complete, runs and accepts the config.
 - **Limits, stated on the page:** an administrator of a computer can enter every account on it, and whoever controls the front
   door can act as anyone it knows.
 - Front door setup on a Mac is only tested against a simulated computer.
@@ -231,6 +236,8 @@ It talks to the engine only through the control socket and the command line.
   "Switchboard" switch let the engine's Node, its shell, and new and resumed Claude Code sessions read Messages, and a
   changed build kept it. Not tested: a reboot, reading Messages with the released app, and whether
   the permission given to 0.1.0 still holds for the Rust engine.
+- An engine whose app was replaced and deleted keeps running until nothing is running, but macOS can no longer check its signature.
+  Whether its agents keep Full Disk Access until then is not tested, nor is this restart with a signed app under launchd.
 - macOS gives a background item at most 60 s to stop; Linux waits up to 10 minutes. Longer turns are cut and carry on after the restart.
 - Nothing runs before login, because Claude Code's sign-in lives in the login keychain.
 - Sign-in happens in Claude Code itself. Anthropic does not let other apps offer claude.ai login.

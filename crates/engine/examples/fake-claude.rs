@@ -267,6 +267,8 @@ impl Claude {
                 self.send(json!({"type": "control_cancel_request", "request_id": id}));
                 self.say_and_end("withdrawn");
             }
+            // A shell command of the agent's, as its Bash tool would run it.
+            "run" => self.say_and_end(&shell(rest)),
             "count" => {
                 let turn = self.add("count", 1.0);
                 self.say_and_end(&format!("turn {turn}"));

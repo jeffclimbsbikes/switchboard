@@ -7,6 +7,7 @@ pub mod setup;
 
 mod door;
 mod logfile;
+mod replaced;
 
 use std::ffi::OsString;
 use std::io::IsTerminal;
@@ -14,6 +15,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
@@ -72,6 +74,9 @@ struct Cli {
     /// Set by the engine itself when it starts over with the login shell's `PATH`.
     #[arg(long, global = true, hide = true)]
     service: bool,
+    /// For tests: how often a service looks whether its program was replaced, in milliseconds.
+    #[arg(long, global = true, hide = true, value_name = "MS")]
+    look_every: Option<u64>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -164,7 +169,8 @@ fn restarted(
 
 /// Replaces this process, keeping its pid, so a service manager notices nothing. Returns only if that failed.
 fn start_over(service: bool) {
-    let exe = match std::env::current_exe() {
+    // Not the file this process runs: an update may have put another one in its place by now.
+    let exe = match replaced::started_by() {
         Ok(exe) => exe,
         Err(e) => return log(&format!("warning: cannot find this program: {e}")),
     };
@@ -197,12 +203,16 @@ pub fn run() -> ExitCode {
     let config = cli.config.unwrap_or_else(default_config_path);
     let config = absolute(&config).unwrap_or(config);
     log_to_stderr();
+    let look = cli.service.then(|| {
+        cli.look_every
+            .map_or(replaced::LOOK_EVERY, Duration::from_millis)
+    });
     let outcome = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(anyhow::Error::from)
         .and_then(|runtime| {
-            let code = runtime.block_on(dispatch(command, &config, cli.json, cli.service));
+            let code = runtime.block_on(dispatch(command, &config, cli.json, look));
             // A read of stdin may still be waiting in the background.
             runtime.shutdown_background();
             code
@@ -246,7 +256,7 @@ async fn dispatch(
     command: Command,
     config: &Path,
     json: bool,
-    service: bool,
+    service: Option<Duration>,
 ) -> anyhow::Result<u8> {
     let socket = || paths::resolve(config).socket;
     match command {

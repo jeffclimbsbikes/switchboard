@@ -57,6 +57,40 @@ async fn after_a_crash_cut_off_work_goes_on_with_its_queue_and_idle_sessions_res
     assert_eq!(second.waits(&idle).await.reply.as_deref(), Some("turn 2"));
 }
 
+#[tokio::test(start_paused = true)]
+async fn it_is_quiet_only_when_a_restart_would_change_nothing() {
+    let rig = boot(&memory(), fake()).await;
+    assert!(!rig.quiet(), "before it has looked at what was cut off");
+    rig.when_recovered().await;
+    assert!(rig.quiet());
+    let done = rig.finished("count").await;
+    assert!(rig.quiet(), "an idle session");
+    rig.stop(&done, StopMode::Close, &me()).await.unwrap();
+
+    let busy = rig.begin("slow 5000").await;
+    assert!(!rig.quiet(), "a turn");
+    rig.reach(&busy, SessionState::Idle).await;
+    assert!(rig.quiet());
+
+    let asking = rig.begin("ask which? | a | b").await;
+    rig.reach(&asking, SessionState::Waiting).await;
+    assert!(!rig.quiet(), "a question");
+    rig.stop(&asking, StopMode::Close, &me()).await.unwrap();
+    assert!(rig.quiet());
+
+    let background = rig.finished("bgsubagent 5000").await;
+    assert!(!rig.quiet(), "a subagent after its turn");
+    rig.stop(&background, StopMode::Close, &me()).await.unwrap();
+
+    let held = rig.begin("slow 600000").await;
+    rig.tell(&held, "reply held").await;
+    rig.stop(&held, StopMode::Interrupt, &me()).await.unwrap();
+    rig.reach(&held, SessionState::Idle).await;
+    assert!(!rig.quiet(), "a message that a restart would send");
+    rig.stop(&held, StopMode::ClearQueue, &me()).await.unwrap();
+    assert!(rig.quiet());
+}
+
 /// Kills the engine at every step from sending a message to its answer, and checks that the agent of the
 /// next run is asked for it, and that no message is there twice.
 #[tokio::test(start_paused = true)]

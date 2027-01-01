@@ -19,6 +19,8 @@ pub struct Start {
     /// With `resume`: what that conversation has already cost.
     pub prior_cost_usd: Option<f64>,
     pub append_system_prompt: Option<String>,
+    /// It and everything it starts give way to other work on the computer.
+    pub background: bool,
 }
 
 #[derive(Debug, Deserialize)]

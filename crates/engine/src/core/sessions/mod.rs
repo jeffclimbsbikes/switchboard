@@ -108,6 +108,11 @@ impl SessionManager {
         self.0.drain(limit)
     }
 
+    /// Nothing runs or waits for a person, and no session would be started by a restart.
+    pub fn quiet(&self) -> bool {
+        self.0.quiet()
+    }
+
     /// Ends every agent and returns once they are gone. Every `wait` returns.
     pub async fn shutdown(&self) {
         self.0.shutdown().await;

@@ -501,6 +501,7 @@ mod tests {
                 models: Vec::new(),
                 description: None,
                 default: false,
+                background: false,
                 kind: match executable {
                     Some(executable) => AgentKind::Claude {
                         executable: Some(executable.clone()),

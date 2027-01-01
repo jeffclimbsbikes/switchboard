@@ -146,3 +146,15 @@ pub fn number(word: Option<&&str>, otherwise: f64) -> f64 {
 pub fn uuid() -> String {
     uuid::Uuid::new_v4().to_string()
 }
+
+/// What `command` prints, or how it failed.
+pub fn shell(command: &str) -> String {
+    let done = std::process::Command::new("/bin/sh")
+        .args(["-c", command])
+        .stdin(std::process::Stdio::null())
+        .output();
+    match done {
+        Ok(done) => String::from_utf8_lossy(&done.stdout).trim().to_owned(),
+        Err(err) => err.to_string(),
+    }
+}

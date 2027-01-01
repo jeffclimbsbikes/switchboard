@@ -9,3 +9,4 @@ mod disk_full;
 mod lifecycle;
 mod pairing;
 mod signin;
+mod update;

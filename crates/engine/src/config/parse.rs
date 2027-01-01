@@ -521,6 +521,7 @@ fn agent(id: &str, a: At<'_>, p: &mut Problems) -> Option<Agent> {
         models: models(a, p),
         description: a.bounded("description", 0, 300, p),
         default: a.boolean("default", false, p),
+        background: a.boolean("background", false, p),
         kind,
     })
 }

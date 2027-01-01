@@ -19,7 +19,7 @@ TypeScript engine 0.1.0, which it replaced.
 | `control/` | the control socket, status, checks, first config |
 | `link/` | pairing, the connection between two switchboards, the fleet (`docs/link.md`) |
 | `door/` | the front door for several people on one computer (`docs/door.md`) |
-| `cli/` | the commands, `serve`, terminal setup |
+| `cli/` | the commands, `serve`, noticing that the program was replaced, terminal setup |
 
 `Core` (`api.rs`) is the main seam. `SessionManager` implements it for this machine; `Fleet` wraps one and adds the machines
 below. MCP, dashboard, control socket and link server only ever see a `Core`.
@@ -44,7 +44,7 @@ below. MCP, dashboard, control socket and link server only ever see a `Core`.
 ## Rules for the code
 
 - Small and plain. A comment only where the code cannot say why.
-- No `unsafe`, no `unwrap` or `expect` on anything that can come from outside.
+- No `unsafe` (one exception: the priority of a child process, in `claude-driver`), no `unwrap` or `expect` on anything that can come from outside.
 - Never hold a lock across an await. State changes that must be seen together happen under one lock.
 - Untrusted input becomes a typed value once, at the edge.
 - An idle engine stays under 30 MB of memory: no thread pools per feature, no polling faster than a few seconds.

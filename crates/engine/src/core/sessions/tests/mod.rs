@@ -37,6 +37,7 @@ fn agent(id: &str) -> Agent {
         models: Vec::new(),
         description: None,
         default: false,
+        background: false,
         kind: AgentKind::Fake,
     }
 }

@@ -242,9 +242,11 @@ public final class AppModel {
         update()
     }
 
-    /// Once per launch and engine version, so an engine that stays old is left alone.
+    /// Once per launch and engine version, so an engine that stays old is left alone. A newer one is too: someone
+    /// else updated Switchboard, its engine has restarted by itself, and this app is the old one.
     private func restartIfOutdated(_ status: EngineStatus) {
-        guard let wanted = environment.appVersion, status.version != wanted,
+        guard let wanted = environment.appVersion,
+              status.version.compare(wanted, options: .numeric) == .orderedAscending,
               status.service, registration == .on, status.state == .running,
               restartedFor.insert(status.version).inserted
         else { return }

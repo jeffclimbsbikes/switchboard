@@ -27,6 +27,9 @@ nothing.
 The engine (`crates/engine/src/drivers/claude.rs`) gives it the engine's environment, plus what the session adds
 (`SWITCHBOARD_SESSION`), without `SWITCHBOARD_SERVICE`.
 
+With `Start.background`, Claude Code and everything it starts run at a lower priority. `process::give_way` does that for
+any command; the ACP driver uses it too.
+
 ## What Claude Code is told (wire protocol)
 
 Anthropic publishes no specification of this. It was recorded from Claude Code 2.1.358 on 2026-12-31 and is written down

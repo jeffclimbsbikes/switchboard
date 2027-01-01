@@ -43,6 +43,8 @@ pub struct Agent {
     pub models: Vec<Model>,
     pub description: Option<String>,
     pub default: bool,
+    /// It and everything it starts run at a lower priority than the rest of the computer.
+    pub background: bool,
     pub kind: AgentKind,
 }
 

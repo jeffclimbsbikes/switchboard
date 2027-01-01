@@ -253,6 +253,8 @@ impl Agent {
                 say(&session, &arg[..mid]);
                 say_and_end(&turn, &arg[mid..]);
             }
+            // A shell command of the agent's, as its Bash tool would run it.
+            "run" => say_and_end(&turn, &shell(arg)),
             "count" => {
                 let mut state = self.load(&session).expect("a session");
                 let turns = state["turns"].as_u64().unwrap_or(0) + 1;

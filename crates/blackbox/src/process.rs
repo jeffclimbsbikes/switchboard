@@ -15,7 +15,7 @@ use tokio::sync::watch;
 /// script open, and running it would fail with "text file busy".
 pub(crate) static SPAWNING: Mutex<()> = Mutex::new(());
 
-fn program() -> (PathBuf, Vec<String>) {
+pub(crate) fn program() -> (PathBuf, Vec<String>) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let bin = std::env::var("SWITCHBOARD_BIN").unwrap_or_default();
     let mut words = bin.split_whitespace().map(|word| {
@@ -85,12 +85,12 @@ async fn collect(mut pipe: impl AsyncRead + Unpin, into: Arc<Mutex<Vec<u8>>>) {
 
 impl Proc {
     pub(crate) fn spawn(
+        (command, first): (PathBuf, Vec<String>),
         args: &[&str],
         cwd: &std::path::Path,
         env: Vec<(String, String)>,
         input: Option<String>,
     ) -> Self {
-        let (command, first) = program();
         let mut command = Command::new(command);
         command
             .args(first)

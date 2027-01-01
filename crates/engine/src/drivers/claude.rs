@@ -23,6 +23,7 @@ pub struct ClaudeDriver {
     pub model: Option<String>,
     pub permission_mode: String,
     pub append_system_prompt: Option<String>,
+    pub background: bool,
 }
 
 /// What an agent process gets: our environment and what configuration and the session add, without the mark
@@ -70,6 +71,7 @@ impl Driver for ClaudeDriver {
             resume: options.resume,
             prior_cost_usd: options.prior_cost_usd,
             append_system_prompt: (!append.is_empty()).then(|| append.join("\n\n")),
+            background: self.background,
         };
         let events = options.events;
         let handle = driver::start(start, move |event| {
