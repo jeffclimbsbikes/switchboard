@@ -13,6 +13,16 @@ cask "switchboard" do
   app "Switchboard.app"
   binary "#{appdir}/Switchboard.app/Contents/Helpers/switchboard"
 
+  # Homebrew itself opens the app again only after an upgrade, not after an install or a reinstall. Without a screen to
+  # open it on, as over SSH, this does nothing.
+  postflight do
+    system_command "/bin/sh",
+                   args:         ["-c", "/usr/bin/pgrep -qU $(id -u) -f '^#{appdir}/Switchboard.app/Contents/MacOS/Switchboard$' || " \
+                                        "open '#{appdir}/Switchboard.app'"],
+                   must_succeed: false,
+                   print_stderr: false
+  end
+
   # Homebrew does these in this order, on uninstall and on upgrade, and after an upgrade reopens the app if it quit
   # it. The app is what puts the engine back into launchd, so a closed app is opened first when the engine is running.
   # Only a closed one: opening a running app shows Settings.
@@ -35,7 +45,7 @@ cask "switchboard" do
             }
 
   caveats <<~EOS
-    Open Switchboard to set it up. Over SSH, run: switchboard setup
+    Switchboard opens by itself and sits in the menu bar. Over SSH, run: switchboard setup
   EOS
 
   zap trash: [

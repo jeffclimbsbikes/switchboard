@@ -170,3 +170,4 @@ jobs:
         run: cargo test --locked -p blackbox --test blackbox
         env:
           SWITCHBOARD_BIN: ${{ github.workspace }}/macos/dist/Switchboard.app/Contents/Helpers/switchboard
+      - run: packaging/homebrew/test-cask.sh macos/dist/Switchboard.app

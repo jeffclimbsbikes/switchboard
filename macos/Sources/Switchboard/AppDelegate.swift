@@ -41,6 +41,7 @@ extension NSWindow {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: AppModel
+    private let started = ContinuousClock.now
     private let windowState = WindowState()
     private let log: URL
     private var setupWindow: NSWindow?
@@ -78,7 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if model.needsSetup { showSetup() } else { showDashboard() }
+        // Homebrew opens the app twice after an upgrade; only a person means the dashboard.
+        if model.needsSetup { showSetup() } else if started.duration(to: .now) > .seconds(10) { showDashboard() }
         return false
     }
 

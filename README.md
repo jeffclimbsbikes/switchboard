@@ -51,8 +51,7 @@ Install and sign in to the agents you use (Claude Code, OpenCode) yourself. swit
 ### Mac (macOS 14 or later, Apple silicon)
 
 ```sh
-brew install --cask jeffclimbsbikes/tap/switchboard
-open -a Switchboard
+brew install --cask jeffclimbsbikes/tap/switchboard      # opens Switchboard when it is done
 ```
 
 Or take the disk image from the [releases page](https://github.com/jeffclimbsbikes/switchboard/releases). The menu bar app asks which folders and agents to use, then runs the engine in the background: it starts at login, comes back after a crash, and keeps running when you quit the app. If agents need Full Disk Access, you grant it to Switchboard once.

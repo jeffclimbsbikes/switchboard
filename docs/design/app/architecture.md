@@ -142,7 +142,7 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
   changes nothing that is already right.
 - It is interactive only when stdin and stdout are a terminal. Otherwise every answer comes from an option and a missing one is an
   error. `NO_COLOR` and a dumb terminal get plain text. The code is asked for or read from stdin, not passed as an argument.
-- The cask does not open the app after a first install; its caveat says to. The first run shows setup.
+- The cask opens the app after an install. The first run shows setup.
 
 ## Connecting machines
 
