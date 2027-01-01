@@ -26,6 +26,7 @@ pub fn claude(executable: String) -> ClaudeDriver {
         model: None,
         permission_mode: "default".to_owned(),
         append_system_prompt: None,
+        background: false,
     }
 }
 

@@ -1163,6 +1163,7 @@ pub(crate) mod tests {
                 models: Vec::new(),
                 description: None,
                 default: false,
+                background: false,
                 kind,
             };
             let mut config = crate::core::catalog::tests::config(vec![

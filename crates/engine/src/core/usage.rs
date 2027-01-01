@@ -1283,6 +1283,7 @@ mod tests {
             models: Vec::new(),
             description: None,
             default: false,
+            background: false,
             kind: AgentKind::Claude {
                 executable: Some(fake),
                 permission_mode: "default".into(),
