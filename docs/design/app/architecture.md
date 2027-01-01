@@ -142,7 +142,8 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
   changes nothing that is already right.
 - It is interactive only when stdin and stdout are a terminal. Otherwise every answer comes from an option and a missing one is an
   error. `NO_COLOR` and a dumb terminal get plain text. The code is asked for or read from stdin, not passed as an argument.
-- The cask opens the app after an install. The first run shows setup.
+- Homebrew does not let a cask open its app after an install (its `postflight_steps` run without that right), so the install line in
+  the README ends with `open -a Switchboard`, and the cask says so too. The first run shows setup.
 
 ## Connecting machines
 

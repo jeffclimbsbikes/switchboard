@@ -13,15 +13,15 @@ brew tap-new --no-git local/test >/dev/null
 casks=$(brew --repository local/test)/Casks
 mkdir -p "$casks"
 
-# The cask as it ships, but with this build: from a file, and without quarantine, since it is not notarized.
+# The cask as it ships, but with this build, from a file.
 cask() {
-  "$here/render.sh" cask "$1" "$sum" | sed -E \
-    -e "s|^  url .*|  url \"file://$work/Switchboard.zip\"|" \
-    -e "s|^  postflight do|  preflight do\\
-    system_command \"/usr/bin/xattr\", args: [\"-dr\", \"com.apple.quarantine\", staged_path]\\
-  end\\
-\\
-  postflight do|" > "$casks/switchboard.rb"
+  "$here/render.sh" cask "$1" "$sum" | sed -E "s|^  url .*|  url \"file://$work/Switchboard.zip\"|" \
+    > "$casks/switchboard.rb"
+}
+# Not notarized, so macOS would ask first.
+start() {
+  xattr -dr com.apple.quarantine /Applications/Switchboard.app
+  open -a Switchboard
 }
 app() { pgrep -f '^/Applications/Switchboard.app/Contents/MacOS/Switchboard$' || true; }
 opened() {
@@ -40,10 +40,13 @@ opened() {
 
 cask 9.0.0
 brew install --cask local/test/switchboard
+start
 opened install
 /opt/homebrew/bin/switchboard --version
 brew reinstall --cask local/test/switchboard
+start
 opened reinstall
+# After an upgrade Homebrew opens it again itself.
 cask 9.0.1
 brew upgrade --cask local/test/switchboard
 opened upgrade
