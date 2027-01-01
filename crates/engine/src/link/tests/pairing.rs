@@ -476,7 +476,7 @@ async fn one_main_switchboard_at_a_time() {
     let error = mini.linked.invite().await.unwrap_err();
     assert!(error.message.contains("home already controls"), "{error}");
     let second = Node::new("office");
-    let address = Links::machines(&*main.linked)[0].address.clone();
+    let address = Links::machines(&*main.linked)[0].address.clone().unwrap();
     let error = second
         .linked
         .add(&address, "0000-0000-0000")
