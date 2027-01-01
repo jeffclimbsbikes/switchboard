@@ -1,7 +1,7 @@
 //! The machine's side: it waits for its main switchboard, and listens only while there is one or a code is open.
 //! Anyone on the network can connect then, so all they get before a key is known is a short, small, single request.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,12 +32,12 @@ use super::pair::{Denied, PairTimes, Pairing};
 use super::slots::{Room, Slots};
 use super::store::{self, Peer, Role};
 use super::wire::{
-    Address, BODY_LIMIT, CodeBody, DEFAULT_PORT, Decision, ErrorBody, FOR_HEADER, Hello, ModelBody,
-    NOT_OPEN, NOT_PAIRED, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof, PairState, RespondBody,
-    SLOW_DOWN, SendBody, StopBody, UsageAnswer, WRONG_CODE, Who, code_name, machine_name,
-    plain_text, unsegment,
+    Address, BODY_LIMIT, CodeBody, DEFAULT_PORT, Decision, ErrorBody, FOR_HEADER, Hello, List,
+    ModelBody, NOT_OPEN, NOT_PAIRED, OTHERS_LIMIT, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof,
+    PairState, RespondBody, SLOW_DOWN, SendBody, StopBody, UsageAnswer, WRONG_CODE, Who, code_name,
+    machine_name, plain_text, unsegment,
 };
-use super::{ControlRequest, Invitation, Upstream, UpstreamState, tls};
+use super::{ControlRequest, Invitation, Sibling, Upstream, UpstreamState, tls};
 use crate::api::{
     AccountError, AccountErrorCode, Accounts, Caller, Core, DetailOptions, Error, ErrorCode,
     Program, SendOptions, StartInput, WaitOptions,
@@ -100,6 +100,8 @@ pub struct ServerOptions {
 
 struct State {
     upstream: Option<Peer>,
+    /// The other machines of the main one, as it said on the connection that is open now.
+    others: Option<Vec<Sibling>>,
     pairing: Pairing,
     slots: Slots,
     listening: Option<SocketAddr>,
@@ -135,6 +137,7 @@ impl Server {
         Ok(Arc::new(Self {
             state: Mutex::new(State {
                 upstream,
+                others: None,
                 pairing: Pairing::new(o.times),
                 slots: Slots::new(o.limits.room, home),
                 listening: None,
@@ -301,6 +304,10 @@ impl Server {
                 account: u.account.clone().unwrap_or_default(),
                 since: u.added_at.clone(),
                 connected: state.slots.has_stream(u.key),
+                others: state
+                    .others
+                    .clone()
+                    .filter(|_| state.slots.has_stream(u.key)),
             }),
             invitation: state.pairing.invitation().map(|(code, until)| Invitation {
                 address,
@@ -404,6 +411,7 @@ impl Server {
                     "No other switchboard controls this machine.",
                 ));
             };
+            state.others = None;
             state.pairing.forget();
             self.events.removed();
             let streams = state.slots.end(upstream.key, except);
@@ -425,6 +433,20 @@ impl Server {
 }
 
 impl Server {
+    /// Takes the main one's list of its other machines. None may pass for this machine, for the main one or for
+    /// another in the list.
+    fn learn(&self, key: KeyHash, mut others: Vec<Sibling>) -> Result<(), Failure> {
+        let mut state = self.lock();
+        let Some(main) = state.upstream.as_ref().filter(|u| u.key == key) else {
+            return Err(Failure::NotPaired);
+        };
+        let taken = [&self.o.config.name, &main.name].map(|name| name.to_ascii_lowercase());
+        let mut taken = HashSet::from(taken);
+        others.retain(|s| taken.insert(s.name.to_ascii_lowercase()));
+        state.others = Some(others);
+        Ok(())
+    }
+
     /// Whoever controlled this machine could read its key. Machines below know this one by it, so with any of
     /// those it has to stay.
     fn renew_key(&self) {
@@ -621,6 +643,11 @@ impl Connection {
                 }
                 finish(async move { core.start(input, &caller).await }).await
             }
+            ("POST", ["others"]) => {
+                let others: List<Sibling> = read.up_to(OTHERS_LIMIT).await?;
+                server.learn(key, others.0)?;
+                json(&serde_json::json!({}))
+            }
             ("POST", ["refresh"]) => finish(async move { core.refresh_all(&caller).await }).await,
             ("POST", ["history"]) => {
                 let input: HistoryQuery = read.json().await?;
@@ -759,6 +786,7 @@ impl Connection {
                 return Err(Failure::NotPaired);
             }
             state.slots.stream(self.id);
+            state.others = None;
         }
         progress.stream();
         let feed = Feed {

@@ -12,7 +12,7 @@ use super::setup::ui::{Stopped, Ui, interactive};
 use super::setup::widgets::{Input, Line as Row, Tone, clean, code_shape};
 use super::{DONE_STAYS_DONE, EXIT_NOT_RUNNING};
 use crate::control::client::{Reply, request};
-use crate::control::status::{Status, describe, printable};
+use crate::control::status::{Status, beside, describe, printable};
 use crate::link::{Added, ControlRequest, Invitation, Machine, UpstreamState};
 
 const QUICK: Duration = Duration::from_secs(10);
@@ -327,6 +327,11 @@ fn describe_upstream(state: &UpstreamState) -> String {
         ),
         None => "Nobody controls this machine.".into(),
     }];
+    if let Some(u) = &state.upstream
+        && let Some(others) = beside(u.others.as_deref())
+    {
+        lines.push(format!("Its other machines: {}.", printable(&others)));
+    }
     if let Some(i) = &state.invitation {
         lines.push(format!(
             "A code is open: {} at {}, until {}.",

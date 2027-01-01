@@ -94,6 +94,12 @@ services:
     networks:
       pairing:
         aliases: [workstation]
+  pairing-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      pairing:
+        aliases: [studio]
 
   door-homeserver:
     <<: *machine

@@ -254,6 +254,21 @@ struct MachinesSettings: View {
     var beControlled: () -> Void = {}
     @State private var removing: String?
 
+    @ViewBuilder private func others(of upstream: Upstream) -> some View {
+        if let others = upstream.others {
+            ForEach(others) { other in
+                LabeledContent {
+                    Text(other.online ? "online" : "offline")
+                } label: {
+                    Text(other.name)
+                    Text("Also controlled by \(upstream.name)")
+                }
+            }
+        } else {
+            Text("Which other machines \(upstream.name) controls is not known right now.").foregroundStyle(.secondary)
+        }
+    }
+
     var body: some View {
         Form {
             if let problem = model.problem {
@@ -281,6 +296,7 @@ struct MachinesSettings: View {
                         Text("\(upstream.name) controls this Mac")
                         Text(upstream.connected ? "Connected" : "Not connected right now")
                     }
+                    others(of: upstream)
                 } else {
                     if let request = model.upstream.request {
                         LabeledContent {

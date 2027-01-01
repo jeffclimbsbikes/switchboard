@@ -26,7 +26,7 @@ The body is `status.json`.
 | `counts` | `working` (also `starting`), `needsYou` (`waiting`), `idle`; over all sessions, own and those of the machines that are answering |
 | `sessions` | the active ones only (starting, working, waiting), the ones that need you first, then the longest running first: `name`, `title`, `agent`, `state`, `since` (when it entered that state), `host` (the machine, only for another one's), `question` (one line, only when waiting). Sessions of a machine that is not answering are stale and left out; `machines` says why |
 | `machines` | the machines this one controls: `name`, `reachable`, `reason` (only when not reachable) |
-| `upstream` | `name`, `owner`, `connected` of the switchboard that controls this one; absent when there is none |
+| `upstream` | `name`, `owner`, `connected` of the switchboard that controls this one; absent when there is none. `others` are the other machines it controls, `name` and `online` each; absent while that is not known: it is not connected, or has not said |
 | `request` | the `ControlRequest` waiting for a yes here; absent when there is none |
 
 ## GET /v1/events
@@ -92,7 +92,7 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | `POST /v1/machines` | `{"address", "code"}` to `Added` |
 | `GET /v1/machines/added/<id>` | `Added`, after a change or 20 s |
 | `DELETE /v1/machines/<name>` | 204 |
-| `GET /v1/upstream` | `UpstreamState`: who controls this one, the open code, who is asking |
+| `GET /v1/upstream` | `UpstreamState`: who controls this one and its `others` (as in `status`), the open code, who is asking |
 | `POST /v1/upstream/invitation` | a new `Invitation` |
 | `DELETE /v1/upstream/invitation` | 204 |
 | `POST /v1/upstream/answer` | `{"id", "allow": true or false}` to `UpstreamState` |
@@ -107,7 +107,7 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | `switchboard setup` | asks for folders, agents, running in the background and who may control this machine, then does it. With options instead of questions when it is not a terminal |
 | `switchboard machines [--json]`, `machines remove <name>` | the machines this one controls |
 | `switchboard add [address]` | control another machine; asks for the code, or reads it from stdin |
-| `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one; show a code; answer a request; stop being controlled (which does not undo what the other one did until then, and says so) |
+| `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one, and the names of its other machines; show a code; answer a request; stop being controlled (which does not undo what the other one did until then, and says so) |
 | `switchboard init --workspace <dir>... [--json]` | writes the first config, and only when there is none (exits 1 otherwise). It looks for Claude Code and OpenCode on the `PATH` described below (always, as it is run from Finder's bare environment), writes their absolute paths, turns the web listener off (`[http] enabled = false`: no sign-in is set up, and a port is open to every account on the computer), turns nothing else on, and prints what it wrote. Without any agent found it writes nothing and says so |
 
 `init --json` prints the body in `init.json`: `config` (its path), `agents` (`id`, `driver`, `executable`) and

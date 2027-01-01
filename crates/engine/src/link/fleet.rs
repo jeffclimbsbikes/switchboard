@@ -18,6 +18,7 @@ use super::client::{Call, CallError};
 use super::keys::KeyHash;
 use super::names::{Names, OwnNames};
 use super::remote::{Outlet, PlainNames, Remote, unreachable};
+use super::roster::Roster;
 use super::wire::{
     CodeBody, ModelBody, RespondBody, SendBody, StopBody, good_id, segment, shorten,
 };
@@ -162,6 +163,7 @@ impl Fleet {
                 notify: o.notify,
                 own: OwnNames::new(o.local.clone(), o.archive),
                 programs: o.programs,
+                roster: Roster::default(),
             }),
             local: o.local,
             accounts: o.accounts,
@@ -203,6 +205,7 @@ impl Fleet {
 
     pub(super) fn add(&self, remote: Remote) -> Arc<Remote> {
         let remote = Arc::new(remote);
+        self.outlet.roster.join(remote.key, remote.name.clone());
         self.replace(|list| list.push(remote.clone()));
         self.tasks().run(&remote);
         remote
@@ -211,6 +214,7 @@ impl Fleet {
     /// Ends the connection and every call on it, and forgets what the machine said.
     pub(super) async fn remove(&self, remote: &Arc<Remote>) {
         self.replace(|list| list.retain(|r| r.key != remote.key));
+        self.outlet.roster.leave(remote.key);
         remote.cancel.cancel();
         let task = {
             let running = &mut self.tasks().running;

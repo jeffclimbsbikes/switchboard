@@ -14,7 +14,7 @@ use tokio::process::Command;
 #[path = "../src/testing.rs"]
 mod testing;
 
-use link::{ControlRequest, UpstreamState};
+use link::{ControlRequest, Sibling, Upstream, UpstreamState};
 use testing::{StubCore, StubLinks, machine, row, script};
 use types::SessionState;
 
@@ -425,6 +425,54 @@ async fn machines_are_listed_added_and_removed() {
         .await;
     assert_eq!(ran.code, 1);
     assert!(ran.err.contains("no machine \"mini\""), "{}", ran.err);
+}
+
+#[tokio::test]
+async fn status_and_control_name_the_other_machines_of_the_main_one() {
+    let home = Home::new();
+    let (_, links, _control) = home.engine().await;
+    let config = home.path("config.toml").display().to_string();
+    let run = async |command: &str| {
+        let command = home.command(&[command, "--config", &config]);
+        home.run_with(command, "").await.out
+    };
+    let sibling = |name: &str, online| Sibling {
+        name: name.into(),
+        online,
+    };
+    let many: Vec<_> = (0..15).map(|i| sibling(&format!("m{i}"), true)).collect();
+    for (others, expected) in [
+        (None, Some("not known")),
+        (Some(vec![]), None),
+        (
+            Some(vec![sibling("office", true), sibling("studio", false)]),
+            Some("office (online), studio (offline)"),
+        ),
+        (Some(many), Some("m11 (online), 3 more")),
+    ] {
+        links.upstream.lock().unwrap().upstream = Some(Upstream {
+            name: "laptop".into(),
+            owner: None,
+            account: "alex".into(),
+            since: String::new(),
+            connected: others.is_some(),
+            others,
+        });
+        for (command, label) in [
+            ("status", "  its other machines: "),
+            ("control", "Its other machines: "),
+        ] {
+            let out = run(command).await;
+            let line = out.lines().find(|l| l.contains("other machines"));
+            match expected {
+                Some(expected) => {
+                    let line = line.unwrap_or_else(|| panic!("{command}: {out}"));
+                    assert!(line.starts_with(label) && line.contains(expected), "{out}");
+                }
+                None => assert_eq!(line, None, "{command}"),
+            }
+        }
+    }
 }
 
 #[tokio::test]

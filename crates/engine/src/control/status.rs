@@ -5,10 +5,11 @@ use serde_with::skip_serializing_none;
 
 use crate::api::Core;
 use crate::config::Config;
-use crate::link::{ControlRequest, Links};
+use crate::link::{ControlRequest, Links, Sibling};
 use crate::types::{PendingRequest, SessionState, StatusRow};
 
 const QUESTION_LIMIT: usize = 200;
+const OTHERS_SHOWN: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +52,8 @@ pub struct StatusUpstream {
     pub name: String,
     pub owner: Option<String>,
     pub connected: bool,
+    /// The other machines it controls; absent while that is not known.
+    pub others: Option<Vec<Sibling>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -151,6 +154,7 @@ impl Engine {
                 name: u.name,
                 owner: u.owner,
                 connected: u.connected,
+                others: u.others,
             }),
             request: upstream.request,
         }
@@ -192,6 +196,25 @@ pub fn printable(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
+}
+
+/// The other machines under the main one, in one line; `None` when there are none.
+pub fn beside(others: Option<&[Sibling]>) -> Option<String> {
+    let Some(others) = others else {
+        return Some("not known".into());
+    };
+    let mut names: Vec<String> = others
+        .iter()
+        .take(OTHERS_SHOWN)
+        .map(|s| {
+            let state = if s.online { "online" } else { "offline" };
+            format!("{} ({state})", s.name)
+        })
+        .collect();
+    if others.len() > OTHERS_SHOWN {
+        names.push(format!("{} more", others.len() - OTHERS_SHOWN));
+    }
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 pub fn describe(s: &Status) -> String {
@@ -237,6 +260,9 @@ pub fn describe(s: &Status) -> String {
             "not connected"
         };
         lines.push(format!("controlled by {} ({connected})", u.name));
+        if let Some(others) = beside(u.others.as_deref()) {
+            lines.push(format!("  its other machines: {others}"));
+        }
     }
     if let Some(r) = &s.request {
         lines.push(format!(

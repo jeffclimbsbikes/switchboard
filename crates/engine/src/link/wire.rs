@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::skip_serializing_none;
 
+use super::Sibling;
 use crate::api::{AccountError, AccountErrorCode, Error, ErrorCode, StopMode};
 use crate::types::{AttachmentInput, UsageSnapshot};
 
@@ -23,6 +24,8 @@ pub const PAIR_LIMIT: usize = 4 * 1024;
 pub const ANSWER_LIMIT: usize = 16 * 1024 * 1024;
 /// Values in one answer. Two bytes of JSON can become a hundred in memory, so its size alone says little.
 const MOST_VALUES: usize = 500_000;
+/// The list of the other machines under a main one.
+pub const OTHERS_LIMIT: usize = 64 * 1024;
 pub const EVENT_LIMIT: usize = 64 * 1024;
 /// Whom the main one asks for: `program:<name>` or an email, percent-encoded. Absent for its owner.
 pub const FOR_HEADER: &str = "switchboard-for";
@@ -199,6 +202,18 @@ impl<'de, T: Entry> Deserialize<'de> for List<T> {
         }
 
         from.deserialize_seq(Reader(PhantomData))
+    }
+}
+
+impl Entry for Sibling {
+    const MOST: usize = 200;
+
+    fn id(&self) -> &str {
+        &self.name
+    }
+
+    fn checked(self) -> Option<Self> {
+        machine_name(&self.name).map(|name| Self { name, ..self })
     }
 }
 

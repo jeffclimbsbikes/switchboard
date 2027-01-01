@@ -71,7 +71,9 @@ public final class DashboardModel {
         public var online: Bool
         /// The switchboard above this Mac: its sessions are only visible there.
         public var above = false
-        public var id: String { "\(depth) \(name)" }
+        /// Another machine under it, of which this Mac only knows the name.
+        public var beside = false
+        public var id: String { "\(depth) \(beside) \(name)" }
     }
 
     public private(set) var link: Link = .connecting
@@ -221,7 +223,7 @@ public final class DashboardModel {
         return status?.machines.first { $0.name == machine }?.reachable ?? true
     }
 
-    /// The switchboard above, this Mac, and the machines below it.
+    /// The switchboard above, this Mac, the machines below it, and the others the one above controls.
     public var tree: [Node] {
         var nodes: [Node] = []
         let depth = status?.upstream == nil ? 0 : 1
@@ -240,7 +242,18 @@ public final class DashboardModel {
                               caption: machine.reachable ? caption(machine.name) : machine.reason ?? "not reachable",
                               depth: depth + 1, online: machine.reachable))
         }
+        if let upstream = status?.upstream {
+            for other in upstream.others ?? [] {
+                nodes.append(Node(place: .all, name: other.name, caption: "also under \(upstream.name)", depth: depth, online: other.online, beside: true))
+            }
+        }
         return nodes
+    }
+
+    /// Why no other machine of the main switchboard is listed, when that is not because there is none.
+    public var othersUnknown: String? {
+        guard let upstream = status?.upstream, upstream.others == nil else { return nil }
+        return "Other machines of \(upstream.name): not known"
     }
 
     private func caption(_ machine: String?) -> String {

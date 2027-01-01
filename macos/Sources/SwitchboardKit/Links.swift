@@ -48,12 +48,22 @@ public struct ControlRequest: Decodable, Equatable, Sendable, Identifiable {
     public var from: String
 }
 
+/// Another machine under the same main switchboard: its name and whether it is online are all that is known here.
+public struct Sibling: Decodable, Equatable, Sendable, Identifiable {
+    public var name: String
+    public var online: Bool
+    public var id: String { name }
+    public init(name: String, online: Bool) { (self.name, self.online) = (name, online) }
+}
+
 public struct Upstream: Decodable, Equatable, Sendable {
     public var name: String
     public var owner: String?
     public var account: String
     public var since: String
     public var connected: Bool
+    /// Absent while it is not known: the main switchboard is not connected or has not said.
+    public var others: [Sibling]?
 }
 
 public struct UpstreamState: Decodable, Equatable, Sendable {

@@ -164,7 +164,7 @@ measured yet. Before anyone turns it on: check how a Claude Code session feels i
 - An agent is `machine/agent` on the main one (`mini/claude`) and just `claude` on its own machine. `/` is not allowed in ids today,
   so the names cannot clash. Two machines cannot have the same name.
 - Before connecting, setup says plainly who will be able to run agents on this machine, and that nobody else can.
-- A connected machine learns nothing about the others.
+- A connected machine learns the names of the others and whether they are online, and nothing more.
 - `switchboard machines` lists them, `switchboard machines remove <name>` forgets one. Either side can do it.
 - This replaces `[[peers]]`, `[peer_server]` and hand-made certificates.
 
