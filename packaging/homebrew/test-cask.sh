@@ -23,7 +23,7 @@ cask() {
 # Not notarized, so macOS would ask first.
 start() {
   xattr -dr com.apple.quarantine /Applications/Switchboard.app
-  open -a Switchboard
+  open /Applications/Switchboard.app
 }
 app() { pgrep -f '^/Applications/Switchboard.app/Contents/MacOS/Switchboard$' || true; }
 opened() {

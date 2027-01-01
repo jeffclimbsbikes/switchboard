@@ -35,7 +35,7 @@ cask "switchboard" do
             }
 
   caveats <<~EOS
-    To start it: open -a Switchboard
+    To start it: open "#{appdir}/Switchboard.app"
     It sits in the menu bar, and the first time it asks what to set up. Over SSH, run: switchboard setup
   EOS
 
