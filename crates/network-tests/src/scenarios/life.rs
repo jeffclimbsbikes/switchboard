@@ -36,10 +36,14 @@ async fn paired(lab: &Lab) -> Result<Pair> {
 
 /// A turn on the machine that takes `ms`, with a word to find it by.
 async fn slow(mcp: &mut Mcp, ms: u32, mark: &str) -> Result<String> {
+    slow_on(mcp, "workstation/claude", ms, mark).await
+}
+
+pub async fn slow_on(mcp: &mut Mcp, agent: &str, ms: u32, mark: &str) -> Result<String> {
     let started = mcp
         .call(
             "start",
-            json!({ "agent": "workstation/claude", "prompt": format!("slow {ms} {mark}") }),
+            json!({ "agent": agent, "prompt": format!("slow {ms} {mark}") }),
         )
         .await?;
     // A fault put into a turn that already ended would prove nothing.
@@ -53,7 +57,7 @@ async fn slow(mcp: &mut Mcp, ms: u32, mark: &str) -> Result<String> {
         .to_owned())
 }
 
-async fn row(mcp: &mut Mcp, session: &str) -> Result<Value> {
+pub async fn row(mcp: &mut Mcp, session: &str) -> Result<Value> {
     let rows = mcp.rows().await?;
     let found: Vec<&Value> = rows
         .iter()
@@ -67,7 +71,7 @@ async fn row(mcp: &mut Mcp, session: &str) -> Result<Value> {
     Ok(found[0].clone())
 }
 
-async fn unreachable(mcp: &mut Mcp, session: &str, want: bool, limit: Duration) -> Result<()> {
+pub async fn unreachable(mcp: &mut Mcp, session: &str, want: bool, limit: Duration) -> Result<()> {
     let what = if want {
         "unreachable"
     } else {
@@ -79,14 +83,24 @@ async fn unreachable(mcp: &mut Mcp, session: &str, want: bool, limit: Duration) 
     .await
 }
 
+/// A session name as one part of a path.
+pub fn segment(session: &str) -> String {
+    session.replace('/', "%2F")
+}
+
 /// The session's log as this engine tells it has the prompt once and `results` finished turns of it.
-async fn exactly_once(account: &Account, session: &str, mark: &str, results: usize) -> Result<()> {
+pub async fn exactly_once(
+    account: &Account,
+    session: &str,
+    mark: &str,
+    results: usize,
+) -> Result<()> {
     until(
         &format!("{} to have the whole log of {session}", account.label),
         Duration::from_secs(20),
         async || {
             let detail = account
-                .control(&format!("/v1/sessions/{session}?limit=1000"))
+                .control(&format!("/v1/sessions/{}?limit=1000", segment(session)))
                 .await?;
             let events = detail["events"]
                 .as_array()

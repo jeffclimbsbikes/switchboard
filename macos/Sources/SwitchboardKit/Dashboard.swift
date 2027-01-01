@@ -97,12 +97,9 @@ public struct DashboardSession: Decodable, Equatable, Sendable, Identifiable {
     public var pending: PendingRequest?
 
     public var id: String { name }
-    /// The machine it runs on, `nil` for this one: agents elsewhere are called `machine/agent`.
-    public var machine: String? {
-        let parts = agent.split(separator: "/", maxSplits: 1)
-        return parts.count == 2 ? String(parts[0]) : nil
-    }
-    public var shortAgent: String { agent.split(separator: "/", maxSplits: 1).last.map(String.init) ?? agent }
+    /// The machine it runs on, `nil` for this one: agents elsewhere are called `machine/agent`, at any depth.
+    public var machine: String? { MachinePath.parent(agent) }
+    public var shortAgent: String { MachinePath.last(agent) }
     public var since: Date? { Timestamp.parse(stateSince ?? updatedAt) }
     public var isBusy: Bool { state == "working" || state == "starting" }
 

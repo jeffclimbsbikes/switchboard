@@ -269,6 +269,8 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
                 name: "attic".into(),
                 online: false,
             }]),
+            reason: None,
+            above: None,
         });
         state.request = Some(ControlRequest {
             id: "r1".into(),
@@ -276,6 +278,7 @@ async fn status_says_who_controls_this_machine_and_who_is_asking() {
             owner: None,
             account: "sam".into(),
             from: "192.0.2.7".into(),
+            above: Vec::new(),
         });
     }
     let status = rig.status().await;

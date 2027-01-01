@@ -1,5 +1,7 @@
 //! Who this switchboard is paired with, in the database.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, Row, params};
 
 use super::keys::KeyHash;
@@ -45,8 +47,31 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
             PRIMARY KEY (role, name),
             UNIQUE (role, key_hash)
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS link_peers_one_upstream ON link_peers (role) WHERE role = 'upstream';",
+        CREATE UNIQUE INDEX IF NOT EXISTS link_peers_one_upstream ON link_peers (role) WHERE role = 'upstream';
+        CREATE TABLE IF NOT EXISTS link_above (key_hash TEXT PRIMARY KEY);",
     )
+}
+
+/// The keys of those above the main one that the person here has been told about.
+pub fn above(db: &Db) -> rusqlite::Result<HashSet<KeyHash>> {
+    let conn = db.lock();
+    let mut query = conn.prepare("SELECT key_hash FROM link_above")?;
+    let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+    let keys: rusqlite::Result<Vec<String>> = rows.collect();
+    Ok(keys?.iter().filter_map(|k| KeyHash::parse(k)).collect())
+}
+
+pub fn set_above(db: &Db, keys: &HashSet<KeyHash>) -> rusqlite::Result<()> {
+    let mut conn = db.lock();
+    let write = conn.transaction()?;
+    write.execute("DELETE FROM link_above", [])?;
+    for key in keys {
+        write.execute(
+            "INSERT INTO link_above (key_hash) VALUES (?)",
+            params![key.to_string()],
+        )?;
+    }
+    write.commit()
 }
 
 pub fn list(db: &Db, role: Role) -> rusqlite::Result<Vec<Peer>> {

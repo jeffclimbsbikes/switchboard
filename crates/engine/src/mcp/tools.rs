@@ -174,15 +174,18 @@ impl Mcp {
         }
     }
 
-    /// Waits a moment for a session that was just given something to do.
+    /// Waits a moment for a session that was just given something to do. It has that already, so whatever goes
+    /// wrong here must not read like a refusal: whoever asked would ask again and have it done twice.
     async fn settle(&self, view: SessionView, caller: &Caller) -> Outcome {
         let quick = self.max_wait.min(Duration::from_secs(10));
         let options = WaitOptions {
             cursor: None,
             max_wait_ms: Some(quick.as_millis() as u64),
         };
-        let waited = self.core.wait(&view.session, options, caller).await?;
-        Ok(reply::report(&view, &waited))
+        Ok(match self.core.wait(&view.session, options, caller).await {
+            Ok(waited) => reply::report(&view, &waited),
+            Err(lost) => reply::accepted(&view, &lost.message),
+        })
     }
 
     fn agents(&self, caller: &Caller) -> Value {

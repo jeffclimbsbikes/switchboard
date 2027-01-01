@@ -1,66 +1,42 @@
-...@harbor
+...@plain
+# render: --scale 1 --salt 02-full-disk-access
 vars: {d2-config: {layout-engine: elk}}
-
 grid-columns: 1
 grid-gap: 20
 
 today: Before {
-  class: lane
+  class: box
   grid-rows: 1
-  horizontal-gap: 50
-  vertical-gap: 16
-
-  launchd: |md
-    **launchd**\
-    starts at login
-  | {class: mid; width: 128; height: 64}
+  grid-gap: 60
+  launchd: "launchd" {class: grey; width: 150; height: 70}
   node: |md
     **node**\
-    a bare copy of Node
-  | {class: plain; width: 358; height: 64}
-  claude: |md
-    **Claude Code**\
-    runs the session
-  | {class: mid; width: 140; height: 64}
-  messages: |md
-    **Messages**\
-    protected data
-  | {class: plain; width: 128; height: 64}
+    a copy of Node
+  | {class: grey; width: 190; height: 70}
+  claude: "Claude Code" {class: green; width: 150; height: 70}
+  messages: "Messages" {class: grey; width: 130; height: 70}
   says: |md
-    The switch in System\
-    Settings says **node**
-  | {class: note; width: 172; height: 64}
-
+    **Settings says**\
+    node
+  | {class: yellow; width: 160; height: 70}
   launchd -> node -> claude: {class: edge}
   claude -> messages: works {class: edge}
 }
 app: With the app {
-  class: lane-strong
+  class: blue-box
   grid-rows: 1
-  horizontal-gap: 50
-  vertical-gap: 16
-
-  launchd: |md
-    **launchd**\
-    starts at login
-  | {class: mid; width: 128; height: 64}
+  grid-gap: 60
+  launchd: "launchd" {class: grey; width: 150; height: 70}
   engine: |md
     **Engine**\
     signed as Switchboard
-  | {class: strong; width: 188; height: 64}
-  claude: |md
-    **Claude Code**\
-    runs the session
-  | {class: mid; width: 140; height: 64}
-  messages: |md
-    **Messages**\
-    protected data
-  | {class: plain; width: 128; height: 64}
+  | {class: blue; width: 190; height: 70}
+  claude: "Claude Code" {class: green; width: 150; height: 70}
+  messages: "Messages" {class: grey; width: 130; height: 70}
   says: |md
-    The switch says\
-    **Switchboard**
-  | {class: note; width: 172; height: 64}
-
+    **Settings says**\
+    Switchboard
+  | {class: blue; width: 160; height: 70}
   launchd -> engine -> claude: {class: edge}
   claude -> messages: works {class: edge}
 }
