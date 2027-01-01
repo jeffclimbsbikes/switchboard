@@ -75,6 +75,8 @@ pub fn row(name: &str, state: SessionState, since: &str) -> StatusRow {
 pub struct StubCore {
     /// The error every call that can fail returns while it is set.
     pub fails: Mutex<Option<Error>>,
+    /// The same for `wait` alone.
+    pub wait_fails: Mutex<Option<Error>>,
     pub no_history: Mutex<bool>,
     pub history: Mutex<HistoryResult>,
     pub agents: Mutex<Vec<AgentInfo>>,
@@ -101,6 +103,7 @@ impl Default for StubCore {
     fn default() -> Self {
         Self {
             fails: Mutex::default(),
+            wait_fails: Mutex::default(),
             no_history: Mutex::default(),
             history: Mutex::default(),
             agents: Mutex::default(),
@@ -222,6 +225,9 @@ impl Core for StubCore {
             std::future::pending::<()>().await;
         }
         self.failing()?;
+        if let Some(error) = locked(&self.wait_fails).clone() {
+            return Err(error);
+        }
         locked(&self.waited)
             .clone()
             .ok_or_else(|| Error::new(ErrorCode::NotFound, "no session"))
@@ -326,11 +332,12 @@ impl StubLinks {
 pub fn machine(name: &str, reachable: bool) -> Machine {
     Machine {
         name: name.into(),
-        address: format!("{name}.example.com:8788"),
+        address: Some(format!("{name}.example.com:8788")),
         reachable,
         reason: (!reachable).then(|| "connection refused".into()),
         version: Some("1.0.0".into()),
         agents: vec![format!("{name}/claude")],
+        below: Vec::new(),
     }
 }
 

@@ -42,8 +42,12 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
         public var connected: Bool
         /// The other machines it controls; absent while that is not known.
         public var others: [Sibling]?
-        public init(name: String, owner: String? = nil, connected: Bool = true, others: [Sibling]? = nil) {
+        public var reason: String?
+        /// Who is above it, nearest first; empty when nobody is, absent when not known.
+        public var above: [Above]?
+        public init(name: String, owner: String? = nil, connected: Bool = true, others: [Sibling]? = nil, reason: String? = nil, above: [Above]? = nil) {
             (self.name, self.owner, self.connected, self.others) = (name, owner, connected, others)
+            (self.reason, self.above) = (reason, above)
         }
     }
 

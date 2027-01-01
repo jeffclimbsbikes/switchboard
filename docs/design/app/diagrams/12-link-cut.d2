@@ -1,0 +1,14 @@
+...@plain
+# render: --scale 1 --salt 12-link-cut
+vars: {d2-config: {layout-engine: elk}}
+grid-rows: 1
+grid-gap: 100
+
+laptop: "laptop\nsees both as away" {class: yellow; width: 190; height: 80}
+homeserver: homeserver {class: blue; width: 160; height: 80}
+workstation: "workstation\nkeeps working" {class: blue; width: 160; height: 80}
+studio: "studio\nkeeps working" {class: blue; width: 160; height: 80}
+
+laptop -> homeserver: controls {class: edge}
+homeserver -> workstation: cut {class: broken}
+workstation -> studio: controls {class: edge}

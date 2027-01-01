@@ -131,6 +131,24 @@ impl Machine {
         }
     }
 
+    /// The same machine as it is on link `n` of a chain, whose networks are `<scenario>-1`, `-2` and `-3`.
+    pub fn link(&self, n: usize) -> Self {
+        let mut it = self.clone();
+        if let Kind::Container { network, .. } = &mut it.kind {
+            network.push_str(&format!("-{n}"));
+        }
+        it
+    }
+
+    /// Its address on each of its networks.
+    pub async fn addresses(&self) -> Result<Vec<(String, String)>> {
+        let each =
+            "{{range $name, $it := .NetworkSettings.Networks}}{{$name}} {{$it.IPAddress}}\n{{end}}";
+        let out = docker(&["inspect", "-f", each, self.container()?.0]).await?;
+        let pairs = out.lines().filter_map(|l| l.split_once(' '));
+        Ok(pairs.map(|(n, a)| (n.into(), a.into())).collect())
+    }
+
     pub async fn pause(&self) -> Result<()> {
         docker(&["pause", self.container()?.0]).await.map(drop)
     }
@@ -151,7 +169,7 @@ impl Machine {
         // `connect` forgets the names compose gave the container unless they are given again.
         let alias = self
             .name
-            .split_once('-')
+            .rsplit_once('-')
             .map_or(self.name.as_str(), |(_, a)| a);
         docker(&["network", "connect", "--alias", alias, network, id])
             .await

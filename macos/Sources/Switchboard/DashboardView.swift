@@ -74,7 +74,7 @@ struct DashboardView: View {
                 .foregroundStyle(node.online ? .secondary : .tertiary)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 0) {
-                Text(node.name).lineLimit(1).foregroundStyle(node.online ? .primary : .secondary)
+                Text(node.shortName).lineLimit(1).truncationMode(.middle).help(node.name).foregroundStyle(node.online ? .primary : .secondary)
                 Text(node.caption).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(node.caption)
             }
             Spacer(minLength: 0)
@@ -84,9 +84,10 @@ struct DashboardView: View {
                 .frame(width: 7, height: 7)
                 .accessibilityLabel(node.online ? "online" : "offline")
         }
-        .padding(.leading, CGFloat(node.depth) * 12)
+        .padding(.leading, CGFloat(min(node.depth, 6)) * 12)
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(node.name), \(node.caption), \(node.online ? "online" : "offline")")
     }
 
     private func symbol(_ node: DashboardModel.Node) -> String {

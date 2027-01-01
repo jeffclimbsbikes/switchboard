@@ -180,6 +180,222 @@ services:
       upgrade:
         aliases: [homeserver]
 
+  # Each of these reaches only the one before it and the one after it: network 1 is the first link, and so on.
+  chain-laptop:
+    <<: *machine
+    hostname: laptop
+    networks:
+      chain-1:
+        aliases: [laptop]
+  chain-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      chain-1:
+        aliases: [homeserver]
+      chain-2:
+        aliases: [homeserver]
+  chain-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      chain-2:
+        aliases: [workstation]
+      chain-3:
+        aliases: [workstation]
+  chain-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      chain-3:
+        aliases: [studio]
+
+  chain-cut-laptop:
+    <<: *machine
+    hostname: laptop
+    networks:
+      chain-cut-1:
+        aliases: [laptop]
+  chain-cut-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      chain-cut-1:
+        aliases: [homeserver]
+      chain-cut-2:
+        aliases: [homeserver]
+  chain-cut-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      chain-cut-2:
+        aliases: [workstation]
+      chain-cut-3:
+        aliases: [workstation]
+  chain-cut-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      chain-cut-3:
+        aliases: [studio]
+
+  chain-pause-laptop:
+    <<: *machine
+    hostname: laptop
+    networks:
+      chain-pause-1:
+        aliases: [laptop]
+  chain-pause-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      chain-pause-1:
+        aliases: [homeserver]
+      chain-pause-2:
+        aliases: [homeserver]
+  chain-pause-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      chain-pause-2:
+        aliases: [workstation]
+      chain-pause-3:
+        aliases: [workstation]
+  chain-pause-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      chain-pause-3:
+        aliases: [studio]
+
+  chain-kill-laptop:
+    <<: *machine
+    hostname: laptop
+    networks:
+      chain-kill-1:
+        aliases: [laptop]
+  chain-kill-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      chain-kill-1:
+        aliases: [homeserver]
+      chain-kill-2:
+        aliases: [homeserver]
+  chain-kill-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      chain-kill-2:
+        aliases: [workstation]
+      chain-kill-3:
+        aliases: [workstation]
+  chain-kill-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      chain-kill-3:
+        aliases: [studio]
+
+  chain-ring-laptop:
+    <<: *machine
+    hostname: laptop
+    networks:
+      chain-ring:
+        aliases: [laptop]
+  chain-ring-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      chain-ring:
+        aliases: [homeserver]
+  chain-ring-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      chain-ring:
+        aliases: [workstation]
+  chain-ring-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      chain-ring:
+        aliases: [studio]
+
+  chain-people-laptop:
+    <<: *machine
+    hostname: laptop
+    networks:
+      chain-people:
+        aliases: [laptop]
+  chain-people-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      chain-people:
+        aliases: [homeserver]
+  chain-people-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      chain-people:
+        aliases: [workstation]
+  chain-people-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      chain-people:
+        aliases: [studio]
+
+  chain-long-hop1:
+    <<: *machine
+    hostname: hop1
+    networks:
+      chain-long:
+        aliases: [hop1]
+  chain-long-hop2:
+    <<: *machine
+    hostname: hop2
+    networks:
+      chain-long:
+        aliases: [hop2]
+  chain-long-hop3:
+    <<: *machine
+    hostname: hop3
+    networks:
+      chain-long:
+        aliases: [hop3]
+  chain-long-hop4:
+    <<: *machine
+    hostname: hop4
+    networks:
+      chain-long:
+        aliases: [hop4]
+  chain-long-hop5:
+    <<: *machine
+    hostname: hop5
+    networks:
+      chain-long:
+        aliases: [hop5]
+  chain-long-hop6:
+    <<: *machine
+    hostname: hop6
+    networks:
+      chain-long:
+        aliases: [hop6]
+  chain-long-hop7:
+    <<: *machine
+    hostname: hop7
+    networks:
+      chain-long:
+        aliases: [hop7]
+  chain-long-hop8:
+    <<: *machine
+    hostname: hop8
+    networks:
+      chain-long:
+        aliases: [hop8]
+
   mac-homeserver:
     <<: *machine
     profiles: [mac]
@@ -204,6 +420,7 @@ services:
       model:
         aliases: [workstation]
 
+# Some Dockers route between their networks; `internal` ones they do not.
 # Small subnets of our own: Docker's default pools run out on a machine with many projects.
 networks:
   rig:
@@ -258,6 +475,78 @@ networks:
     ipam:
       config:
         - subnet: 10.${RIG_SUBNET:-213}.12.0/28
+  chain-1:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.13.0/28
+  chain-2:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.14.0/28
+  chain-3:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.15.0/28
+  chain-cut-1:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.16.0/28
+  chain-cut-2:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.17.0/28
+  chain-cut-3:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.18.0/28
+  chain-pause-1:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.19.0/28
+  chain-pause-2:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.20.0/28
+  chain-pause-3:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.21.0/28
+  chain-kill-1:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.22.0/28
+  chain-kill-2:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.23.0/28
+  chain-kill-3:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.24.0/28
+  chain-ring:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.25.0/28
+  chain-people:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.26.0/28
+  chain-long:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.27.0/28
 
 volumes:
   bin:

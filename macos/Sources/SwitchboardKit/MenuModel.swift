@@ -66,6 +66,9 @@ public struct MenuModel: Equatable, Sendable {
     public var machines: [String] = []
     /// Who controls this Mac, when another switchboard does.
     public var controlledBy: String?
+    /// Who is above that one, nearest first, and why nothing is passed on when there is a loop.
+    public var higher: [String] = []
+    public var loop: String?
     /// Who asks to control it and waits for an answer.
     public var request: ControlRequest?
     public var primary: Primary?
@@ -99,10 +102,20 @@ public struct MenuModel: Equatable, Sendable {
             summary = Self.summary(status.counts)
             if finishing { notice = "Turns in progress finish first. New messages wait." }
             rows = (status.sessions.filter(\.needsYou) + status.sessions.filter { !$0.needsYou }).map { Self.row($0, now: now) }
-            machines = status.machines.filter { !$0.reachable }.map { machine in
+            // What is beyond one that is away is away too, which needs no line of its own.
+            let away = status.machines.filter { !$0.reachable }
+            machines = away.filter { machine in !away.contains { $0.name != machine.name && MachinePath.contains($0.name, machine.name) } }.map { machine in
                 "\(machine.name) is unreachable" + (machine.reason.map { ": \($0)" } ?? "")
             }
             controlledBy = status.upstream.map { "\($0.name) controls this Mac" + ($0.connected ? "" : " · not connected") }
+            if let upstream = status.upstream {
+                let links = Chain.links(name: upstream.name, owner: upstream.owner, above: upstream.above)
+                higher = links.dropLast(2).reversed().map { link in
+                    "\(link.name)\(link.owner.map { " (\($0))" } ?? "") controls \(link.controls ?? "")"
+                }
+                if let unknown = Chain.unknown(above: upstream.name, upstream.above) { higher = [unknown] }
+                loop = upstream.reason
+            }
             request = status.request
             canRestart = registration == .on && !finishing && !conflict
         }

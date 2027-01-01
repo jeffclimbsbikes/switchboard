@@ -5,7 +5,7 @@ use serde_with::skip_serializing_none;
 
 use crate::api::Core;
 use crate::config::Config;
-use crate::link::{ControlRequest, Links, Sibling};
+use crate::link::{Above, ControlRequest, Links, Machine, Sibling};
 use crate::types::{PendingRequest, SessionState, StatusRow};
 
 const QUESTION_LIMIT: usize = 200;
@@ -52,8 +52,12 @@ pub struct StatusUpstream {
     pub name: String,
     pub owner: Option<String>,
     pub connected: bool,
+    /// Why nothing is passed on although it is connected.
+    pub reason: Option<String>,
     /// The other machines it controls; absent while that is not known.
     pub others: Option<Vec<Sibling>>,
+    /// Who controls it, nearest first; absent while that is not known.
+    pub above: Option<Vec<Above>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +72,7 @@ pub struct Status {
     pub dashboard_url: Option<String>,
     pub counts: Counts,
     pub sessions: Vec<StatusSession>,
+    /// At any depth, each after the one that controls it.
     pub machines: Vec<StatusMachine>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<StatusUpstream>,
@@ -99,12 +104,13 @@ impl Engine {
     }
 
     pub fn status(&self, core: &dyn Core, links: &dyn Links) -> Status {
-        let machines: Vec<StatusMachine> = links
-            .machines()
+        let below = links.machines();
+        let machines: Vec<StatusMachine> = all(&below)
             .into_iter()
             .map(|m| StatusMachine {
-                reason: (!m.reachable).then(|| m.reason.unwrap_or_else(|| "not answering".into())),
-                name: m.name,
+                reason: (!m.reachable)
+                    .then(|| m.reason.clone().unwrap_or_else(|| "not answering".into())),
+                name: m.name.clone(),
                 reachable: m.reachable,
             })
             .collect();
@@ -113,7 +119,7 @@ impl Engine {
         rows.retain(|r| {
             !machines
                 .iter()
-                .any(|m| !m.reachable && r.host.as_deref() == Some(&m.name))
+                .any(|m| !m.reachable && r.host.as_deref().is_some_and(|h| within(h, &m.name)))
         });
         let count = |states: &[SessionState]| {
             let n = rows.iter().filter(|r| states.contains(&r.state)).count();
@@ -154,11 +160,62 @@ impl Engine {
                 name: u.name,
                 owner: u.owner,
                 connected: u.connected,
+                reason: u.reason,
                 others: u.others,
+                above: u.above,
             }),
             request: upstream.request,
         }
     }
+}
+
+/// Whether `host` is the machine or one below it.
+fn within(host: &str, machine: &str) -> bool {
+    let rest = host.strip_prefix(machine);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Who a person lets in with a yes: the one asking, and whoever controls that one.
+pub fn consent(name: &str, above: &[Above]) -> String {
+    if above.is_empty() {
+        return format!(
+            "{name} will control this machine, and so can whoever controls {name}, now or later."
+        );
+    }
+    let all: Vec<String> = above.iter().map(person).collect();
+    format!(
+        "{name} will control this machine, and so will whoever controls {name}: {}.",
+        all.join(", ")
+    )
+}
+
+fn person(above: &Above) -> String {
+    match &above.owner {
+        Some(owner) => format!("{} ({owner})", above.name),
+        None => above.name.clone(),
+    }
+}
+
+/// Who is above the main one, in one line; `None` when nobody is.
+pub fn higher(above: Option<&[Above]>) -> Option<String> {
+    let Some(above) = above else {
+        return Some("not known".into());
+    };
+    let mut names: Vec<String> = above.iter().take(OTHERS_SHOWN).map(person).collect();
+    if above.len() > OTHERS_SHOWN {
+        names.push(format!("{} more", above.len() - OTHERS_SHOWN));
+    }
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+/// Every machine and those below it, in order.
+pub fn all(machines: &[Machine]) -> Vec<&Machine> {
+    let mut all = Vec::new();
+    for machine in machines {
+        all.push(machine);
+        all.extend(self::all(&machine.below));
+    }
+    all
 }
 
 fn session(row: StatusRow) -> StatusSession {
@@ -260,6 +317,12 @@ pub fn describe(s: &Status) -> String {
             "not connected"
         };
         lines.push(format!("controlled by {} ({connected})", u.name));
+        if let Some(reason) = &u.reason {
+            lines.push(format!("  {reason}"));
+        }
+        if let Some(above) = higher(u.above.as_deref()) {
+            lines.push(format!("  above it: {above}"));
+        }
         if let Some(others) = beside(u.others.as_deref()) {
             lines.push(format!("  its other machines: {others}"));
         }
@@ -269,6 +332,7 @@ pub fn describe(s: &Status) -> String {
             "{} asks to control this machine: switchboard control allow, or control deny",
             r.name
         ));
+        lines.push(format!("  {}", consent(&r.name, &r.above)));
     }
     lines
         .iter()

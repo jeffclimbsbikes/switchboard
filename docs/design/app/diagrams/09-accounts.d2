@@ -1,0 +1,49 @@
+...@plain
+# render: --scale 1 --salt 09-accounts
+vars: {d2-config: {layout-engine: elk}}
+direction: right
+
+alex: |md
+  **Alex**\
+  own Claude app
+| {class: blue}
+sam: |md
+  **Sam**\
+  own Claude app
+| {class: orange}
+home: "homeserver, the main one" {
+  class: box
+  door: |md
+    **Front door**\
+    checks who it is
+  | {class: grey}
+  alex: |md
+    **Alex's account**\
+    switchboard, files,\
+    Claude login, keys
+  | {class: blue}
+  sam: |md
+    **Sam's account**\
+    switchboard, files,\
+    Claude login, keys
+  | {class: orange}
+  door -> alex: {class: blue-edge}
+  door -> sam: {class: orange-edge}
+}
+mini: "mini, and every other machine" {
+  class: box
+  alex: |md
+    **Alex's account**\
+    switchboard, files,\
+    Claude login
+  | {class: blue; width: 250}
+  sam: |md
+    **Sam's account**\
+    switchboard, files,\
+    Claude login
+  | {class: orange; width: 250}
+}
+alex -> home.door: {class: blue-edge}
+sam -> home.door: {class: orange-edge}
+home.alex -> mini.alex: controls {class: blue-edge}
+home.sam -> mini.sam: controls {class: orange-edge}

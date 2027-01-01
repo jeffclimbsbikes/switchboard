@@ -153,6 +153,7 @@ enum Snapshots {
             view(Samples.dashboard(select: nil, machines: [], upstream: nil, sessions: []), name: "dashboard-empty"),
             view(Samples.dashboard(upstream: .init(name: "homeserver", others: Samples.siblings)), name: "dashboard-siblings"),
             view(Samples.dashboard(upstream: .init(name: "homeserver", connected: false)), name: "dashboard-siblings-unknown"),
+            view(Samples.dashboard(upstream: .init(name: "homeserver", owner: "alex@example.com", others: [], above: Samples.higher)), name: "dashboard-chain"),
             view(loading, name: "dashboard-loading"),
             view(off, engine: MenuModel(phase: .off, registration: .off), name: "dashboard-engine-off"),
             view(off, engine: MenuModel(phase: .notResponding, registration: .on), name: "dashboard-engine-silent"),
@@ -168,6 +169,11 @@ enum Snapshots {
         func control(_ state: UpstreamState) -> AnyView {
             AnyView(ControlMeView(model: Samples.machinesModel(state), now: Samples.now))
         }
+        func left() -> MachinesModel {
+            let model = Samples.machinesModel(machines: Samples.machineList)
+            model.apply(left: true)
+            return model
+        }
         return [
             ("add-1-form", add(.idle)),
             ("add-2-connecting", add(.connecting, address: "mini.local", code: "7F3K-92QM-XD4T")),
@@ -179,6 +185,10 @@ enum Snapshots {
             ("control-3-expired", control(Samples.pairing(invitation: -5))),
             ("control-4-request", control(Samples.pairing(request: true))),
             ("control-5-controlled", control(Samples.pairing(upstream: true))),
+            ("control-6-request-chain", control(Samples.pairing(request: true, above: Samples.higher))),
+            ("control-7-chain", AnyView(ControlMeView(model: Samples.machinesModel(Samples.pairing(upstream: true, above: Samples.higher), machines: Samples.machineList), now: Samples.now))),
+            ("control-8-loop-unknown", control(Samples.pairing(upstream: true, above: nil, reason: Samples.loop))),
+            ("control-9-left", AnyView(ControlMeView(model: left(), now: Samples.now))),
         ]
     }
 
@@ -206,10 +216,12 @@ enum Snapshots {
             many.append(session("lynx-\(index)", "Refactor module number \(index)", index == 28 ? "starting" : "working", 60 - index * 2))
         }
         let machines = [EngineStatus.MachineState(name: "attic", reachable: false, reason: "connection refused")]
-        let asking = Samples.pairing(request: true).request
+        let asking = Samples.pairing(request: true, above: Samples.higher).request
         let phases: [(String, EnginePhase, Bool)] = [
             ("running", .running(.init(counts: .init(working: 2, needsYou: 1), sessions: few, machines: machines)), false),
             ("controlled", .running(.init(counts: .init(working: 1), sessions: [few[1]], upstream: .init(name: "homeserver", others: []))), false),
+            ("chain", .running(.init(counts: .init(idle: 1), upstream: .init(name: "homeserver", owner: "alex@example.com", above: Samples.higher))), false),
+            ("loop", .running(.init(counts: .init(idle: 1), upstream: .init(name: "homeserver", reason: Samples.loop))), false),
             ("request", .running(.init(counts: .init(idle: 2), request: asking)), false),
             ("thirty", .running(.init(counts: .init(working: 28, needsYou: 2, idle: 4), sessions: many)), false),
             ("idle", .running(.init(counts: .init(idle: 1))), false),
@@ -272,6 +284,7 @@ enum Snapshots {
         }
         return [
             ("settings-machines", machines(Samples.pairing(upstream: true), Samples.machineList)),
+            ("settings-machines-chain", machines(Samples.pairing(upstream: true, above: Samples.higher), Samples.machineList)),
             ("settings-machines-siblings", machines(Samples.pairing(upstream: true, others: Samples.siblings.map { ["name": $0.name, "online": $0.online] }), [])),
             ("settings-machines-siblings-unknown", machines(Samples.pairing(upstream: true, others: nil), [])),
             ("settings-machines-none", machines(UpstreamState(), [])),

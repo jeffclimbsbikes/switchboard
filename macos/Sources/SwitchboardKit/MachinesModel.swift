@@ -20,6 +20,8 @@ public final class MachinesModel {
     public private(set) var problem: String?
     public private(set) var loaded = false
     public private(set) var busy = false
+    /// This Mac stopped being controlled while the app ran.
+    public private(set) var left = false
 
     @ObservationIgnored private let client: @MainActor () async -> ControlClient?
     @ObservationIgnored private let pause: Duration
@@ -31,6 +33,7 @@ public final class MachinesModel {
 
     public func apply(machines: [Machine], upstream: UpstreamState) {
         (self.machines, self.upstream, loaded) = (machines, upstream, true)
+        if upstream.upstream != nil { left = false }
     }
 
     public func apply(adding: Adding) { self.adding = adding }
@@ -106,8 +109,16 @@ public final class MachinesModel {
     }
 
     public func leave() async {
-        await act { try await $0.leaveUpstream() }
+        await act {
+            try await $0.leaveUpstream()
+            self.left = true
+        }
     }
+
+    public func apply(left: Bool) { self.left = left }
+
+    /// Shown with what leaving does not undo, when this Mac controls machines itself.
+    public var keyWarning: String? { machines.isEmpty ? nil : keyStays }
 
     /// Follows what happens on the other side while a window shows it.
     public func watch() async {

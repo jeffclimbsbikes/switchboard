@@ -68,9 +68,9 @@ async fn only_names_and_whether_they_are_online_are_told() {
     let told: Arc<Mutex<Vec<Value>>> = Arc::default();
     let log = told.clone();
     let (main, _evil) = with_puppet(quick(), move |asked| {
-        if asked.what == "POST others" {
-            let list = serde_json::from_slice(&asked.body).unwrap();
-            log.lock().unwrap().push(list);
+        if asked.what == "POST above" {
+            let body: Value = serde_json::from_slice(&asked.body).unwrap();
+            log.lock().unwrap().push(body["others"].clone());
         }
         nothing(&asked.what)
     })
@@ -87,7 +87,7 @@ async fn only_names_and_whether_they_are_online_are_told() {
 #[tokio::test]
 async fn a_machine_that_refuses_the_list_stays_connected() {
     let (main, _old) = with_puppet(quick(), |asked| match asked.what.as_str() {
-        "POST others" => Reply::Json(404, br#"{"error":"There is no such request."}"#.to_vec()),
+        "POST above" => Reply::Json(404, br#"{"error":"There is no such request."}"#.to_vec()),
         what => nothing(what),
     })
     .await;
@@ -104,8 +104,11 @@ async fn a_hostile_list_is_cut_to_what_makes_sense() {
     learns(&mini, &[]).await;
     let (address, main_key) = (mini.address(), main.key());
     let hostile = client(&main_key, address, None);
+    let me = json!({"name": "home", "account": "alex", "key_hash": main_key.hash().to_string()});
+    let said = |list: &Value| json!({"others": list, "above": [me]});
     let tell = async |list: &Value| {
-        let call = Call::post("others", list).unwrap();
+        let body = said(list);
+        let call = Call::post("above", &body).unwrap();
         hostile.call::<Value>(call).await
     };
 
@@ -133,14 +136,15 @@ async fn a_hostile_list_is_cut_to_what_makes_sense() {
     };
     tell(&many(1_500)).await.unwrap();
     assert_eq!(others(&mini).unwrap().len(), 200);
-    for refused in [many(5_000), json!({"name": "attic"})] {
+    for refused in [many(20_000), json!({"name": "attic"})] {
         let told = tell(&refused).await;
         assert!(matches!(told, Err(CallError::Refused { .. })), "{told:?}");
     }
     assert_eq!(others(&mini).unwrap().len(), 200);
 
     let stranger = client(&Identity::generate().unwrap(), address, None);
-    let call = Call::post("others", &strange).unwrap();
+    let body = said(&strange);
+    let call = Call::post("above", &body).unwrap();
     let told = stranger.call::<Value>(call).await;
     assert!(
         matches!(told, Err(CallError::Trouble(Trouble::NotPaired))),
