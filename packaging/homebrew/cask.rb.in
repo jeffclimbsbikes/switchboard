@@ -13,18 +13,12 @@ cask "switchboard" do
   app "Switchboard.app"
   binary "#{appdir}/Switchboard.app/Contents/Helpers/switchboard"
 
-  # Homebrew itself opens an app again only after an upgrade. `--installed` keeps that from showing a window. With
-  # nobody logged in at the screen it can't open, which is no reason to undo the install.
-  postflight_steps do
-    run "/usr/bin/open", args: ["-g", "{{appdir}}/Switchboard.app", "--args", "--installed"], must_succeed: false
-  end
-
-  # Homebrew does these in this order, on uninstall, reinstall and upgrade. The first script stops brew when a session
-  # of Switchboard runs it: that session would end halfway, with the app gone. The app is what puts the engine back
-  # into launchd, so a closed app is opened first when the engine is running. Only a closed one: opening a running app
-  # shows its window.
-  # `launchctl:` does not wait for the engine to exit, so the last script does (launchd allows it 60 s), before the
-  # app is moved away. It also takes out an engine that the app put back in the meantime.
+  # Homebrew does these in this order, on uninstall, reinstall and upgrade, and after an upgrade reopens the app if
+  # it quit it. The first script stops brew when a session of Switchboard runs it: that session would end halfway,
+  # with the app gone. The app is what puts the engine back into launchd, so a closed app is opened first when the
+  # engine is running. Only a closed one: opening a running app shows its window. `launchctl:` does not wait for the
+  # engine to exit, so the last script does (launchd allows it 60 s), before the app is moved away. It also takes
+  # out an engine that the app put back in the meantime.
   uninstall early_script: {
               executable:   "/bin/sh",
               args:         ["-c", <<~SH],
@@ -65,8 +59,9 @@ cask "switchboard" do
             }
 
   caveats <<~EOS
-    Switchboard is in the menu bar. The first time, it asks what to set up.
-    Not there? Run: open "#{appdir}/Switchboard.app"
+    Open it now, also after a reinstall: nothing runs until you do.
+      open "#{appdir}/Switchboard.app"
+    It sits in the menu bar, and the first time it asks what to set up.
     Over SSH, run: switchboard setup
   EOS
 

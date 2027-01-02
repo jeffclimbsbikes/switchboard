@@ -27,16 +27,17 @@ brew tap-new --no-git local/test >/dev/null
 casks=$(brew --repository local/test)/Casks
 mkdir -p "$casks"
 
-# The cask as it ships, but of this version and from this file, and without the question macOS asks about downloads.
+# The cask as it ships, but of this version and from this file.
 cask() {
-  "$here/render.sh" cask "$1" "$(shasum -a 256 "$2" | cut -d' ' -f1)" | sed -E "s|^  url .*|  url \"file://$2\"|
-s|^  postflight_steps do|&\\
-    run \"/usr/bin/xattr\", args: [\"-dr\", \"com.apple.quarantine\", \"{{appdir}}/Switchboard.app\"]|" \
+  "$here/render.sh" cask "$1" "$(shasum -a 256 "$2" | cut -d' ' -f1)" | sed -E "s|^  url .*|  url \"file://$2\"|" \
     > "$casks/switchboard.rb"
-  grep -q com.apple.quarantine "$casks/switchboard.rb"
 }
-# Homebrew opens it; nobody here does.
-app() { pgrep -f '^/Applications/Switchboard.app/Contents/MacOS/Switchboard( |$)' || true; }
+# macOS would ask the person first.
+start() {
+  xattr -dr com.apple.quarantine /Applications/Switchboard.app
+  open /Applications/Switchboard.app
+}
+app() { pgrep -f '^/Applications/Switchboard.app/Contents/MacOS/Switchboard$' || true; }
 opened() {
   for _ in $(seq 30); do
     now=$(app)
@@ -90,15 +91,18 @@ defaults write io.github.jeffclimbsbikes.switchboard runInBackground -bool true
 
 cask 9.0.0 "$first"
 brew install --cask local/test/switchboard
+start
 opened install
 engine install
 /opt/homebrew/bin/switchboard --version
 cask 9.0.0 "$new"
 brew reinstall --cask local/test/switchboard
+start
 opened reinstall
 engine reinstall
 # As when the person quit the app: the engine goes on, and comes back all the same.
 osascript -e 'quit app id "io.github.jeffclimbsbikes.switchboard"'
+# After an upgrade Homebrew opens it again itself.
 cask 9.0.1 "$new"
 brew upgrade --cask local/test/switchboard
 opened upgrade

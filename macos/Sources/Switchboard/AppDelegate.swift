@@ -43,7 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: AppModel
     private let windowState = WindowState()
     private let log: URL
-    private let started = ContinuousClock.now
     private var setupWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var dashboardWindow: NSWindow?
@@ -80,13 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if model.needsSetup { showSetup() } else if !isFreshFromHomebrew { showDashboard() }
+        if model.needsSetup { showSetup() } else { showDashboard() }
         return false
-    }
-
-    /// The cask opens the app, and after an upgrade Homebrew does it once more: not a person asking for a window.
-    private var isFreshFromHomebrew: Bool {
-        CommandLine.arguments.contains("--installed") && started.duration(to: .now) < .seconds(5)
     }
 
     /// The disk image, or the read-only copy macOS runs a downloaded app from. An engine registered from there is
