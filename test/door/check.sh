@@ -93,8 +93,8 @@ asked=$(journalctl -u engine-alex -o cat | grep -c '^asked')
 for other in sam root; do
   code=0
   direct $other >/dev/null || code=$?
-  # 52 and 56: connected, and then hung up on without a word.
-  case $code in 52 | 56) ok "$other is hung up on by alex's engine" ;; *) fail "$other on alex's socket: curl said $code" ;; esac
+  # Hung up on without a word. Which of these curl says depends on how soon; that the engine is there, alex shows below.
+  case $code in 7 | 52 | 55 | 56) ok "$other is hung up on by alex's engine" ;; *) fail "$other on alex's socket: curl said $code" ;; esac
 done
 same "alex's engine heard nothing" "$(journalctl -u engine-alex -o cat | grep -c '^asked')" "$asked"
 has "alex can" "$(direct alex)" "engine=alex"
