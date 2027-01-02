@@ -1,5 +1,6 @@
 #!/bin/bash
-# packaging/homebrew/test-cask.sh <Switchboard.app>
+# packaging/homebrew/test-cask.sh <Switchboard.app or .dmg> [<published .dmg>]
+# With a published one, that is installed first and the new one goes over it, as it does for everyone who has it.
 # Installs, reinstalls, upgrades and removes the app with Homebrew, and looks each time whether the engine runs. Only
 # in CI: it opens the app and replaces the Switchboard and the config of whoever runs it. The app given is gone
 # afterwards.
@@ -7,21 +8,31 @@ set -euo pipefail
 [ -n "${CI:-}" ] || { echo "test-cask.sh: only in CI" >&2; exit 64; }
 here=$(cd "$(dirname "$0")" && pwd -P)
 work=$(mktemp -d)
-ditto -c -k --keepParent "$1" "$work/Switchboard.zip"
-# Else macOS opens this copy, not the installed one.
-rm -rf "$1"
-sum=$(shasum -a 256 "$work/Switchboard.zip" | cut -d' ' -f1)
+case "$1" in
+  *.dmg) new=$work/new.dmg; cp "$1" "$new" ;;
+  *)
+    new=$work/new.zip
+    ditto -c -k --keepParent "$1" "$new"
+    # Else macOS opens this copy, not the installed one.
+    rm -rf "$1"
+    ;;
+esac
+first=$new
+if [ -n "${2:-}" ]; then
+  first=$work/published.dmg
+  cp "$2" "$first"
+fi
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 brew tap-new --no-git local/test >/dev/null
 casks=$(brew --repository local/test)/Casks
 mkdir -p "$casks"
 
-# The cask as it ships, but with this build, from a file.
+# The cask as it ships, but of this version and from this file.
 cask() {
-  "$here/render.sh" cask "$1" "$sum" | sed -E "s|^  url .*|  url \"file://$work/Switchboard.zip\"|" \
+  "$here/render.sh" cask "$1" "$(shasum -a 256 "$2" | cut -d' ' -f1)" | sed -E "s|^  url .*|  url \"file://$2\"|" \
     > "$casks/switchboard.rb"
 }
-# Not notarized, so macOS would ask first.
+# macOS would ask the person first.
 start() {
   xattr -dr com.apple.quarantine /Applications/Switchboard.app
   open /Applications/Switchboard.app
@@ -45,7 +56,7 @@ opened() {
 engine() {
   for _ in $(seq 90); do
     now=$(launchctl print "gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine" 2>/dev/null |
-      sed -n 's/^[[:space:]]*pid = //p')
+      sed -n 's/^[[:space:]]*pid = //p' || true)
     if [ -n "$now" ] && [ "$now" != "${engine_before:-}" ] && /opt/homebrew/bin/switchboard status >/dev/null 2>&1; then
       echo "ok: the engine runs after $1"
       # Says whether macOS refused at first, which the app has to get over by asking again.
@@ -78,18 +89,19 @@ TOML
 chmod 600 ~/.config/switchboard/config.toml
 defaults write io.github.jeffclimbsbikes.switchboard runInBackground -bool true
 
-cask 9.0.0
+cask 9.0.0 "$first"
 brew install --cask local/test/switchboard
 start
 opened install
 engine install
 /opt/homebrew/bin/switchboard --version
+cask 9.0.0 "$new"
 brew reinstall --cask local/test/switchboard
 start
 opened reinstall
 engine reinstall
 # After an upgrade Homebrew opens it again itself.
-cask 9.0.1
+cask 9.0.1 "$new"
 brew upgrade --cask local/test/switchboard
 opened upgrade
 engine upgrade

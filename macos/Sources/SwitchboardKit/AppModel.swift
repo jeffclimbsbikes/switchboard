@@ -160,7 +160,7 @@ public final class AppModel {
     /// Setup also brings the menu bar app back after a restart; Settings keeps the two apart.
     public func turnOnFromSetup() async {
         turnOn()
-        if registration != .off { await setMenuBarAppAtLogin(true, keeping: problem) }
+        await setMenuBarAppAtLogin(true, keeping: problem)
     }
 
     public func turnOff() async {

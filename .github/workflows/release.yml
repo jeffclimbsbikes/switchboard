@@ -168,6 +168,16 @@ jobs:
         run: cargo test --locked -p blackbox --test blackbox
         env:
           SWITCHBOARD_BIN: /Applications/Switchboard.app/Contents/Helpers/switchboard
+      # The signed app over the one people have now: the engine has to run after each step, or nothing is published.
+      - name: Install, reinstall, upgrade and remove with Homebrew
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf /Applications/Switchboard.app
+          mkdir published
+          gh release download --pattern 'Switchboard-*.dmg' --dir published
+          packaging/homebrew/test-cask.sh Switchboard-*.dmg published/Switchboard-*.dmg
 
   publish:
     needs: [linux-test, mac-test]

@@ -201,6 +201,18 @@ struct AppModelTests {
         try await until { !model.setup.canTryAgain }
     }
 
+    @Test func setupBringsTheAppBackAtLoginAlsoWhenMacOSRefusesTheEngineAtFirst() async throws {
+        let harness = try Harness()
+        try harness.writeConfig()
+        harness.engine.refuses = 1
+        let model = try harness.model()
+        defer { model.stop() }
+        await model.start()
+        await model.turnOnFromSetup()
+        #expect(harness.menuBarApp.registration == .on)
+        try await until { harness.engine.registration == .on }
+    }
+
     @Test func stopsAskingOnceTurnedOff() async throws {
         let harness = try Harness()
         let model = try replaced(harness, refuses: .max)
