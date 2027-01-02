@@ -35,9 +35,7 @@ const LINK_PORT: u16 = 8788;
 /// How long the service gets to answer after it is started; longer while it is still at it.
 const UP_LIMIT: Duration = Duration::from_secs(20);
 const SLOW_UP_LIMIT: Duration = Duration::from_secs(45);
-/// In the state directory: the person said not to run it in the background.
-const DECLINED: &str = "no-service";
-pub(crate) use service::serves;
+pub(crate) use service::{config_home, serves};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Tool {
@@ -286,8 +284,10 @@ impl Host {
         self.socket.parent().unwrap_or(&self.home)
     }
 
-    fn declined(&self) -> bool {
-        self.state_dir().join(DECLINED).exists()
+    /// Whether to offer running in the background: on a first run, and after a yes, which left a saved `PATH`.
+    /// A set-up computer with the service off and nothing saved keeps its no.
+    fn offers_service(&self) -> bool {
+        self.present.config.is_none() || crate::net::saved_path(self.state_dir()).is_some()
     }
 
     /// Keeps what a later run, or the service, has to know and cannot ask. Nothing depends on it enough to
@@ -305,12 +305,11 @@ impl Host {
             return;
         }
         if wanted {
-            let _ = std::fs::remove_file(dir.join(DECLINED));
             if let Some(path) = std::env::var_os("PATH").and_then(|p| p.into_string().ok()) {
                 let _ = crate::net::save_path(dir, &path);
             }
         } else {
-            let _ = std::fs::write(dir.join(DECLINED), "");
+            crate::net::forget_path(dir);
         }
     }
 
@@ -603,8 +602,8 @@ async fn ask(ui: &Ui, host: &Host, args: &Args) -> anyhow::Result<Answers> {
         manager => {
             let app = matches!(manager, Manager::App(_));
             if service.is_none() {
-                // Yes, unless they said no before: a step that failed must not turn into a no.
-                let at = usize::from(!app && !present.service_on() && host.declined());
+                // A step that failed must not turn a yes into a no.
+                let at = usize::from(!app && !present.service_on() && !host.offers_service());
                 let question = if app {
                     Select::new(
                         "Run it in the background with the Switchboard app?",
@@ -907,6 +906,8 @@ async fn came_up(host: &Host, step: &Step, since: u64) -> Result<Option<String>,
     let old = replaced_by(host, step);
     let systemd = matches!(host.present.manager, Manager::Systemd { .. });
     let began = tokio::time::Instant::now();
+    // The time to come up counts from when the old one stops answering.
+    let mut gone = None;
     let seen = loop {
         let seen = probe(&host.socket).await;
         if seen.as_ref().is_some_and(|s| {
@@ -918,10 +919,20 @@ async fn came_up(host: &Host, step: &Step, since: u64) -> Result<Option<String>,
         }) {
             return Ok(None);
         }
-        let waited = began.elapsed();
-        if waited >= SLOW_UP_LIMIT || waited >= UP_LIMIT && !(systemd && service::is_active().await)
-        {
-            break seen;
+        if seen.as_ref().is_some_and(|s| Some(s.pid) == old) {
+            // Still there this late, it is finishing its turns, or was never told.
+            if began.elapsed() >= UP_LIMIT {
+                break seen;
+            }
+            gone = None;
+        } else {
+            let waited = gone.get_or_insert_with(tokio::time::Instant::now).elapsed();
+            // Without systemd there is nothing to ask whether it is still starting.
+            if waited >= SLOW_UP_LIMIT
+                || waited >= UP_LIMIT && systemd && !service::is_active().await
+            {
+                break seen;
+            }
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     };

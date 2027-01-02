@@ -844,10 +844,14 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
         p.add("workspaces", "configure at least one workspace");
     }
 
-    let http_enabled = root
-        .section("http", p, |h, p| h.boolean("enabled", false, p))
-        .unwrap_or(false);
+    let http_set = root
+        .section("http", p, |h, p| {
+            h.get("enabled").map(|_| h.boolean("enabled", false, p))
+        })
+        .flatten();
     let auth = auth(root, p);
+    // Unsaid, only a sign-in turns the web listener on.
+    let http_enabled = http_set.unwrap_or(matches!(auth, Auth::CloudflareAccess { .. }));
     let door = door(root, p);
     let link = link(root, p);
     let notify = notify(root, p);

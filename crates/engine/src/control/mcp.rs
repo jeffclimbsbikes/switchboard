@@ -13,8 +13,9 @@ use crate::mcp::{Answer, Handled, error_message};
 /// Past the longest `wait`: a `start` may first download attachments and start an agent.
 const PATIENCE: Duration = Duration::from_secs(600);
 
-/// How long a message waits for a service that is starting, which may take its login shell 30 s.
-const COMING_UP: Duration = Duration::from_secs(45);
+/// How long a message waits for a service that is starting. Claude Code gives a server 30 s to start, and has to
+/// hear why within that.
+const COMING_UP: Duration = Duration::from_secs(25);
 const GONE: &str = "switchboard is not running. Try again once it is.";
 const SERVICE_GONE: &str = "switchboard's background service is not answering. See `systemctl --user status switchboard` and `journalctl --user -u switchboard`.";
 
@@ -110,5 +111,26 @@ impl Answer for Running {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_on_a_silent_service_before_claude_code_gives_up_on_stdio() {
+        let dir = tempfile::tempdir().unwrap();
+        let running = Running {
+            socket: dir.path().join("control.sock"),
+            limit: PATIENCE,
+            patience: COMING_UP,
+            gone: SERVICE_GONE,
+        };
+        let began = tokio::time::Instant::now();
+        let why = running.ask(Value::Null).await.err().unwrap();
+        assert!(why.contains("systemctl --user status"), "{why}");
+        let waited = began.elapsed();
+        assert!(waited < Duration::from_secs(30), "{waited:?}");
     }
 }

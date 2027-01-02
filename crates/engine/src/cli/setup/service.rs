@@ -97,11 +97,14 @@ fn base(variable: &str, home: &Path, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| home.join(fallback))
 }
 
+/// `XDG_CONFIG_HOME`, or the usual place.
+pub fn config_home(home: &Path) -> PathBuf {
+    base("XDG_CONFIG_HOME", home, ".config")
+}
+
 /// Where setup writes the unit: it wins over one a package put elsewhere.
 pub fn unit_path(home: &Path) -> PathBuf {
-    base("XDG_CONFIG_HOME", home, ".config")
-        .join("systemd/user")
-        .join(UNIT)
+    config_home(home).join("systemd/user").join(UNIT)
 }
 
 fn unit_current(wanted: &str, home: &Path) -> bool {
@@ -152,6 +155,7 @@ pub async fn look(program: &Path, config: &Path, home: &Path) -> Manager {
         false => None,
     };
     let own = systemctl(&["is-enabled", UNIT]).await.is_ok();
+    let state_dir = crate::control::paths::resolve(config).state_dir;
     let uid = rustix::process::getuid().as_raw().to_string();
     let lingering = run("loginctl", &["show-user", &uid, "--property=Linger"])
         .await
@@ -160,6 +164,7 @@ pub async fn look(program: &Path, config: &Path, home: &Path) -> Manager {
         unit_current: unit(program, config, home).is_ok_and(|u| unit_current(&u, home)),
         enabled: own,
         brew,
+        ours: serves(&config_home(home), home, &state_dir),
         lingering,
     }
 }
@@ -205,8 +210,8 @@ fn unquoted(text: &str) -> String {
 
 /// Whether a service that is switched on for this account serves `state_dir`. Read from the files, since
 /// whoever asks may have no way to systemd's bus.
-pub fn serves(home: &Path, state_dir: &Path) -> bool {
-    let wants = base("XDG_CONFIG_HOME", home, ".config").join("systemd/user/default.target.wants");
+pub fn serves(config_home: &Path, home: &Path, state_dir: &Path) -> bool {
+    let wants = config_home.join("systemd/user/default.target.wants");
     [UNIT, BREW_UNIT].into_iter().any(|unit| {
         let link = wants.join(unit);
         if link.symlink_metadata().is_err() {
@@ -255,6 +260,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
         let usual = home.join("state");
+        let at = home.join(".config");
+        let serves = |home: &Path, state_dir: &Path| serves(&at, home, state_dir);
         let config = home.join("my \"odd\" 100%.toml");
         std::fs::write(&config, format!("state_dir = '{}'", usual.display())).unwrap();
         assert!(!serves(home, &usual));

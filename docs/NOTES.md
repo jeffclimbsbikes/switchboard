@@ -444,13 +444,13 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   the state directory or config and the unit's last journal lines. Not every system keeps a journal a user can read,
   hence the direct checks.
 - A status `setup` cannot read is an older engine. It is restarted through systemd, which it need not understand.
-- `stdio` waits for an enabled service instead of taking the state lock in the gap of a restart. It reads the unit's
+- `stdio` waits, at most 25 s (Claude Code gives a server 30 s to start), for an enabled service instead of taking the state lock in the gap of a restart. It reads the unit's
   links rather than asking systemd: an MCP client may have no session bus.
 - The unit restarts after 2 s, and from systemd 254 on backs off to 15 s, never further, because systemd does not
   reset its count after a good start and every later restart would pay for old crashes. No start limit: systemd 245
   (Ubuntu 20.04) has no backoff, and a limit there would leave a service off after a passing problem.
-- The web listener is off unless `[http] enabled = true`. A config written by hand without `[http]` used to serve on
-  `listen`, and has to say so now.
+- Unless `[http] enabled` says so, the web listener is on only with `auth.login = "cloudflare-access"`. A config
+  without `[http]` and without that sign-in used to serve on `listen`, and has to say so now.
 - A service whose login shell does not answer in 30 s starts with the `PATH` `setup` saw (`login-path` in the state
   directory), asks again later, and restarts when idle if the shell then names more folders.
 - The Homebrew formula has no `service` block: two units for one engine failed each other. `setup` takes over one

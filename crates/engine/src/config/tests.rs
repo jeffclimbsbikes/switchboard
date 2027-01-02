@@ -387,6 +387,18 @@ fn sign_in_needs_a_public_url() {
 }
 
 #[test]
+fn unsaid_the_web_listener_is_on_only_with_cloudflare_access() {
+    let public = "public_url = \"https://switchboard.example.com\"";
+    assert!(with(public, ACCESS).unwrap().http_enabled);
+    let off = format!("[http]\nenabled = false\n{ACCESS}");
+    assert!(!with(public, &off).unwrap().http_enabled);
+    let dev = "[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\"";
+    assert!(!with("", dev).unwrap().http_enabled);
+    assert!(!with("", "[http]").unwrap().http_enabled);
+    assert!(with("", WEB).unwrap().http_enabled);
+}
+
+#[test]
 fn a_web_port_open_without_sign_in_is_warned_about() {
     use crate::control::checks::open_web_port;
     let on = "[http]\nenabled = true";

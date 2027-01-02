@@ -173,7 +173,11 @@ pub fn save_path(state_dir: &Path, path: &str) -> std::io::Result<()> {
     std::fs::write(state_dir.join(SAVED), path)
 }
 
-fn saved_path(state_dir: &Path) -> Option<String> {
+pub fn forget_path(state_dir: &Path) {
+    let _ = std::fs::remove_file(state_dir.join(SAVED));
+}
+
+pub fn saved_path(state_dir: &Path) -> Option<String> {
     let saved = std::fs::read_to_string(state_dir.join(SAVED)).ok()?;
     Some(saved.trim().to_owned()).filter(|s| !s.is_empty())
 }

@@ -53,7 +53,7 @@ home = "~/src/my-project"
 # workspaces = ["home"]
 
 # The web listener (MCP over HTTP, OAuth, dashboard) on `listen`. Without [auth] every account on this computer
-# could use it, so it is off; stdio, the Mac app and a main switchboard do not need it.
+# could use it, so it is off unless Cloudflare Access is set up; stdio, the Mac app and a main switchboard do not need it.
 [http]
 enabled = false   # true for claude.ai or the web dashboard, with [auth] and public_url
 

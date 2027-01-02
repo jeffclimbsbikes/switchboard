@@ -278,8 +278,9 @@ async fn supervise(
 /// MCP over stdin and stdout: through the running engine when there is one, else with one of its own.
 pub async fn stdio(config: Arc<Config>) -> anyhow::Result<u8> {
     // A service that is switched on owns the state directory, also in the seconds it is restarting.
+    let home = crate::config::parse::home_dir();
     let running = if cfg!(target_os = "linux")
-        && super::setup::serves(&crate::config::parse::home_dir(), &config.state_dir)
+        && super::setup::serves(&super::setup::config_home(&home), &home, &config.state_dir)
     {
         Some(control::mcp::Running::service(&config))
     } else {

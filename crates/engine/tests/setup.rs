@@ -258,9 +258,12 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let seen = calls.clone();
     let (old, restarted) = (home.path("old"), home.path("restarted"));
+    let slow = home.path("slow");
     std::thread::spawn(move || {
         let mut looks = 0;
         let mut pid = 1;
+        // From the restart on: how long the old one still answers, and then how long nothing does.
+        let mut slow_restart = None;
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut request = Vec::new();
@@ -288,11 +291,29 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
             let invitation = r#"{"address":"mini.local:8788","code":"7F3K-92QM-XD4T","expiresAt":"2099-01-01T00:00:00Z"}"#;
             if call == "POST /v1/restart" {
                 pid += 1;
+                let times = std::fs::read_to_string(&slow).ok().and_then(|text| {
+                    let (old, silent) = text.split_once(' ')?;
+                    Some((old.parse().ok()?, silent.parse().ok()?))
+                });
+                slow_restart = times.map(|(old, silent): (u64, u64)| {
+                    let gone = Instant::now() + Duration::from_secs(old);
+                    (gone, gone + Duration::from_secs(silent))
+                });
+            }
+            let mut answering = pid;
+            if call == "GET /v1/status"
+                && let Some((gone, back)) = slow_restart
+            {
+                if Instant::now() < gone {
+                    answering = pid - 1;
+                } else if Instant::now() < back {
+                    continue;
+                }
             }
             let status = r#"{"api":1,"version":"0.1.0","pid":PID,"startedAt":"","service":true,"state":"running","dashboardUrl":null,"counts":{"working":0,"needsYou":0,"idle":0},"sessions":[],"machines":[]}"#;
             let answer = match call.as_str() {
                 "GET /v1/status" if old.exists() && !restarted.exists() => OLD_STATUS.to_owned(),
-                "GET /v1/status" => status.replace("PID", &pid.to_string()),
+                "GET /v1/status" => status.replace("PID", &answering.to_string()),
                 "POST /v1/upstream/invitation" => invitation.to_owned(),
                 "POST /v1/machines" => r#"{"state":"waiting_for_approval","id":"a1","name":"mini"}"#.to_owned(),
                 "GET /v1/machines/added/a1" => r#"{"state":"connected","machine":{"name":"mini","address":"mini.local:8788","reachable":true,"agents":["mini/claude","mini/opencode"]}}"#.to_owned(),
@@ -580,6 +601,29 @@ fn add_asks_for_the_address_and_the_code_and_waits_for_the_yes() {
     assert!(calls.contains(r#""code":"7F3K-92QM-XD4T""#), "{calls}");
 }
 
+/// Sets up, then adds a folder to an engine whose restart takes this long.
+fn restart_that_takes(old: u64, silent: u64) -> std::process::Output {
+    let home = Home::new();
+    engine(&home);
+    let first = home.command(&EVERYTHING).output().unwrap();
+    assert!(first.status.success(), "{first:?}");
+    std::fs::create_dir(home.path("notes")).unwrap();
+    std::fs::write(home.path("slow"), format!("{old} {silent}")).unwrap();
+    // As the app runs it, on a Mac.
+    std::fs::write(home.path("enabled"), "").unwrap();
+    home.command(&["--folder", "~/notes", "--yes"])
+        .output()
+        .unwrap()
+}
+
+/// Nothing says whether a Mac's app is still starting the engine, so it gets the long wait.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_restart_without_systemd_may_take_longer_than_20_s() {
+    let done = restart_that_takes(0, 25);
+    assert!(done.status.success(), "{done:?}");
+}
+
 const EVERYTHING: [&str; 8] = [
     "--folder",
     "~/code/app",
@@ -673,6 +717,29 @@ mod systemd {
         let printed = String::from_utf8_lossy(&done.stdout);
         assert!(printed.contains("older than this program"), "{printed}");
         assert!(home.path("restarted").exists());
+    }
+
+    #[test]
+    fn the_time_to_come_up_counts_from_when_the_old_engine_is_gone() {
+        let done = restart_that_takes(8, 15);
+        assert!(done.status.success(), "{done:?}");
+    }
+
+    #[test]
+    fn a_set_up_computer_without_the_service_keeps_its_no() {
+        let home = Home::new();
+        std::fs::create_dir_all(home.config().parent().unwrap()).unwrap();
+        std::fs::write(
+            home.config(),
+            "[agents.claude]\ndriver = \"claude\"\n[workspaces]\napp = \"/tmp\"\n",
+        )
+        .unwrap();
+        let args = ["--folder", "~/code/app", "--agent", "claude", "--no-owner"];
+        let mut terminal = Terminal::start(home.command(&args), 80);
+        terminal.expect("Keep it running in the background?");
+        terminal.expect("❯ No, I will run");
+        terminal.send(CTRL_C);
+        terminal.expect("Stopped.");
     }
 
     #[test]

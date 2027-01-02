@@ -242,7 +242,7 @@ With an `[archive]` section, sessions left alone for 35 days are summarized by a
 switchboard runs coding agents with whatever permissions you give them. With `bypassPermissions`, anyone who can call it can run code as you. It has no sandbox of its own.
 
 - **One person, one account.** The engine and its agents run as you, with your files and logins. There are no roles inside it.
-- **No open port unless you ask.** The web port is off unless the config has `[http]` with `enabled = true`: local clients and the app use a socket only your account can open.
+- **No open port unless you ask.** The web port is off unless the config turns it on (`enabled = true` under `[http]`) or sets up Cloudflare Access, which `enabled = false` still overrides: local clients and the app use a socket only your account can open.
 - **A web port needs a sign-in.** `auth` `none` and `dev` are refused beyond loopback. On loopback they are still open to every account on the computer, so set them only where you are the only one; `serve` and `check` warn about it.
 - **Remote access** is OAuth with an email allow list. Tokens are stored hashed. A refresh token is good for 30 days from each use and a reused one ends the whole grant. Removing someone in Cloudflare does not end their tokens; taking them out of `allow` and restarting does.
 - **Linked machines** pin each other's keys. See [Control another machine](#control-another-machine).
