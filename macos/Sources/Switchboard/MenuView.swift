@@ -22,6 +22,7 @@ struct MenuView: View {
             header
             if let notice = model.notice { banner(notice) }
             if let problem { banner(problem) }
+            ForEach(model.problems, id: \.self) { banner($0) }
             if let request = model.request { asking(request) }
             if !model.rows.isEmpty {
                 separator

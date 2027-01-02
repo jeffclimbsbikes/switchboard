@@ -311,10 +311,16 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
                 }
             }
             let status = r#"{"api":1,"version":"0.1.0","pid":PID,"startedAt":"","service":true,"state":"running","dashboardUrl":null,"counts":{"working":0,"needsYou":0,"idle":0},"sessions":[],"machines":[]}"#;
+            let mut http = "200 OK";
             let answer = match call.as_str() {
                 "GET /v1/status" if old.exists() && !restarted.exists() => OLD_STATUS.to_owned(),
                 "GET /v1/status" => status.replace("PID", &answering.to_string()),
                 "POST /v1/upstream/invitation" => invitation.to_owned(),
+                "POST /v1/machines" if !body.contains("code") => r#"{"state":"code_needed"}"#.to_owned(),
+                "POST /v1/machines" if body.contains("old.local") && body.contains(r#""replace":false"#) => {
+                    http = "409 Conflict";
+                    r#"{"error":"name_taken","message":"There already is a machine called mini."}"#.to_owned()
+                }
                 "POST /v1/machines" => r#"{"state":"waiting_for_approval","id":"a1","name":"mini"}"#.to_owned(),
                 "GET /v1/machines/added/a1" => r#"{"state":"connected","machine":{"name":"mini","address":"mini.local:8788","reachable":true,"agents":["mini/claude","mini/opencode"]}}"#.to_owned(),
                 "GET /v1/upstream" => {
@@ -330,7 +336,7 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
             };
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                "HTTP/1.1 {http}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
                 answer.len()
             );
         }
@@ -777,4 +783,23 @@ fn asking_for_the_background_where_there_is_none_exits_1() {
     let said = String::from_utf8_lossy(&done.stderr);
     assert!(said.contains("Not running in the background"), "{said}");
     assert!(home.config().exists(), "the rest is done");
+}
+
+#[test]
+fn add_offers_to_replace_a_machine_that_was_set_up_again() {
+    let home = Home::new();
+    let calls = engine(&home);
+    let mut terminal = Terminal::start(home.switchboard(&["add", "old.local"]), 80);
+    terminal.expect("Twelve characters");
+    terminal.expect("ctrl-c stop");
+    terminal.send("7f3k92qmxd4t");
+    terminal.expect("7F3K-92QM-XD4T");
+    terminal.send(ENTER);
+    terminal.expect("Yes, replace the old entry");
+    terminal.send(DOWN);
+    terminal.send(ENTER);
+    terminal.expect("This machine now controls mini");
+    assert_eq!(terminal.exit(), 0, "{}", terminal.text());
+    let calls = calls.lock().unwrap().join("\n");
+    assert!(calls.contains(r#""replace":true"#), "{calls}");
 }

@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 
 use super::setup::pairing::{self, Paired};
 use super::setup::ui::{Stopped, Ui, interactive};
-use super::setup::widgets::{Input, Line as Row, Tone, clean, code_shape};
+use super::setup::widgets::{Input, Line as Row, Select, Tone, clean, code_shape};
 use super::{DONE_STAYS_DONE, EXIT_NOT_RUNNING, KEY_STAYS};
 use crate::control::client::{Reply, request};
 use crate::control::status::{Status, all, beside, consent, describe, higher, printable};
-use crate::link::{Added, ControlRequest, Invitation, Machine, UpstreamState};
+use crate::link::{Added, ControlRequest, Invitation, LOOPED, Machine, UpstreamState};
 
 const QUICK: Duration = Duration::from_secs(10);
 /// Dialling another machine, or waiting for something there to change.
@@ -136,6 +136,10 @@ pub async fn machines(
             println!("{}", machine_line(m));
         }
     }
+    let lost = |m: &Machine| !m.reachable && m.reason.as_deref() != Some(LOOPED);
+    if machines.iter().any(lost) {
+        println!("If a machine has a new address, run: switchboard add <new address>");
+    }
     Ok(0)
 }
 
@@ -162,8 +166,28 @@ fn stopped(ui: &Ui, outcome: anyhow::Result<u8>) -> anyhow::Result<u8> {
     }
 }
 
+async fn connect(ui: &Ui, socket: &Path, body: &Value) -> anyhow::Result<Reply> {
+    let asked = request(socket, "POST", "/v1/machines", Some(body.clone()), SLOW);
+    let reply = ui.spin("Connecting", asked).await??;
+    reply.ok_or_else(|| anyhow::anyhow!("switchboard is not running"))
+}
+
+fn connected(machine: &Machine, known: bool) -> String {
+    let name = printable(&machine.name);
+    let address = printable(machine.address.as_deref().unwrap_or_default());
+    match known {
+        true => format!("{name} was here already. Its address is {address} now."),
+        false => format!("This machine now controls {name}"),
+    }
+}
+
 /// `add` for a person at a terminal.
-async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::Result<u8> {
+async fn guided_add(
+    ui: &Ui,
+    socket: &Path,
+    address: Option<String>,
+    replace: bool,
+) -> anyhow::Result<u8> {
     ui.blank();
     ui.show(&[Row::new(
         &[(Tone::Plain, "  ")],
@@ -186,29 +210,46 @@ async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::
         }
     };
     ui.done("Address", &clean(&address));
-    let input = Input::new("Code", "")
-        .hint("Twelve characters; dashes type themselves.")
-        .shape(code_shape)
-        .check(|typed| {
-            if typed.len() == 14 {
-                Ok(())
-            } else {
-                Err("The code is twelve characters.".into())
+    let mut ask = json!({ "address": address, "replace": replace });
+    // One that is here already and only has a new address needs no code.
+    let mut added = connect(ui, socket, &ask).await?.read::<Added>()?;
+    if matches!(added, Added::CodeNeeded) {
+        let input = Input::new("Code", "")
+            .hint("Twelve characters; dashes type themselves.")
+            .shape(code_shape)
+            .check(|typed| {
+                if typed.len() == 14 {
+                    Ok(())
+                } else {
+                    Err("The code is twelve characters.".into())
+                }
+            });
+        let code = ui.input(input).await?;
+        ui.done("Code", &code);
+        ask["code"] = code.into();
+        let mut reply = connect(ui, socket, &ask).await?;
+        if !replace && reply.code().as_deref() == Some("name_taken") {
+            let question = Select::new(
+                "A machine with that name is here already and does not answer. Is this the same one, set up again?",
+                &["No, leave it", "Yes, replace the old entry"],
+                0,
+            );
+            if ui.select(question).await? == 1 {
+                ask["replace"] = true.into();
+                reply = connect(ui, socket, &ask).await?;
             }
-        });
-    let code = ui.input(input).await?;
-    ui.done("Code", &code);
-    let body = json!({ "address": address, "code": code });
-    let mut added: Added = ui
-        .spin(
-            "Connecting",
-            pairing::api(socket, "POST", "/v1/machines", Some(body)),
-        )
-        .await??
-        .read()?;
+        }
+        added = reply.read()?;
+    }
+    let mut said = None;
     loop {
         match added {
-            Added::WaitingForApproval { id, name } => {
+            Added::CodeNeeded => anyhow::bail!("the engine answered something unexpected"),
+            Added::WaitingForApproval { id, name, reason } => {
+                if let Some(reason) = reason.filter(|r| said.as_ref() != Some(r)) {
+                    ui.say(Tone::Dim, &clean(&format!("{name}: {reason}")));
+                    said = Some(reason);
+                }
                 let path = format!("/v1/machines/added/{}", segment(&id));
                 let label = format!("Waiting for a yes on {}", clean(&name));
                 let wait = async {
@@ -227,10 +268,12 @@ async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::
                     }
                 };
             }
-            Added::Connected { machine } => {
+            Added::Connected { machine, known } => {
                 ui.blank();
-                let name = clean(&machine.name);
-                ui.done(&format!("This machine now controls {name}"), "");
+                ui.done(&clean(&connected(&machine, known)), "");
+                if let Some(reason) = away(&machine) {
+                    ui.say(Tone::Plain, &clean(&reason));
+                }
                 ui.show(&[Row::new(
                     &[(Tone::Plain, "    ")],
                     Tone::Dim,
@@ -246,12 +289,25 @@ async fn guided_add(ui: &Ui, socket: &Path, address: Option<String>) -> anyhow::
     }
 }
 
-pub async fn add(socket: &Path, address: Option<String>, json: bool) -> anyhow::Result<u8> {
+/// That it cannot be used yet, although it was added.
+fn away(machine: &Machine) -> Option<String> {
+    (!machine.reachable).then(|| {
+        let reason = machine.reason.as_deref().unwrap_or("unknown");
+        format!("It does not answer yet ({reason}). Switchboard keeps trying.")
+    })
+}
+
+pub async fn add(
+    socket: &Path,
+    address: Option<String>,
+    replace: bool,
+    json: bool,
+) -> anyhow::Result<u8> {
     // Before asking for anything, so nothing is typed for nothing.
     ask!(socket, "GET", "/v1/status", None, QUICK);
     if interactive() && !json {
         let ui = Ui::open()?;
-        return stopped(&ui, guided_add(&ui, socket, address).await);
+        return stopped(&ui, guided_add(&ui, socket, address, replace).await);
     }
     let address = match address {
         Some(address) => address,
@@ -262,33 +318,47 @@ pub async fn add(socket: &Path, address: Option<String>, json: bool) -> anyhow::
         eprintln!("Say which machine: switchboard add <address>");
         return Ok(super::EXIT_USAGE);
     }
-    let code = read_line("Code shown on that machine: ")?;
-    if code.is_empty() {
-        eprintln!("No code was given.");
-        return Ok(1);
+    let mut body = json!({ "address": address, "replace": replace });
+    let mut reply = ask!(socket, "POST", "/v1/machines", Some(body.clone()), SLOW);
+    if matches!(reply.read::<Added>()?, Added::CodeNeeded) {
+        let code = read_line("Code shown on that machine: ")?;
+        if code.is_empty() {
+            eprintln!("No code was given. `switchboard control open` on that machine shows one.");
+            return Ok(1);
+        }
+        body["code"] = code.into();
+        reply = ask!(socket, "POST", "/v1/machines", Some(body), SLOW);
     }
-    let body = json!({ "address": address, "code": code });
-    let mut reply = ask!(socket, "POST", "/v1/machines", Some(body), SLOW);
-    let mut said = false;
+    let mut said = None;
     loop {
         match reply.read::<Added>()? {
-            Added::WaitingForApproval { id, name } => {
-                if !said {
-                    eprintln!("Waiting for a yes on {}…", printable(&name));
-                    said = true;
+            Added::CodeNeeded => anyhow::bail!("the engine answered something unexpected"),
+            Added::WaitingForApproval { id, name, reason } => {
+                let waiting = match reason {
+                    Some(reason) => format!("Waiting for a yes on {name}… ({reason})"),
+                    None => format!("Waiting for a yes on {name}…"),
+                };
+                if said.as_ref() != Some(&waiting) {
+                    eprintln!("{}", printable(&waiting));
+                    said = Some(waiting);
                 }
                 let path = format!("/v1/machines/added/{}", segment(&id));
                 reply = ask!(socket, "GET", &path, None, SLOW);
             }
-            Added::Connected { machine } => {
+            Added::Connected { machine, known } => {
                 if json {
                     println!("{}", reply.text());
+                } else if known {
+                    println!("{}", connected(&machine, known));
                 } else {
                     println!(
                         "Connected to {}. Its agents: {}",
                         printable(&machine.name),
                         printable(&machine.agents.join(", "))
                     );
+                }
+                if let Some(reason) = away(&machine).filter(|_| !json) {
+                    println!("{}", printable(&reason));
                 }
                 return Ok(0);
             }
@@ -321,6 +391,11 @@ fn asking(r: &ControlRequest) -> String {
     )
 }
 
+fn addresses(i: &Invitation) -> String {
+    let all = std::iter::once(&i.address).chain(&i.also);
+    all.map(String::as_str).collect::<Vec<_>>().join(" or ")
+}
+
 fn describe_upstream(state: &UpstreamState) -> String {
     let mut lines = vec![match &state.upstream {
         Some(u) => format!(
@@ -345,11 +420,14 @@ fn describe_upstream(state: &UpstreamState) -> String {
             lines.push(format!("Its other machines: {}.", printable(&others)));
         }
     }
+    if let Some(problem) = &state.problem {
+        lines.push(format!("Out of reach: {}.", printable(problem)));
+    }
     if let Some(i) = &state.invitation {
         lines.push(format!(
             "A code is open: {} at {}, until {}.",
             printable(&i.code),
-            printable(&i.address),
+            printable(&addresses(i)),
             printable(&i.expires_at)
         ));
     }
@@ -389,9 +467,16 @@ pub async fn control(
             } else {
                 let i: Invitation = reply.read()?;
                 println!(
-                    "Code: {}\nOn the other computer run: switchboard add {}\nThe code works once, until {}.",
+                    "Code: {}\nOn the other computer run: switchboard add {}\n{}The code works once, until {}.",
                     printable(&i.code),
                     printable(&i.address),
+                    match i.also.is_empty() {
+                        true => String::new(),
+                        false => format!(
+                            "If that address does not answer, use {}\n",
+                            printable(&i.also.join(" or "))
+                        ),
+                    },
                     printable(&i.expires_at)
                 );
             }

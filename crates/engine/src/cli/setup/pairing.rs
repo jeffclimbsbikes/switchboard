@@ -69,6 +69,10 @@ pub fn card(invitation: &Invitation) -> Vec<Line> {
         Line::new(&[(Tone::Plain, "  ")], Tone::Dim, bar.clone()),
     ];
     lines.extend(big("Address", &address));
+    for other in &invitation.also {
+        let or = format!("or  {}", clean(other));
+        lines.push(Line::new(&[(Tone::Plain, "    ")], Tone::Plain, or));
+    }
     lines.extend(big("Code", &code));
     lines.push(Line::new(&[(Tone::Plain, "  ")], Tone::Dim, bar));
     lines
@@ -202,6 +206,7 @@ mod tests {
     fn what_another_machine_sends_cannot_steer_the_terminal() {
         let invitation = Invitation {
             address: "mini.local\x1b]0;x\x07".into(),
+            also: Vec::new(),
             code: "7F3K-92QM-XD4T".into(),
             expires_at: String::new(),
         };

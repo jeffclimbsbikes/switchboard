@@ -266,6 +266,7 @@ pub fn config(auth: Auth) -> Config {
         link: LinkConfig {
             name: "homeserver".into(),
             listen: "127.0.0.1:8788".parse().unwrap(),
+            listen_given: true,
             address: None,
         },
         notify: Notify {

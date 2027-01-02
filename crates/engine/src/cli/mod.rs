@@ -40,7 +40,7 @@ usage: switchboard <command> [--config <file>]
   init       write a first config: --workspace <dir>... [--owner <email>], once; --json
   paths      where the config, state and control socket are (--json)
   machines   the machines this one controls; machines remove <name>
-  add        control another machine: add [address], then the code it shows
+  add        control another machine: add [address] [--replace], then the code it shows
   control    who controls this one; control open, allow, deny, leave
   grants     list connected clients; --revoke signs them all out
   archive    summarize old sessions into the archive and remove them; --dry-run lists them
@@ -117,6 +117,9 @@ enum Command {
     },
     Add {
         address: Option<String>,
+        /// Take the place of a machine with the same name that does not answer.
+        #[arg(long)]
+        replace: bool,
     },
     Control {
         #[command(subcommand)]
@@ -218,6 +221,10 @@ pub fn run() -> ExitCode {
     let look = cli
         .look_every
         .map_or(replaced::LOOK_EVERY, Duration::from_millis);
+    let service = matches!(command, Command::Serve { service: true, .. });
+    if service && cfg!(target_os = "macos") {
+        logfile::keep_small(look);
+    }
     let outcome = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -277,7 +284,7 @@ async fn dispatch(
         }
         Command::Status => remote::status(&socket(), json).await,
         Command::Machines { action } => remote::machines(&socket(), action, json).await,
-        Command::Add { address } => remote::add(&socket(), address, json).await,
+        Command::Add { address, replace } => remote::add(&socket(), address, replace, json).await,
         Command::Control { action } => remote::control(&socket(), action, json).await,
         Command::Init {
             mut workspaces,

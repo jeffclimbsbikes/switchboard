@@ -134,12 +134,12 @@ async fn status_has_the_fixtures_shape_and_counts_nothing_on_a_fresh_engine() {
     assert_eq!(code, 200);
     let example = fixture("status.json");
     shaped(&body, &example, "body");
-    // Nobody controls this one and nobody asks to, so those two are left out.
+    // Nobody controls this one, nobody asks to and nothing is wrong, so those are left out.
     let mut expected: Vec<&String> = example
         .as_object()
         .expect("an object")
         .keys()
-        .filter(|k| *k != "upstream" && *k != "request")
+        .filter(|k| !["upstream", "request", "problems"].contains(&k.as_str()))
         .collect();
     let mut keys: Vec<&String> = body.as_object().expect("an object").keys().collect();
     expected.sort();

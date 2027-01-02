@@ -110,6 +110,7 @@ impl Home {
             config_path: self.path("config.toml"),
             core: core.clone(),
             links: links.clone(),
+            problems: Box::new(Vec::new),
             service: false,
             restart: Box::new(|| {}),
         })

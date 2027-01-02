@@ -18,6 +18,10 @@ agent and need no model. Docker is all you need.
 | `rig`                                    | the machines themselves: two accounts, names, pause, disconnect, a relay in the middle                                              |
 | `setup`                                  | from nothing over a terminal without a person                                                                                       |
 | `pairing`                                | two people pair at once and see only their own                                                                                      |
+| `found`                                  | the address is right as printed: two people on one computer, no settings; with a `.local` name service too                          |
+| `pair-cut`                               | the connection breaks, and goes silent, during the wait for the yes: the yes still arrives                                          |
+| `pair-kill`                              | either side killed while pairing: both clean, and the next try works                                                                |
+| `moved`                                  | a machine gets another address and a stranger its old one: added again by its key, without a code                                   |
 | `door`                                   | the front door: real OAuth, forged headers, the unlisted, removal                                                                   |
 | `walls`                                  | the other account reads nothing and cannot connect                                                                                  |
 | `attack`                                 | a relay, wrong codes and a stranger                                                                                                 |
@@ -38,7 +42,7 @@ its own turns, which shows that nothing ran twice, and a notify command on the l
 Builds get two CPUs and each machine half of one (`RIG_BUILD_CPUS`, `RIG_MACHINE_CPUS`, `RIG_RUNNER_CPUS`).
 
 Images are built once; cargo keeps its downloads in `switchboard-cargo-registry` and its build in
-`switchboard-rig-target` (`SWITCHBOARD_RIG_TARGET` to change). Everything else is removed after each run.
+`switchboard-rig-target` (`SWITCHBOARD_RIG_TARGET` to change; `RIG_PROJECT` and `RIG_IMAGE` name the projects and images, to keep two checkouts apart). Everything else is removed after each run.
 
 `fixtures/` was written by the released 0.1.0, the TypeScript engine; it does not change any more. `compose.yaml` is written out in full; a
 new scenario needs its machines there.

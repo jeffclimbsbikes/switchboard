@@ -1,8 +1,10 @@
 # A machine of the test network: an ordinary small Linux with two people and the door's account.
 FROM debian:trixie-slim AS machine
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl gawk openssl procps socat sqlite3 \
+  && apt-get install -y --no-install-recommends avahi-daemon ca-certificates curl gawk libnss-mdns openssl procps socat sqlite3 \
   && rm -rf /var/lib/apt/lists/*
+# Otherwise every `.local` lookup first asks Docker's name server for a zone `local`, and waits 8 s for nothing.
+RUN echo .local >/etc/mdns.allow && sed -i 's/^hosts:.*/hosts: files mdns4 dns/' /etc/nsswitch.conf
 RUN useradd -m -s /bin/bash alex && useradd -m -s /bin/bash sam \
   && useradd -m -s /usr/sbin/nologin switchboard-door \
   && for u in alex sam; do install -d -o "$u" -g "$u" -m 0711 "/run/switchboard/$u"; done \

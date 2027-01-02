@@ -165,13 +165,23 @@ impl Machine {
     }
 
     pub async fn connect(&self) -> Result<()> {
+        self.connect_with(&[]).await
+    }
+
+    /// On the same network with another address.
+    pub async fn connect_as(&self, ip: &str) -> Result<()> {
+        self.connect_with(&["--ip", ip]).await
+    }
+
+    async fn connect_with(&self, options: &[&str]) -> Result<()> {
         let (id, network) = self.container()?;
         // `connect` forgets the names compose gave the container unless they are given again.
         let alias = self
             .name
             .rsplit_once('-')
             .map_or(self.name.as_str(), |(_, a)| a);
-        docker(&["network", "connect", "--alias", alias, network, id])
+        let connect = ["network", "connect", "--alias", alias];
+        docker(&[&connect, options, &[network, id]].concat())
             .await
             .map(drop)
     }

@@ -8,5 +8,6 @@ mod control;
 mod disk_full;
 mod lifecycle;
 mod pairing;
+mod repair;
 mod signin;
 mod update;

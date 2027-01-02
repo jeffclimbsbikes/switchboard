@@ -72,7 +72,12 @@ async fn an_old_yes_is_worth_nothing_after_leaving() {
     let main = Node::new("home");
     let mut mini = Node::new("mini");
     let (address, code) = mini.invite().await;
-    let id = waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    let id = waiting(
+        main.linked
+            .add(typed(&address.to_string(), &code))
+            .await
+            .unwrap(),
+    );
     let request = mini.linked.upstream().request.unwrap();
     mini.linked.answer(&request.id, true).await.unwrap();
     main.connected("mini").await;
@@ -152,7 +157,12 @@ async fn adding_a_machine_keeps_the_key_until_it_is_settled() {
     let mut attic = Node::new("attic");
     let old = main.key().hash();
     let (address, code) = attic.invite().await;
-    waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    waiting(
+        main.linked
+            .add(typed(&address.to_string(), &code))
+            .await
+            .unwrap(),
+    );
     main.linked.remove("mini").await.unwrap();
     assert_eq!(main.key().hash(), old);
     let request = attic.linked.upstream().request.unwrap();
@@ -354,7 +364,9 @@ async fn the_machine_restarts() {
 async fn a_changed_key_is_refused_and_said() {
     let (main, mut mini) = two().await;
     mini.stop().await;
+    let old = mini.key().hash();
     std::fs::remove_file(mini.dir.path().join("link/key.pem")).unwrap();
+    assert_ne!(mini.key().hash(), old);
     mini.start();
     eventually("the reason is known", || {
         let reason = main.machine("mini").reason;

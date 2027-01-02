@@ -360,7 +360,7 @@ impl Fleet {
         let own = view.agents.iter().filter(|a| !a.id.contains('/'));
         let mut root = Machine {
             name: remote.name.clone(),
-            address: Some(remote.client.address.to_string()),
+            address: Some(remote.client.address().to_string()),
             reachable: view.up && !ringed,
             reason: match ringed {
                 true => Some(LOOPED.into()),
@@ -1488,7 +1488,12 @@ impl Core for Fleet {
         let changed: AgentInfo = remote
             .call(Call::post(&path, &body).map_err(refused)?)
             .await?;
-        if let Some(known) = remote.view().agents.iter_mut().find(|a| a.id == id) {
+        if let Some(known) = remote
+            .view()
+            .change_agents()
+            .iter_mut()
+            .find(|a| a.id == id)
+        {
             known.model = changed.model.clone();
             known.models = changed.models.clone();
         }

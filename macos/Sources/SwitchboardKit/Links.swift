@@ -107,19 +107,26 @@ public enum Chain {
 public let keyStays = "The machines this one controls know it by a key that could have been copied too. If you no longer trust the other switchboard, remove them all here and add them again: that makes a new key."
 
 public enum Added: Decodable, Equatable, Sendable {
-    case waitingForApproval(id: String, name: String)
-    case connected(Machine)
+    /// Only when none was given: that machine has to show one first.
+    case codeNeeded
+    /// `reason`: why it cannot be told at the moment whether someone said yes.
+    case waitingForApproval(id: String, name: String, reason: String?)
+    /// `known`: it was here already and has this address from now on.
+    case connected(Machine, known: Bool)
     case refused(reason: String)
 
-    private enum CodingKeys: String, CodingKey { case state, id, name, machine, reason }
+    private enum CodingKeys: String, CodingKey { case state, id, name, machine, reason, known }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         switch try values.decode(String.self, forKey: .state) {
+        case "code_needed":
+            self = .codeNeeded
         case "waiting_for_approval":
-            self = .waitingForApproval(id: try values.decode(String.self, forKey: .id), name: try values.decode(String.self, forKey: .name))
+            self = .waitingForApproval(id: try values.decode(String.self, forKey: .id), name: try values.decode(String.self, forKey: .name),
+                                       reason: try values.decodeIfPresent(String.self, forKey: .reason))
         case "connected":
-            self = .connected(try values.decode(Machine.self, forKey: .machine))
+            self = .connected(try values.decode(Machine.self, forKey: .machine), known: try values.decodeIfPresent(Bool.self, forKey: .known) ?? false)
         case "refused":
             self = .refused(reason: try values.decode(String.self, forKey: .reason))
         case let other:
@@ -130,6 +137,8 @@ public enum Added: Decodable, Equatable, Sendable {
 
 public struct Invitation: Decodable, Equatable, Sendable {
     public var address: String
+    /// Other addresses that lead to this Mac.
+    public var also: [String]?
     public var code: String
     public var expiresAt: String
     public var expires: Date? { Timestamp.parse(expiresAt) }
@@ -182,5 +191,7 @@ public struct UpstreamState: Decodable, Equatable, Sendable {
     public var upstream: Upstream?
     public var invitation: Invitation?
     public var request: ControlRequest?
+    /// Why no other switchboard can reach this Mac, and what to do about it.
+    public var problem: String?
     public init() {}
 }

@@ -5,6 +5,7 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::Context;
 use async_trait::async_trait;
@@ -16,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::api::{Accounts, AttentionKind, Caller, Core, Program, Result};
 use crate::cli::serve::{Engine, Parts};
-use crate::config::{Agent, Config};
+use crate::config::{Agent, Config, DoorSocket};
 use crate::core::accounts::AccountsService;
 use crate::core::archive::{ArchiveHooks, ArchiveService};
 use crate::core::attachments::{AttachmentOptions, attachment_note, save_attachments};
@@ -162,10 +163,10 @@ fn archive(
     ArchiveService::new(config, db, create_drivers(config), hooks)
 }
 
-/// Where requests come in, taken before anything starts: an engine that cannot listen must not wake agents.
+/// Where requests come in, taken before anything starts: an engine that cannot listen must not wake agents. The
+/// front door's socket is not among them: without it people here still have their own sessions.
 struct Listeners {
     web: Option<TcpListener>,
-    door: Option<DoorListener>,
 }
 
 impl Listeners {
@@ -178,8 +179,7 @@ impl Listeners {
         } else {
             None
         };
-        let door = config.door.as_ref().map(DoorListener::bind).transpose()?;
-        Ok(Self { web, door })
+        Ok(Self { web })
     }
 }
 
@@ -193,6 +193,8 @@ struct Running {
     models: Arc<Models>,
     archive: Option<ArchiveService>,
     listeners: Mutex<Option<Listeners>>,
+    /// Why the front door cannot pass anything on.
+    door_problem: Arc<Mutex<Option<String>>>,
     serving: tokio::sync::Mutex<JoinSet<()>>,
     stop: CancellationToken,
 }
@@ -290,6 +292,7 @@ async fn assemble(config: Arc<Config>, listeners: Option<Listeners>) -> anyhow::
         models,
         archive,
         listeners: Mutex::new(listeners),
+        door_problem: Arc::default(),
         serving: tokio::sync::Mutex::default(),
         stop: CancellationToken::new(),
     });
@@ -298,6 +301,41 @@ async fn assemble(config: Arc<Config>, listeners: Option<Listeners>) -> anyhow::
         links,
         engine,
     })
+}
+
+const DOOR_AGAIN: Duration = Duration::from_secs(10);
+
+fn reach_door(door: &DoorSocket, problem: &Mutex<Option<String>>) -> Option<DoorListener> {
+    let bound = DoorListener::bind(door);
+    let now = bound.as_ref().err().map(|e| {
+        format!("The front door cannot reach this engine, so nobody gets in through it: {e:#}")
+    });
+    let mut problem = problem.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(now) = now.as_ref().filter(|now| problem.as_ref() != Some(now)) {
+        tracing::error!("{now}");
+    }
+    *problem = now;
+    bound.ok()
+}
+
+/// Serves the front door from the moment its account and directory are there.
+async fn serve_door(
+    mut listener: Option<DoorListener>,
+    door: DoorSocket,
+    pages: axum::Router,
+    problem: Arc<Mutex<Option<String>>>,
+    stop: CancellationToken,
+) {
+    loop {
+        if let Some(listener) = listener {
+            return listener.serve(pages, stop).await;
+        }
+        tokio::select! {
+            () = stop.cancelled() => return,
+            () = tokio::time::sleep(DOOR_AGAIN) => {}
+        }
+        listener = reach_door(&door, &problem);
+    }
 }
 
 impl Running {
@@ -324,7 +362,7 @@ impl Engine for Running {
         let mut serving = self.serving.lock().await;
         self.linked.dial();
         self.linked.settled().await;
-        if let Some(Listeners { web, door }) = listeners {
+        if let Some(Listeners { web }) = listeners {
             if let Some(web) = web {
                 let app = crate::http::app(self.pages())?;
                 crate::cli::log(&format!("listening on http://{}", web.local_addr()?));
@@ -333,10 +371,11 @@ impl Engine for Running {
                 }
                 serving.spawn(crate::http::serve(web, app, self.stop.clone()));
             }
-            if let Some(door) = door {
+            if let Some(door) = self.config.door.clone() {
                 let pages = crate::http::pages(self.pages());
-                let stop = self.stop.clone();
-                serving.spawn(async move { door.serve(pages, stop).await });
+                let (stop, problem) = (self.stop.clone(), self.door_problem.clone());
+                let first = reach_door(&door, &problem);
+                serving.spawn(serve_door(first, door, pages, problem, stop));
             }
             self.linked.listen();
         }
@@ -351,6 +390,12 @@ impl Engine for Running {
 
     fn drain(&self) -> Pin<Box<dyn Future<Output = Vec<String>> + Send + '_>> {
         Box::pin(self.sessions.drain(DRAIN_LIMIT))
+    }
+
+    fn problems(&self) -> Vec<String> {
+        let door = self.door_problem.lock();
+        let door = door.unwrap_or_else(PoisonError::into_inner).clone();
+        door.into_iter().collect()
     }
 
     fn quiet(&self) -> bool {

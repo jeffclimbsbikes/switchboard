@@ -40,7 +40,7 @@ fn code_of<T: std::fmt::Debug>(result: Result<T, CallError>) -> String {
 
 async fn wrong(node: &Node, address: SocketAddr, code: &str) -> crate::api::Error {
     node.linked
-        .add(&address.to_string(), code)
+        .add(typed(&address.to_string(), code))
         .await
         .unwrap_err()
 }
@@ -56,7 +56,7 @@ async fn a_right_code_and_a_yes_connect_both() {
 
     let id = waiting(
         main.linked
-            .add(&address.to_string(), &code.to_lowercase())
+            .add(typed(&address.to_string(), &code.to_lowercase()))
             .await
             .unwrap(),
     );
@@ -81,7 +81,7 @@ async fn a_right_code_and_a_yes_connect_both() {
         Added::WaitingForApproval { .. } => main.linked.added(&id).await.unwrap(),
         done => done,
     };
-    let Added::Connected { machine } = added else {
+    let Added::Connected { machine, .. } = added else {
         panic!("{added:?}");
     };
     assert_eq!(machine.name, "mini");
@@ -113,7 +113,7 @@ async fn wrong_codes_do_not_end_the_right_one() {
     assert!(slowed, "nobody gets to try as fast as they can");
     assert_eq!(mini.linked.upstream().invitation.unwrap().code, code);
     let began = std::time::Instant::now();
-    while let Err(error) = main.linked.add(&address.to_string(), &code).await {
+    while let Err(error) = main.linked.add(typed(&address.to_string(), &code)).await {
         assert_eq!(error.code, ErrorCode::Busy, "{error}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -142,7 +142,10 @@ async fn a_code_works_once() {
     let (main, other) = (Node::new("home"), Node::new("office"));
     let mut mini = Node::new("mini");
     let (address, code) = mini.invite().await;
-    main.linked.add(&address.to_string(), &code).await.unwrap();
+    main.linked
+        .add(typed(&address.to_string(), &code))
+        .await
+        .unwrap();
     let error = wrong(&other, address, &code).await;
     assert!(error.message.contains("no code open"), "{error}");
     assert_eq!(mini.linked.upstream().request.unwrap().name, "home");
@@ -153,7 +156,12 @@ async fn a_no_connects_nothing_and_a_new_code_starts_over() {
     let main = Node::new("home");
     let mut mini = Node::new("mini");
     let (address, code) = mini.invite().await;
-    let id = waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    let id = waiting(
+        main.linked
+            .add(typed(&address.to_string(), &code))
+            .await
+            .unwrap(),
+    );
     let request = mini.linked.upstream().request.unwrap();
     assert!(mini.linked.answer("another", true).await.is_err());
     mini.linked.answer(&request.id, false).await.unwrap();
@@ -172,7 +180,12 @@ async fn silence_is_a_no() {
     times.pairing.answer = Duration::from_millis(200);
     let mut mini = Node::with("mini", times);
     let (address, code) = mini.invite().await;
-    let id = waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    let id = waiting(
+        main.linked
+            .add(typed(&address.to_string(), &code))
+            .await
+            .unwrap(),
+    );
     let mut added = main.linked.added(&id).await.unwrap();
     while matches!(added, Added::WaitingForApproval { .. }) {
         added = main.linked.added(&id).await.unwrap();
@@ -243,7 +256,10 @@ async fn a_relay_that_reads_everything_gets_nothing() {
     assert!(mini.linked.upstream().request.is_none());
     assert!(main.linked.machines().is_empty());
     // The code is still good for the two of them without it.
-    main.linked.add(&address.to_string(), &code).await.unwrap();
+    main.linked
+        .add(typed(&address.to_string(), &code))
+        .await
+        .unwrap();
 }
 
 /// Answers every request the same.
@@ -330,7 +346,7 @@ async fn a_request_ends_here_too_whatever_the_machine_says() {
     .await;
     let added = main
         .linked
-        .add(&address.to_string(), "0000-0000-0000")
+        .add(typed(&address.to_string(), "0000-0000-0000"))
         .await;
     let id = waiting(added.unwrap());
     while main.linked.added(&id).await.is_ok() {
@@ -370,10 +386,17 @@ async fn a_proof_cannot_be_used_again() {
         }
     };
     assert_eq!(code_of(post(&thief).await), WRONG_CODE);
-    let answer = post(&rightful).await.unwrap();
-    assert_eq!(code_of(post(&rightful).await), NOT_OPEN);
+    assert_eq!(post(&rightful).await.unwrap().name, "mini");
     assert_eq!(code_of(post(&thief).await), NOT_OPEN);
-    assert_eq!(answer.name, "mini");
+    // Its answer may have been lost, so until the request is made it may ask again.
+    let answer = post(&rightful).await.unwrap();
+    let introduction = json!({"name": "home", "account": "alex"});
+    let path = format!("pair/{}", answer.id);
+    let told = client(&rightful, address, Some(machine));
+    told.call::<PairState>(Call::post(&path, &introduction).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(code_of(post(&rightful).await), NOT_OPEN);
 }
 
 #[tokio::test]
@@ -381,7 +404,12 @@ async fn a_stranger_gets_nothing_but_pairing_and_nothing_of_anothers() {
     let main = Node::new("home");
     let mut mini = Node::new("mini");
     let (address, code) = mini.invite().await;
-    let id = waiting(main.linked.add(&address.to_string(), &code).await.unwrap());
+    let id = waiting(
+        main.linked
+            .add(typed(&address.to_string(), &code))
+            .await
+            .unwrap(),
+    );
     let stranger = client(&Identity::generate().unwrap(), address, None);
     let me = Who {
         name: "home".into(),
@@ -479,7 +507,7 @@ async fn one_main_switchboard_at_a_time() {
     let address = Links::machines(&*main.linked)[0].address.clone().unwrap();
     let error = second
         .linked
-        .add(&address, "0000-0000-0000")
+        .add(typed(&address, "0000-0000-0000"))
         .await
         .unwrap_err();
     assert!(error.message.contains("no code open"), "{error}");
@@ -508,18 +536,19 @@ async fn a_machine_is_added_once_and_names_stay_unique() {
     let mut twin = Node::new("Mini");
     let (address, code) = twin.invite().await;
     let error = wrong(&main, address, &code).await;
-    assert_eq!(error.code, ErrorCode::NameTaken);
+    assert!(error.message.contains("and it answers"), "{error}");
     assert!(
         twin.linked.upstream().request.is_none(),
         "nobody there is asked for nothing"
     );
-
-    mini.linked.leave().await.unwrap();
-    let (address, code) = mini.invite().await;
-    let error = wrong(&main, address, &code).await;
-    assert!(error.message.contains("remove it here first"), "{error}");
+    assert_eq!(twin.linked.upstream().invitation.unwrap().code, code);
     main.linked.remove("mini").await.unwrap();
-    pair(&main, &mut mini, None).await;
+    waiting(
+        main.linked
+            .add(typed(&address.to_string(), &code))
+            .await
+            .unwrap(),
+    );
 }
 
 #[tokio::test]
@@ -527,10 +556,10 @@ async fn bad_input_never_leaves_the_machine() {
     let main = Node::new("home");
     for (address, code) in [
         ("mini", "short"),
-        ("https://mini", "0000-0000-0000"),
+        ("ftp://mini", "0000-0000-0000"),
         ("", "0000-0000-0000"),
     ] {
-        let error = main.linked.add(address, code).await.unwrap_err();
+        let error = main.linked.add(typed(address, code)).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::BadInput);
     }
     let gone = TcpListener::bind("127.0.0.1:0")

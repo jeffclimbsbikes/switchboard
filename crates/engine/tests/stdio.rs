@@ -56,6 +56,7 @@ impl Engine {
             config_path: state.dir.path().join("config.toml"),
             core: state.core.clone(),
             links: fleet(),
+            problems: Box::new(Vec::new),
             service: false,
             restart: Box::new(|| {}),
         };

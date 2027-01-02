@@ -397,6 +397,7 @@ mod tests {
         present.upstream = UpstreamState {
             invitation: Some(Invitation {
                 address: String::new(),
+                also: Vec::new(),
                 code: String::new(),
                 expires_at: String::new(),
             }),

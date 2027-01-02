@@ -90,5 +90,5 @@ enabled = false   # true for claude.ai or the web dashboard, with [auth] and pub
 # Being controlled by another switchboard (`switchboard control open` shows the code). See docs/link.md.
 # [link]
 # name = "mini"                 # default: this computer's name
-# listen = "0.0.0.0:8788"
-# address = "mini.local"        # what setup shows as its address; default: the host name, or `listen` when that is loopback
+# listen = "0.0.0.0:8788"       # default: this, or the next free port when someone else here uses it
+# address = "mini.local"        # what to show as its address; default: its .local name, if one is served, and its IP address

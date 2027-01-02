@@ -310,7 +310,7 @@ async fn who_is_above_is_known_all_the_way_down_and_someone_new_is_told() {
     let id = waiting(
         studio
             .linked
-            .add(&address.to_string(), &code)
+            .add(typed(&address.to_string(), &code))
             .await
             .unwrap(),
     );
@@ -339,7 +339,7 @@ async fn who_is_above_is_known_all_the_way_down_and_someone_new_is_told() {
     waiting(
         studio
             .linked
-            .add(&address.to_string(), &code)
+            .add(typed(&address.to_string(), &code))
             .await
             .unwrap(),
     );
@@ -456,10 +456,15 @@ async fn a_program_from_above_sees_what_it_started_at_any_depth() {
         list.into_iter().map(|s| s.view.session).collect::<Vec<_>>()
     };
     assert_eq!(seen(&ci), std::slice::from_ref(&own));
-    let hint = fleet.usage_hint(&ci).unwrap_or_default();
+    let hint = || fleet.usage_hint(&ci).unwrap_or_default();
+    eventually("the usage of the machine it may use is known", || {
+        hint().contains(&format!("{STUDIO}: "))
+    })
+    .await;
     assert!(
-        hint.contains(&format!("{STUDIO}: ")) && !hint.contains("workstation: "),
-        "not of machines it may not use: {hint}"
+        !hint().contains("workstation: "),
+        "not of machines it may not use: {}",
+        hint()
     );
     let sent = fleet.send(&own, "more", sends(), &ci).await.unwrap();
     assert_eq!(sent.view.session, own);
@@ -668,7 +673,7 @@ async fn a_ring_is_refused_at_pairing_from_either_side() {
     let (address, code) = laptop.invite().await;
     let error = studio
         .linked
-        .add(&address.to_string(), &code)
+        .add(typed(&address.to_string(), &code))
         .await
         .unwrap_err();
     assert!(error.message.contains("make a loop"), "{error}");
@@ -714,7 +719,7 @@ async fn ring(nodes: &mut [Node]) {
     }
     for (i, node) in nodes.iter().enumerate() {
         let (address, code) = &codes[(i + 1) % codes.len()];
-        let added = node.linked.add(&address.to_string(), code).await;
+        let added = node.linked.add(typed(&address.to_string(), code)).await;
         waiting(added.unwrap());
     }
     for node in nodes.iter() {

@@ -156,7 +156,7 @@ in the same control group, so next to another systemd service it may change litt
   Control goes down only. Progress, questions and answers go up on the same connection. Screens always say who controls whom,
   never just "connect". A machine has at most one main one. Machines can be chained to any depth: see "Any depth".
 - **The main one dials.** It has to reach the downstream machines; they never need to reach it. There is no second way around.
-- The downstream machine shows its address and a code: 12 characters, 60 random bits, one use, 10 minutes. Wrong tries are slowed down, and 1000 end it.
+- The downstream machine shows its addresses, only ones that lead to it, and a code: 12 characters, 60 random bits, one use, 10 minutes. Wrong tries are slowed down, and 1000 end it.
   It listens from then on. On the main one, "Control another machine" in the Mac app or the web dashboard, or
   `switchboard add` in a terminal, asks for both.
 - Then the downstream machine shows who is asking and which switchboard, and nothing happens until someone there allows it. So a
@@ -165,7 +165,9 @@ in the same control group, so next to another systemd service it may change litt
   actually seen, the dialing side first, so the code never travels and a relay in the middle fails. After that both sides pin the
   other's key and accept nothing else. No certificate authority, nothing expires.
 - The main one keeps the connection open and dials again with growing pauses when it drops. Both sides keep working meanwhile.
-  The downstream address should be a name that stays the same, such as its `.local` name.
+  The downstream address should be a name that stays the same, such as its `.local` name. When it did change, adding the machine again
+  at the new one is enough: its key says that it is the same.
+- Pairing that is cut short, by a lost connection or a restart on either side, leaves both sides paired or clean. See `docs/link.md`.
 - An agent is `machine/agent` on the main one (`mini/claude`) and just `claude` on its own machine. `/` is not allowed in ids today,
   so the names cannot clash. Two machines cannot have the same name.
 - Before connecting, setup says plainly who will be able to run agents on this machine, and that nobody else can.

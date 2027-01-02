@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use serde::de::IgnoredAny;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -21,7 +22,7 @@ use super::wire::{
     Address, Decision, Introduction, NOT_OPEN, PAIR_LIMIT, PairAnswer, PairProof, PairState,
     SLOW_DOWN, WRONG_CODE, Who, good_id, machine_name, quoted, segment,
 };
-use super::{Added, Invitation, Links, Machine, Notify, PickName, UpstreamState};
+use super::{Add, Added, Invitation, Links, Machine, Notify, PickName, UpstreamState};
 use crate::api::{Accounts, Core, Error, ErrorCode, Program, Result};
 use crate::config::LinkConfig;
 use crate::db::Db;
@@ -57,10 +58,16 @@ pub struct LinkOptions {
     pub times: Times,
 }
 
+const PROOF_TRIES: u32 = 4;
+
 struct Adding {
     id: String,
     name: String,
     key: KeyHash,
+    /// The machines here that it takes the place of, once someone there has said yes.
+    instead_of: Vec<KeyHash>,
+    /// Why the machine cannot be asked at the moment.
+    trouble: Mutex<Option<String>>,
     /// This switchboard's own key when it asked, which is the one the machine will know.
     mine: KeyHash,
     outcome: watch::Sender<Option<Added>>,
@@ -91,6 +98,13 @@ fn failed(error: impl std::fmt::Display) -> Error {
     bad(format!("That did not work: {error}"))
 }
 
+/// What goes before pairing anew with a machine that gave up, or never heard of, a request.
+fn start_again(address: &Address) -> String {
+    format!(
+        "Run `switchboard control open` on that machine for a new code, and `switchboard add {address}` here again."
+    )
+}
+
 fn same_name(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
@@ -100,7 +114,12 @@ impl Linked {
     pub fn new(o: LinkOptions) -> anyhow::Result<Arc<Self>> {
         store::migrate(&o.db.lock())?;
         let dir = o.state_dir.join("link");
-        let keys = Arc::new(Keys::new(dir.clone()));
+        let paired = {
+            let db = o.db.clone();
+            let any = move |role| store::list(&db, role).map_or(true, |peers| !peers.is_empty());
+            move || any(Role::Machine) || any(Role::Upstream)
+        };
+        let keys = Arc::new(Keys::new(dir.clone(), paired));
         let me = Who {
             name: o.config.name.clone(),
             owner: o.owner,
@@ -139,7 +158,13 @@ impl Linked {
             cancel: CancellationToken::new(),
         });
         for peer in store::list(&linked.db, Role::Machine)? {
-            linked.control(&peer)?;
+            if let Err(e) = linked.control(&peer) {
+                tracing::warn!("{} cannot be connected: {e:#}", peer.name);
+            }
+        }
+        // Everything else works without the link.
+        if let Some(e) = linked.keys.trouble() {
+            tracing::error!("nothing can be connected to other machines: {e}");
         }
         Ok(linked)
     }
@@ -148,6 +173,11 @@ impl Linked {
     pub fn dial(&self) {
         self.server.keep();
         self.fleet.open();
+        for remote in self.fleet.remotes().iter() {
+            if !self.is_confirmed(remote.key) {
+                self.watch_over(remote.clone());
+            }
+        }
     }
 
     /// Returns once every machine below has answered or failed to, so that the first to ask after a
@@ -173,27 +203,142 @@ impl Linked {
     }
 
     fn client(&self, address: Address, expect: Expect) -> anyhow::Result<Client> {
-        let identity = self.keys.get()?;
-        Ok(Client::new(
+        let client = Client::new(
             address,
-            &identity,
+            self.keys.clone(),
             expect,
             self.times.client.clone(),
-        )?)
+        );
+        client.config()?;
+        Ok(client)
     }
 
     fn control(&self, peer: &Peer) -> anyhow::Result<Arc<Remote>> {
         let address = Address::parse(&peer.address)
             .ok_or_else(|| anyhow::anyhow!("{} has no usable address", peer.name))?;
-        private_dir(&self.cache)?;
+        let cache = match private_dir(&self.cache) {
+            Ok(()) => Some(self.cache.join(format!("{}.json", peer.name))),
+            Err(e) => {
+                tracing::warn!("what {} last said is not kept: {e:#}", peer.name);
+                None
+            }
+        };
+        let client = Client::new(
+            address,
+            self.keys.clone(),
+            Expect::Only(peer.key),
+            self.times.client.clone(),
+        );
+        // It keeps the key it is known by; without one it says why it does not connect.
+        let _ = client.config();
         Ok(self.fleet.add(Remote::new(
             peer.name.clone(),
             peer.key,
-            self.client(address, Expect::Only(peer.key))?,
-            self.cache.join(format!("{}.json", peer.name)),
+            client,
+            cache,
             self.times.remote.clone(),
             self.fleet.outlet(),
         )))
+    }
+
+    fn is_confirmed(&self, key: KeyHash) -> bool {
+        let peers = store::list(&self.db, Role::Machine).unwrap_or_default();
+        peers.iter().all(|p| p.key != key || p.confirmed)
+    }
+
+    /// Until the first connection, the machine may have given up on this switchboard: it undoes a yes that
+    /// nothing came of. Then it is taken off the list here too, as if it had never been allowed.
+    fn watch_over(&self, remote: Arc<Remote>) {
+        let Some(this) = self.this.upgrade() else {
+            return;
+        };
+        tokio::spawn(async move {
+            let answered = tokio::select! {
+                () = this.cancel.cancelled() => return,
+                () = remote.cancel.cancelled() => return,
+                answered = remote.first_word() => answered,
+            };
+            let noted = match answered {
+                true => store::confirm(&this.db, Role::Machine, remote.key),
+                false => {
+                    tracing::warn!(
+                        "{} undid its yes before anything was connected",
+                        remote.name
+                    );
+                    let removed = store::remove(&this.db, Role::Machine, remote.key);
+                    this.fleet.remove(&remote).await;
+                    this.server.machine_removed();
+                    removed
+                }
+            };
+            if let Err(e) = noted {
+                tracing::warn!("cannot note how adding {} ended: {e}", remote.name);
+            }
+        });
+    }
+
+    /// Connects to a machine that is here already at the address it has now. `None` when it no longer lets this
+    /// switchboard in, which then needs a code like any other.
+    async fn known(&self, remote: &Arc<Remote>, address: &Address) -> Result<Option<Added>> {
+        let client = self
+            .client(address.clone(), Expect::Only(remote.key))
+            .map_err(failed)?;
+        let hello = Call::get("hello").up_to(PAIR_LIMIT);
+        match client.call::<IgnoredAny>(hello).await {
+            Ok(_) => {}
+            Err(CallError::Trouble(Trouble::NotPaired)) => return Ok(None),
+            Err(e) => return Err(explain(address, e)),
+        }
+        if remote.client.address() != *address {
+            store::moved(&self.db, remote.key, &address.to_string()).map_err(failed)?;
+            let most = self.times.client.connect;
+            remote.move_to(address.clone(), most).await;
+        } else {
+            // It may be pausing between two attempts, and is there again.
+            remote.answers().await;
+        }
+        Ok(Some(Added::Connected {
+            machine: self.fleet.machine(remote),
+            known: true,
+        }))
+    }
+
+    /// The machines here that a new one called `name` would take the place of. One that answers never is; one
+    /// that does not only if the person said so, unless nothing ever came of adding it.
+    async fn in_the_way(
+        &self,
+        name: &str,
+        key: KeyHash,
+        address: &Address,
+        replace: bool,
+    ) -> Result<Vec<KeyHash>> {
+        let mut found = Vec::new();
+        for remote in self.fleet.remotes().iter() {
+            if remote.key == key {
+                found.push(key);
+                continue;
+            }
+            if !same_name(&remote.name, name) {
+                continue;
+            }
+            let rename = "give one of them another name (name under [link] in its config)";
+            if remote.answers().await {
+                return Err(bad(format!(
+                    "There already is a machine called {name}, and it answers. If this is another one, {rename}. If you no longer need the old one, run `switchboard machines remove {}` here. The code is still good.",
+                    remote.name
+                )));
+            }
+            if !replace && self.is_confirmed(remote.key) {
+                return Err(Error::new(
+                    ErrorCode::NameTaken,
+                    format!(
+                        "There already is a machine called {name}, which does not answer. If this is the same one, set up again, run `switchboard add {address} --replace` here. If not, {rename}. The code is still good."
+                    ),
+                ));
+            }
+            found.push(remote.key);
+        }
+        Ok(found)
     }
 
     fn adding(&self) -> MutexGuard<'_, Vec<Arc<Adding>>> {
@@ -209,6 +354,7 @@ impl Linked {
         name: String,
         key: KeyHash,
         mine: KeyHash,
+        instead_of: Vec<KeyHash>,
     ) -> Result<Arc<Adding>> {
         let mut adding = self.adding();
         adding.retain(|a| {
@@ -218,22 +364,20 @@ impl Linked {
             }
             !old
         });
-        let taken = self.fleet.remote(&name).is_some()
-            || adding
-                .iter()
-                .any(|a| a.outcome.borrow().is_none() && same_name(&a.name, &name));
+        let taken = adding
+            .iter()
+            .any(|a| a.outcome.borrow().is_none() && same_name(&a.name, &name));
         if taken {
-            return Err(Error::new(
-                ErrorCode::NameTaken,
-                format!(
-                    "There already is a machine called {name}. If this is the same one, remove it here first. If not, give one of them another name (name under [link] in its config). Then make a new code."
-                ),
-            ));
+            return Err(bad(format!(
+                "Another machine called {name} is waiting for a yes just now. Answer there first, or give one of them another name (name under [link] in its config). The code is still good."
+            )));
         }
         let started = Arc::new(Adding {
             id: answer.id.clone(),
             name,
             key,
+            instead_of,
+            trouble: Mutex::default(),
             mine,
             outcome: watch::Sender::new(None),
             until: Instant::now() + self.times.pairing.answer * 2,
@@ -255,7 +399,14 @@ impl Linked {
             Ok(Ok(())) => self.allowed(&adding, &client).await,
             Ok(Err(reason)) => Added::Refused { reason },
             Err(_) => Added::Refused {
-                reason: format!("Nobody allowed it on {} in time.", adding.name),
+                reason: match adding.trouble() {
+                    Some(_) => format!(
+                        "{} stopped answering before anyone allowed it. {}",
+                        adding.name,
+                        start_again(&client.address())
+                    ),
+                    None => format!("Nobody allowed it on {} in time.", adding.name),
+                },
             },
         };
         adding.outcome.send_replace(Some(outcome));
@@ -267,7 +418,10 @@ impl Linked {
         let patience = self.times.limits.poll + self.times.client.call;
         loop {
             let call = Call::get(&path).within(patience).up_to(PAIR_LIMIT);
-            match client.call::<PairState>(call).await {
+            let said = client.call::<PairState>(call).await;
+            let trouble = said.as_ref().err().and_then(CallError::passing);
+            adding.set_trouble(trouble.map(|t| format!("it does not answer at the moment: {t}")));
+            match said {
                 Ok(PairState { state }) => match state {
                     Decision::Waiting => {}
                     Decision::Allowed => return Ok(()),
@@ -278,11 +432,12 @@ impl Linked {
                         ));
                     }
                 },
-                Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow)) => {}
+                Err(e) if e.passing().is_some() => {}
                 Err(_) => {
                     return Err(format!(
-                        "{} no longer knows about this request. Make a new code there and try again.",
-                        adding.name
+                        "{} no longer knows about this request: it was started again, or a newer code was made. {}",
+                        adding.name,
+                        start_again(&client.address())
                     ));
                 }
             }
@@ -291,36 +446,92 @@ impl Linked {
     }
 
     async fn allowed(&self, adding: &Adding, client: &Client) -> Added {
+        let remotes = self.fleet.remotes();
+        let old = remotes
+            .iter()
+            .filter(|r| adding.instead_of.contains(&r.key));
+        let old: Vec<Arc<Remote>> = old.cloned().collect();
+        for remote in old.iter().filter(|r| r.key != adding.key) {
+            if remote.answers().await {
+                let _ = client.call::<IgnoredAny>(Call::delete("me")).await;
+                return Added::Refused {
+                    reason: format!(
+                        "The machine called {} that was here answers again, so it stays and nothing was replaced.",
+                        remote.name
+                    ),
+                };
+            }
+        }
         let peer = Peer {
             name: adding.name.clone(),
-            address: client.address.to_string(),
+            address: client.address().to_string(),
             key: adding.key,
             owner: None,
             account: None,
             added_at: crate::time::now(),
+            confirmed: false,
         };
         let stored = self
             .keys
             .while_it_is(adding.mine, || {
-                store::add(&self.db, Role::Machine, &peer).map_err(anyhow::Error::from)
+                store::replace(&self.db, Role::Machine, &adding.instead_of, &peer)
+                    .map_err(anyhow::Error::from)
             })
-            .unwrap_or_else(|| Err(anyhow::anyhow!("this switchboard has a new key since then")))
-            .and_then(|()| self.control(&peer));
-        match stored {
+            .unwrap_or_else(|| Err(anyhow::anyhow!("this switchboard has a new key since then")));
+        if stored.is_ok() {
+            for remote in &old {
+                self.fleet.remove(remote).await;
+                if remote.key != adding.key {
+                    tokio::spawn(goodbye(remote.clone()));
+                }
+            }
+        }
+        match stored.and_then(|()| self.control(&peer)) {
             Ok(remote) => {
+                self.watch_over(remote.clone());
                 remote.settled(self.times.client.connect).await;
                 Added::Connected {
                     machine: self.fleet.machine(&remote),
+                    known: false,
                 }
             }
             Err(e) => {
-                let _ = store::remove(&self.db, Role::Machine, peer.key);
                 let _ = client.call::<serde_json::Value>(Call::delete("me")).await;
                 Added::Refused {
                     reason: failed(e).message,
                 }
             }
         }
+    }
+}
+
+impl Adding {
+    fn trouble(&self) -> Option<String> {
+        let trouble = self.trouble.lock();
+        trouble.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set_trouble(&self, now: Option<String>) {
+        *self.trouble.lock().unwrap_or_else(PoisonError::into_inner) = now;
+    }
+
+    fn waiting(&self) -> Added {
+        Added::WaitingForApproval {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            reason: self.trouble(),
+        }
+    }
+}
+
+/// A machine keeps its own list of who controls it, and can only be told when it is there.
+async fn goodbye(remote: Arc<Remote>) {
+    let call = Call::delete("me");
+    if remote.client.call::<IgnoredAny>(call).await.is_err() {
+        tracing::warn!(
+            "{} could not be told that it is no longer controlled from here; if it is still in use, run `switchboard control leave` there",
+            remote.name
+        );
     }
 }
 
@@ -341,6 +552,14 @@ fn explain(address: &Address, e: CallError) -> Error {
             let message = format!("{address}: {}.", Trouble::Slow);
             return Error::new(ErrorCode::Unreachable, message);
         }
+        CallError::Trouble(Trouble::Lost) => {
+            return Error::new(
+                ErrorCode::Unreachable,
+                format!(
+                    "The connection to {address} broke off. Run `switchboard add {address}` again; the code is still good."
+                ),
+            );
+        }
         CallError::Trouble(_) | CallError::Account(_) => String::new(),
         CallError::Refused { code, .. } => code,
     };
@@ -352,7 +571,7 @@ fn explain(address: &Address, e: CallError) -> Error {
         NOT_OPEN => Error::new(
             ErrorCode::BadAnswer,
             format!(
-                "{address} has no code open: it is used, too old, or had far too many wrong tries. Make a new one there."
+                "{address} has no code open: it is used, too old, or had far too many wrong tries. Run `switchboard control open` on that machine for a new one; if another switchboard controls it, run `switchboard control leave` there first."
             ),
         ),
         SLOW_DOWN => Error::new(
@@ -364,7 +583,7 @@ fn explain(address: &Address, e: CallError) -> Error {
         _ => Error::new(
             ErrorCode::Unreachable,
             format!(
-                "Something answers at {address}, but not as a switchboard with an open code does."
+                "Something answers at {address}, but not as a switchboard with an open code does. Compare the address with what `switchboard control open` shows on that machine."
             ),
         ),
     }
@@ -385,13 +604,16 @@ impl Links for Linked {
         self.fleet.machines()
     }
 
-    async fn add(&self, address: &str, code: &str) -> Result<Added> {
-        let address = Address::parse(address).ok_or_else(|| {
+    async fn add(&self, asked: Add) -> Result<Added> {
+        let address = Address::parse(&asked.address).ok_or_else(|| {
             bad("That is not an address. It looks like mini.local, or mini.local:9000 when it shows a port.")
         })?;
-        let code = Code::parse(code).ok_or_else(|| {
-            bad("That is not a code. It has 12 letters and digits, like XXXX-XXXX-XXXX.")
-        })?;
+        let code = asked.code.as_deref().map(|code| {
+            Code::parse(code).ok_or_else(|| {
+                bad("That is not a code. It has 12 letters and digits, like XXXX-XXXX-XXXX.")
+            })
+        });
+        let code = code.transpose()?;
         let me = self.me.clone().checked().ok_or_else(|| {
             bad("This switchboard needs a name with only letters, digits, - and _: set name under [link] in the config.")
         })?;
@@ -412,18 +634,18 @@ impl Links for Linked {
         let (above, partial) = self.server.above();
         if above.iter().any(|l| l.key() == Some(machine)) {
             return Err(bad(format!(
-                "{address} is above this switchboard: it already controls this one, directly or through others. Controlling it would make a loop."
+                "{address} is above this switchboard: it already controls this one, directly or through others. Controlling it would make a loop. Run `switchboard control leave` here first if it should be the other way round."
             )));
         }
-        if let Some(known) = self.fleet.remotes().iter().find(|r| r.key == machine) {
-            return Err(Error::new(
-                ErrorCode::NameTaken,
-                format!(
-                    "That machine is already here, as {}. Remove it first to pair again.",
-                    known.name
-                ),
-            ));
+        let remotes = self.fleet.remotes();
+        if let Some(known) = remotes.iter().find(|r| r.key == machine)
+            && let Some(added) = self.known(known, &address).await?
+        {
+            return Ok(added);
         }
+        let Some(code) = code else {
+            return Ok(Added::CodeNeeded);
+        };
         let client = self
             .client(address.clone(), Expect::Only(machine))
             .map_err(failed)?;
@@ -437,10 +659,17 @@ impl Links for Linked {
             proof: encode(&transcript.main_proof(&code)),
         };
         let explain = |e| explain(&address, e);
-        let call = Call::post("pair", &proof)
-            .map_err(explain)?
-            .up_to(PAIR_LIMIT);
-        let answer: PairAnswer = client.call(call).await.map_err(explain)?;
+        // Until the machine hears who this is, the same proof can be given again.
+        let mut tries = 1..PROOF_TRIES;
+        let answer: PairAnswer = loop {
+            let call = Call::post("pair", &proof).map_err(explain)?;
+            match client.call(call.up_to(PAIR_LIMIT)).await {
+                Err(CallError::Trouble(Trouble::Lost)) if tries.next().is_some() => {
+                    sleep(self.times.remote.pause_min).await;
+                }
+                answer => break answer.map_err(explain)?,
+            }
+        };
         let expected = transcript.machine_proof(&code, &answer.name);
         if !decode(&answer.proof).is_some_and(|proof| same(&proof, &expected)) {
             return Err(in_between(&address));
@@ -449,16 +678,36 @@ impl Links for Linked {
             .filter(|_| good_id(&answer.id))
             .ok_or_else(|| bad("That machine has a name that cannot be used here."))?;
 
-        let adding = self.reserve(&answer, name.clone(), machine, mine)?;
-        let path = format!("pair/{}", segment(&adding.id));
+        let path = format!("pair/{}", segment(&answer.id));
+        let free = self.in_the_way(&name, machine, &address, asked.replace);
+        let reserved = free
+            .await
+            .and_then(|old| self.reserve(&answer, name.clone(), machine, mine, old));
+        let adding = match reserved {
+            Ok(adding) => adding,
+            Err(e) => {
+                // Nobody there was asked yet, so the code is free for another try.
+                let _ = client.call::<IgnoredAny>(Call::delete(&path)).await;
+                return Err(e);
+            }
+        };
         let introduction = Introduction {
             who: me,
             above,
             partial,
         };
-        let introduced = match Call::post(&path, &introduction) {
-            Ok(call) => client.call::<PairState>(call.up_to(PAIR_LIMIT)).await,
-            Err(e) => Err(e),
+        let until = Instant::now() + self.times.pairing.introduce / 2;
+        let introduced = loop {
+            let said = match Call::post(&path, &introduction) {
+                Ok(call) => client.call::<PairState>(call.up_to(PAIR_LIMIT)).await,
+                Err(e) => Err(e),
+            };
+            match said {
+                Err(e) if e.passing().is_some() && Instant::now() < until => {
+                    sleep(self.times.remote.pause_min).await;
+                }
+                said => break said,
+            }
         };
         if let Err(e) = introduced {
             self.adding().retain(|a| a.id != adding.id);
@@ -467,14 +716,26 @@ impl Links for Linked {
                     "{name} did not take the request: {}",
                     quoted(&error.message)
                 )),
-                e => explain(e),
+                e => Error::new(
+                    ErrorCode::Unreachable,
+                    match e.passing() {
+                        Some(t) => format!(
+                            "{name} stopped answering before anyone there was asked ({t}). {}",
+                            start_again(&address)
+                        ),
+                        None => format!(
+                            "{name} no longer knows about this request. {}",
+                            start_again(&address)
+                        ),
+                    },
+                ),
             });
         }
-        let id = adding.id.clone();
+        let waiting = adding.waiting();
         if let Some(this) = self.this.upgrade() {
             tokio::spawn(this.follow(adding, client, hold));
         }
-        Ok(Added::WaitingForApproval { id, name })
+        Ok(waiting)
     }
 
     async fn added(&self, id: &str) -> Result<Added> {
@@ -482,23 +743,21 @@ impl Links for Linked {
         let adding = adding.ok_or_else(|| {
             Error::new(
                 ErrorCode::NotFound,
-                "That request is over. Add the machine again.",
+                "That request is over. Run `switchboard control open` on that machine for a new code and add it again.",
             )
         })?;
         let mut outcome = adding.outcome.subscribe();
         let _ = timeout(self.times.limits.poll, outcome.wait_for(Option::is_some)).await;
         let known = outcome.borrow().clone();
         Ok(match known {
-            None => Added::WaitingForApproval {
-                id: adding.id.clone(),
-                name: adding.name.clone(),
-            },
+            None => adding.waiting(),
             // How it is now, not how it was.
-            Some(Added::Connected { machine }) => Added::Connected {
+            Some(Added::Connected { machine, known }) => Added::Connected {
                 machine: self
                     .fleet
                     .remote(&machine.name)
                     .map_or(machine, |r| self.fleet.machine(&r)),
+                known,
             },
             Some(refused) => refused,
         })
@@ -514,20 +773,11 @@ impl Links for Linked {
         let answers = remote.view().up;
         let stored = store::remove(&self.db, Role::Machine, remote.key);
         self.fleet.remove(&remote).await;
-        let client = remote.client.clone();
-        let name = remote.name.clone();
         // Before this answers, so that what comes next has the new key. The goodbye still goes out with the old one.
         self.server.machine_removed();
-        // Its own list of who controls it is on the machine; it can only be told when it is there.
-        let goodbye = async move {
-            let call = Call::delete("me");
-            if client.call::<serde_json::Value>(call).await.is_err() {
-                tracing::warn!("{name} could not be told; remove this switchboard there as well");
-            }
-        };
         match answers {
-            true => goodbye.await,
-            false => drop(tokio::spawn(goodbye)),
+            true => goodbye(remote).await,
+            false => drop(tokio::spawn(goodbye(remote))),
         }
         stored.map_err(failed)
     }

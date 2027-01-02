@@ -8,6 +8,7 @@ use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_with::skip_serializing_none;
+use sha2::{Digest, Sha256};
 
 use super::keys::KeyHash;
 use super::{Above, Sibling};
@@ -157,6 +158,12 @@ pub struct Introduction {
     /// As in `AboveBody`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
+}
+
+/// What a main one still knows of a list: the machine says `304` while it is the same.
+pub fn tag(body: &[u8]) -> String {
+    let hash = Sha256::digest(body);
+    hash[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// `POST above`: the sender's other machines, and the sender with everyone above it.
@@ -501,15 +508,36 @@ pub struct Address {
     pub port: u16,
 }
 
+/// An IPv6 address, which may name the network interface it is on: `fe80::1%en0`.
+fn is_v6(text: &str) -> bool {
+    let (ip, zone) = match text.split_once('%') {
+        Some((ip, zone)) => (ip, Some(zone)),
+        None => (text, None),
+    };
+    let named = |zone: &str| {
+        (1..=32).contains(&zone.len())
+            && zone
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    ip.parse::<std::net::Ipv6Addr>().is_ok() && zone.is_none_or(named)
+}
+
 impl Address {
+    /// Also as it is pasted from a browser or an SSH command: `https://mini.local/`, `alex@mini.local`.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
-        let bare_v6 = text.parse::<std::net::Ipv6Addr>().is_ok();
-        let (host, port) = if bare_v6 {
+        let text = ["https://", "http://"]
+            .iter()
+            .find_map(|scheme| text.strip_prefix(scheme))
+            .unwrap_or(text);
+        let text = text.strip_suffix('/').unwrap_or(text);
+        let text = text.rsplit_once('@').map_or(text, |(_, host)| host);
+        let (host, port) = if is_v6(text) {
             (text, None)
         } else if let Some(rest) = text.strip_prefix('[') {
             let (host, after) = rest.split_once(']')?;
-            host.parse::<std::net::Ipv6Addr>().ok()?;
+            is_v6(host).then_some(())?;
             match after {
                 "" => (host, None),
                 _ => (host, Some(after.strip_prefix(':')?)),
@@ -649,6 +677,12 @@ mod tests {
             ("192.0.2.7", "192.0.2.7", DEFAULT_PORT),
             ("2001:db8::7", "2001:db8::7", DEFAULT_PORT),
             ("[2001:db8::7]:99", "2001:db8::7", 99),
+            ("https://mini.local", "mini.local", DEFAULT_PORT),
+            ("http://mini.local:9000/", "mini.local", 9000),
+            ("mini.local/", "mini.local", DEFAULT_PORT),
+            ("alex@mini.local", "mini.local", DEFAULT_PORT),
+            ("fe80::1%en0", "fe80::1%en0", DEFAULT_PORT),
+            ("[fe80::1%en0]:99", "fe80::1%en0", 99),
         ] {
             let address = Address::parse(text).unwrap();
             assert_eq!((address.host.as_str(), address.port), (host, port));
@@ -656,7 +690,12 @@ mod tests {
         }
         for bad in [
             "",
-            "https://mini",
+            "https://",
+            "ftp://mini",
+            "alex@",
+            "fe80::1%",
+            "fe80::1%a b",
+            "192.0.2.7%en0",
             "mini:0",
             "mini:x",
             "a b",

@@ -83,6 +83,8 @@ public struct MenuModel: Equatable, Sendable {
     public var notice: String?
     public var rows: [Row] = []
     public var machines: [String] = []
+    /// What does not work although the engine runs.
+    public var problems: [String] = []
     /// Who controls this Mac, when another switchboard does.
     public var controlledBy: String?
     /// Who is above that one, nearest first, and why nothing is passed on when there is a loop.
@@ -121,7 +123,8 @@ public struct MenuModel: Equatable, Sendable {
             conflict = !status.service
             let finishing = status.state == .finishing
             headline = finishing ? "finishing up" : "running"
-            tone = finishing ? .busy : .good
+            tone = finishing ? .busy : status.problems.isEmpty ? .good : .attention
+            problems = status.problems
             summary = Self.summary(status.counts)
             if finishing { notice = "Turns in progress finish first. New messages wait." }
             rows = (status.sessions.filter(\.needsYou) + status.sessions.filter { !$0.needsYou }).map { Self.row($0, now: now) }

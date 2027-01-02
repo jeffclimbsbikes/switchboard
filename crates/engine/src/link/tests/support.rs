@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -16,13 +16,13 @@ use crate::api::*;
 use crate::config::LinkConfig;
 use crate::db::Db;
 use crate::link::client::{Client, ClientTimes};
-use crate::link::keys::{Identity, KeyHash};
+use crate::link::keys::{Identity, KeyHash, Keys};
 use crate::link::pair::PairTimes;
 use crate::link::remote::RemoteTimes;
 use crate::link::server::Limits;
 use crate::link::tls::{self, Expect};
 use crate::link::wire::{Address, Hello, PROTOCOL, UsageAnswer};
-use crate::link::{Added, Fleet, LinkOptions, Linked, Links, Machine, Notice, Times};
+use crate::link::{Add, Added, Fleet, LinkOptions, Linked, Links, Machine, Notice, Times};
 use crate::types::*;
 
 pub async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
@@ -583,7 +583,7 @@ impl Accounts for FakeAccounts {
 /// One switchboard with its own state, database, key and port.
 pub struct Node {
     pub linked: Arc<Linked>,
-    home: Home,
+    pub home: Home,
 }
 
 pub fn allowed(name: &str, agents: &[&str], workspaces: &[&str]) -> Program {
@@ -606,7 +606,9 @@ pub struct Home {
     /// What the config allows its programs.
     programs: Vec<Program>,
     db: Db,
-    port: u16,
+    pub port: u16,
+    /// Whether that port is in the config.
+    pub port_given: bool,
 }
 
 impl std::ops::Deref for Node {
@@ -634,6 +636,13 @@ impl Home {
         locked(&self.core.sessions).remove(name);
     }
 
+    /// As if the first connection after the yes had not happened yet.
+    pub fn unconfirm(&self) {
+        let conn = self.db.lock();
+        conn.execute("UPDATE link_peers SET confirmed = 0", [])
+            .unwrap();
+    }
+
     pub fn address(&self) -> SocketAddr {
         ([127, 0, 0, 1], self.port).into()
     }
@@ -651,6 +660,7 @@ impl Home {
             config: LinkConfig {
                 name: self.name.clone(),
                 listen: ([127, 0, 0, 1], self.port).into(),
+                listen_given: self.port_given,
                 address: Some("127.0.0.1".into()),
             },
             owner: Some("alex@example.com".into()),
@@ -709,6 +719,7 @@ impl Node {
                 allowed("bot", &["evil/claude"], &["evil/dev"]),
             ],
             port: 0,
+            port_given: true,
         };
         Self {
             linked: home.open(),
@@ -785,6 +796,15 @@ impl Node {
     }
 }
 
+/// What a person types on the main one.
+pub fn typed(address: &str, code: &str) -> Add {
+    Add {
+        address: address.into(),
+        code: Some(code.into()),
+        replace: false,
+    }
+}
+
 pub fn waiting(added: Added) -> String {
     match added {
         Added::WaitingForApproval { id, .. } => id,
@@ -802,7 +822,11 @@ pub async fn pair(main: &Node, machine: &mut Node, through: Option<&Proxy>) {
         }
         None => address,
     };
-    let added = main.linked.add(&address.to_string(), &code).await.unwrap();
+    let added = main
+        .linked
+        .add(typed(&address.to_string(), &code))
+        .await
+        .unwrap();
     let id = waiting(added);
     let request = machine.linked.upstream().request.unwrap();
     machine.linked.answer(&request.id, true).await.unwrap();
@@ -810,7 +834,7 @@ pub async fn pair(main: &Node, machine: &mut Node, through: Option<&Proxy>) {
         match main.linked.added(&id).await.unwrap() {
             Added::WaitingForApproval { .. } => {}
             Added::Connected { .. } => break,
-            Added::Refused { reason } => panic!("{reason}"),
+            other => panic!("{other:?}"),
         }
     }
     main.connected(&machine.name).await;
@@ -827,11 +851,10 @@ pub async fn two() -> (Node, Node) {
 pub fn client(identity: &Identity, address: SocketAddr, expect: Option<KeyHash>) -> Client {
     Client::new(
         Address::parse(&address.to_string()).unwrap(),
-        identity,
+        Arc::new(Keys::with(identity)),
         expect.map_or(Expect::Anyone, Expect::Only),
         quick().client,
     )
-    .unwrap()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -851,7 +874,10 @@ pub enum Wire {
 pub struct Proxy {
     pub address: SocketAddr,
     target: watch::Sender<Option<SocketAddr>>,
+    later: Arc<Mutex<Option<SocketAddr>>>,
     wire: watch::Sender<Wire>,
+    /// Bytes carried so far.
+    pub carried: Arc<AtomicU64>,
     _stop: tokio_util::sync::DropGuard,
 }
 
@@ -863,6 +889,10 @@ impl Proxy {
         let wire = watch::Sender::new(Wire::Open);
         let stop = CancellationToken::new();
         let (targets, wires, stopped) = (target.subscribe(), wire.subscribe(), stop.clone());
+        let carried = Arc::new(AtomicU64::new(0));
+        let count = carried.clone();
+        let later = Arc::new(Mutex::new(None));
+        let (next, turn) = (later.clone(), target.clone());
         tokio::spawn(async move {
             loop {
                 let (socket, _) = tokio::select! {
@@ -874,7 +904,10 @@ impl Proxy {
                 if matches!(*wires.borrow(), Wire::Cut | Wire::Closed) {
                     continue;
                 }
-                let stopped = stopped.clone();
+                if let Some(next) = next.lock().unwrap().take() {
+                    turn.send_replace(Some(next));
+                }
+                let (stopped, count) = (stopped.clone(), count.clone());
                 let late = *wires.borrow() == Wire::Late;
                 tokio::spawn(async move {
                     if late {
@@ -885,7 +918,8 @@ impl Proxy {
                     };
                     let (ar, aw) = socket.into_split();
                     let (br, bw) = other.into_split();
-                    let (one, two) = (carry(ar, bw, wires.clone()), carry(br, aw, wires.clone()));
+                    let one = carry(ar, bw, wires.clone(), &count);
+                    let two = carry(br, aw, wires.clone(), &count);
                     tokio::select! {
                         () = stopped.cancelled() => {}
                         () = one => {}
@@ -898,13 +932,20 @@ impl Proxy {
         Self {
             address,
             target,
+            later,
             wire,
+            carried,
             _stop: stop.drop_guard(),
         }
     }
 
     pub fn to(&self, address: SocketAddr) {
         self.target.send_replace(Some(address));
+    }
+
+    /// From the second connection on.
+    pub fn then(&self, address: SocketAddr) {
+        *self.later.lock().unwrap() = Some(address);
     }
 
     pub fn set(&self, wire: Wire) {
@@ -916,11 +957,13 @@ async fn carry(
     mut from: impl AsyncRead + Unpin,
     mut to: impl AsyncWrite + Unpin,
     mut wire: watch::Receiver<Wire>,
+    count: &AtomicU64,
 ) {
     let mut buffer = vec![0; 16 * 1024];
     loop {
         let read = from.read(&mut buffer).await;
         let _ = wire.wait_for(|w| *w != Wire::Silent).await;
+        count.fetch_add(*read.as_ref().unwrap_or(&0) as u64, Ordering::Relaxed);
         match read {
             Ok(n) if n > 0 && to.write_all(&buffer[..n]).await.is_ok() => {}
             _ => return,
@@ -939,6 +982,8 @@ pub enum Reply {
     Json(u16, Vec<u8>),
     /// An event stream that says this over and over, as fast as it is read.
     Flood(Vec<u8>),
+    /// The same with a body that takes a while to come.
+    Late(Duration, Box<Reply>),
 }
 
 pub fn ok(value: &impl serde::Serialize) -> Reply {
@@ -981,8 +1026,14 @@ pub async fn puppet(
                 let Some((what, body)) = read_request(&mut stream).await else {
                     return;
                 };
-                match answer(Asked { what, body, from }) {
+                let (after, reply) = match answer(Asked { what, body, from }) {
+                    Reply::Late(after, reply) => (after, *reply),
+                    reply => (Duration::ZERO, reply),
+                };
+                match reply {
+                    Reply::Late(..) => unreachable!("late once"),
                     Reply::Json(status, body) => {
+                        tokio::time::sleep(after).await;
                         let head = format!(
                             "HTTP/1.1 {status} X\r\ncontent-length: {}\r\n\r\n",
                             body.len()
@@ -992,6 +1043,7 @@ pub async fn puppet(
                     }
                     Reply::Flood(events) => {
                         let _ = stream.write_all(b"HTTP/1.1 200 X\r\n\r\n").await;
+                        tokio::time::sleep(after).await;
                         let quiet = events.is_empty();
                         while stream.write_all(&events).await.is_ok() {
                             if quiet {

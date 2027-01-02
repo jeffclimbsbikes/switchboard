@@ -7,7 +7,9 @@ can use itself. Each side belongs to one person's account. Code: `crates/engine/
 ## Keys
 
 Each engine makes one ECDSA P-256 key the first time it needs one: `<state_dir>/link/key.pem` (0600, in a 0700 directory).
-It is refused when another account could have read it, and replaced by a new one when a main switchboard is removed, unless
+It is refused when another account could have read it, when it is empty or damaged, and when it is gone although this switchboard
+is paired: a new one made in silence would look to the other side like a stranger. Then only the link stands still, `control` and
+`status` say why and what to do, and it goes on by itself once the file is right. It is replaced by a new one when a main switchboard is removed, unless
 there are machines below, which know this one by its key; then it is replaced when the last of them is removed and no pairing is open. The self-signed certificate is made from it at every start and not
 stored. A certificate's names and dates mean nothing; the only identity is the **key hash**, SHA-256 of the certificate's
 SubjectPublicKeyInfo, read by the same parser that checks the handshake signature, so that both always mean the same key.
@@ -19,8 +21,26 @@ handshake. The machine accepts any certificate in the handshake, and then answer
 does not know.
 
 Table `link_peers` in the database: `role` (`machine` or `upstream`), `name` (unique per role), `address`, `key_hash`,
-`owner`, `account`, `added_at`. At most one `upstream`. Table `link_above`: the key hashes of those further up that this
+`owner`, `account`, `added_at`, `confirmed` (the other side has been heard from since the yes). At most one `upstream`. Table
+`link_port`: the port this machine took when none is configured. Table `link_above`: the key hashes of those further up that this
 machine's person has already seen or been told about.
+
+## Address and port
+
+What `control open` shows is looked up when the code is made and is never made up. `address` under `[link]` comes alone when it is set.
+Otherwise: the `.local` name, on a Mac the one Bonjour uses (`LocalHostName`), elsewhere the host name, and only when a multicast DNS
+question for it is answered with an address of this computer; then the address of the interface that leads out. With neither
+there is no code, and a sentence saying so.
+
+Without `listen` the port is 8788, or the first free one of the 20 after it, or any free one: a second person on the same
+computer gets their own. It is kept in the database, and does not change while someone controls this machine, because the main one
+knows it. If it is taken then, `control` and `status` say so. A `listen` in the config is used exactly as it is. The
+port is shown when it is not 8788.
+
+What is typed is read generously: `https://name`, `name/`, `alex@name` and `[fe80::1%en0]:8788` all work.
+
+A Mac that may not use the local network gets "No route to host" for addresses on it, and no address for `.local` names. For those
+the error adds where to allow it: System Settings, Privacy & Security, Local Network.
 
 ## Code
 
@@ -52,10 +72,13 @@ Each side uses its own key hash and the one it **saw in the TLS handshake**, nev
 1. `D` connects once to see the key of `L`, and from then on accepts only that one.
 2. `D -> POST /link/v1/pair {nonce, proof}`. `nonce` is 32 random bytes, base64url. Wrong proof: 403 `wrong_code`,
    and it counts as a try; the comparison takes constant time. No code open: 403 `not_open`, the same for expired and used up. Right: the code is
-   used up, and the answer is 200 `{id, name, proof}`.
+   held for this key for 30 s, `not_open` for every other, and the answer is 200 `{id, name, proof}`. The same key may prove it again when the
+   answer was lost.
 3. `D` checks `proof_L`. Wrong means someone sits in between: it stops and says so. It also stops when it already has a machine
-   of that name. Until this proof, whoever answers could be anyone, so nothing they write is shown to the person.
-4. `D -> POST /link/v1/pair/<id> {name, owner?, account, above, partial}`, once and within 30 s. `above` is who controls `D`, nearest
+   of that name, and gives the code back with `DELETE /link/v1/pair/<id>`, so that the same code still works after the person has
+   decided (see "Adding again"). Until this proof, whoever answers could be anyone, so nothing they write is shown to the person.
+4. `D -> POST /link/v1/pair/<id> {name, owner?, account, above, partial}`, within 30 s. This uses up the code. Saying exactly the same again
+   changes nothing, so a lost answer does no harm; saying anything else is refused. `above` is who controls `D`, nearest
    first, as for `POST above` below. Who is asking is told only now, to a machine that
    has proved the code; whoever else answers at that address learns nobody's name or email. `L` refuses names that a person
    could misread (control characters, text that hides or reorders itself).
@@ -66,18 +89,45 @@ Each side uses its own key hash and the one it **saw in the TLS handshake**, nev
    that asked. `L` stores `D` when allowed, `D` stores `L` when it hears so. `D` asking again after a lost answer still gets
    `allowed`, until `L` removes it.
 
-If `D` ends for good between the yes and hearing of it, `L` shows a main one that is not connected; remove it there and start over.
+## Cut short
+
+- **The connection is lost** while `D` waits for the yes: it asks again until its 10 minutes are over, and says meanwhile why it
+  hears nothing. Nobody has to start over.
+- **`L` restarts before the yes:** requests are only in memory, so it forgot this one. It tells `D` so, which stops and names the command for
+  a new code.
+- **`D` restarts before it heard the yes:** it knows nothing of `L`. `L` may have a yes that nobody took up. So `L` counts a yes
+  as `confirmed` only when `D` makes its first ordinary call, which it does at once. Without one in 10 minutes, restarts included,
+  `L` removes `D` as if its person had. Until then `control` says that it has not connected, and a new code can be opened at
+  once, which undoes the yes too.
+- **`D` heard the yes and then `L` cannot be reached:** `D` keeps it and dials on, shown as not answering. If `L` says at the
+  first contact that it does not know `D`, `D` forgets it.
+
+So each side ends up paired or clean, and trying again always works. An unconfirmed yes gives nothing more than a confirmed one:
+the key is the one that proved the code.
+
+## Adding again
+
+`add` needs no code for a machine `D` already knows. It connects to the address, reads the key in the handshake, and if that is the pinned key
+of one of its machines and the machine still accepts `D` (`hello`), only the address is changed. The TLS handshake proves that whoever answers
+has that key; an address is never taken from anything less. Any other key needs a code.
+
+A machine that was set up again has a new key and the old name. `D` sees that before the code is used up. When the old one answers,
+the new one needs another name. When it does not, `D` offers to replace it (`switchboard add <address> --replace`; the Mac app and the web page ask the same, with No as the default). The old one is
+removed only after the yes, in the same transaction that stores the new one, and only if it is still away then.
 
 No loops: `L` refuses, with a sentence saying why, if its own key is among `above` or is `D`'s. `D` refuses to dial a machine
 whose key is its own or is among those above it.
 
-A machine that is already controlled refuses to open a code until its main one was removed. Names must be free on the main one,
+A machine that is already controlled refuses to open a code until its main one was removed (`switchboard control leave`). Names must be free on the main one,
 without regard to case.
 
 ## Afterwards
 
 Requests and answers in JSON over the same kind of connection, one request per connection, errors as `{"error": <sentence>, "code": <ErrorCode>}` with
-`"account": true` for login errors. A key that is not (or no longer) paired gets 403 `not_paired` for everything but pairing. Bodies up to 12 MB (attachments travel inline or as links, as given). Every session and
+`"account": true` for login errors. A key that is not (or no longer) paired gets 403 `not_paired` for everything but pairing. Bodies up to 12 MB (attachments travel inline or as links, as given). The lists the main one
+reads again and again (agents, workspaces, sessions, usage, accounts, machines) carry an `ETag`, a hash of the answer. With the same
+one in `If-None-Match` the answer is an empty 304. The hash covers the whole answer, with everything below in it, so a
+change at any depth changes it. The main one forgets its tags with each new connection. Every session and
 account id is one percent-encoded path segment. All of it acts as the machine's own person; the main one has already
 checked who is asking. The header `switchboard-for` (percent-encoded) says who that was: an email, which becomes the owner of a
 new session, or `program:<name>` for a machine client of the main one. The machine treats that one as its own program

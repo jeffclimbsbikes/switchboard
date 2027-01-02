@@ -28,6 +28,13 @@ impl Reply {
         serde_json::from_slice(&self.body).context("the engine answered something unexpected")
     }
 
+    /// Which error it is, when it is one.
+    pub fn code(&self) -> Option<String> {
+        let body: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
+        let failed = !(200..300).contains(&self.status);
+        failed.then(|| Some(body.get("error")?.as_str()?.to_owned()))?
+    }
+
     pub fn check(&self) -> anyhow::Result<()> {
         if (200..300).contains(&self.status) {
             return Ok(());

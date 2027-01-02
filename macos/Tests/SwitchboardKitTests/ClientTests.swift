@@ -62,6 +62,7 @@ struct ClientTests {
         #expect(upstream.upstream?.others?.map(\.name) == ["office", "studio"])
         #expect(upstream.invitation?.code == "ABCD-EFGH-JKMN")
         #expect(upstream.request?.name == "office")
+        #expect(upstream.problem == "another program uses port 8788")
         #expect(upstream.upstream?.above == [.init(name: "desk", owner: "alex@example.com", account: "alex")])
         #expect(upstream.request?.consent == "office will control this machine, and so will whoever controls office: desk (alex@example.com).")
     }

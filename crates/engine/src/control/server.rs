@@ -26,7 +26,7 @@ use crate::api::{
     Caller, Core, DetailOptions, Error, ErrorCode, SendOptions, SessionChange, StartInput, StopMode,
 };
 use crate::config::Config;
-use crate::link::Links;
+use crate::link::{Add, Links};
 use crate::mcp::{Handled, Mcp};
 use crate::types::{AttachmentInput, HistoryQuery, HistoryResult};
 
@@ -45,6 +45,8 @@ pub struct Options {
     pub config_path: PathBuf,
     pub core: Arc<dyn Core>,
     pub links: Arc<dyn Links>,
+    /// What of this engine does not work, other than its links.
+    pub problems: Box<dyn Fn() -> Vec<String> + Send + Sync>,
     /// Whether a service manager runs this engine (`SWITCHBOARD_SERVICE=1`).
     pub service: bool,
     /// Called for `POST /v1/restart`, possibly more than once.
@@ -62,9 +64,10 @@ struct App {
 
 impl App {
     fn status(&self) -> String {
+        let problems = (self.options.problems)();
         let status = self
             .engine
-            .status(&*self.options.core, &*self.options.links);
+            .status(&*self.options.core, &*self.options.links, problems);
         serde_json::to_string(&status).unwrap_or_default()
     }
 
@@ -487,15 +490,9 @@ async fn machines(State(app): Shared) -> Response {
     reply(StatusCode::OK, &app.options.links.machines())
 }
 
-#[derive(Deserialize)]
-struct Add {
-    address: String,
-    code: String,
-}
-
 async fn add_machine(State(app): Shared, bytes: Bytes) -> Response {
     let add: Add = body!(bytes);
-    answered(app.options.links.add(&add.address, &add.code).await)
+    answered(app.options.links.add(add).await)
 }
 
 async fn added(State(app): Shared, Segment(id): Segment<String>) -> Response {

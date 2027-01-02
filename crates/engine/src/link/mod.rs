@@ -1,6 +1,7 @@
 //! One switchboard controlling another: pairing, the connection, and the fleet that joins them.
 //! The protocol is `docs/link.md`.
 
+mod address;
 mod client;
 mod events;
 mod fleet;
@@ -30,6 +31,7 @@ use serde_with::skip_serializing_none;
 
 pub use fleet::Fleet;
 pub use linked::{LinkOptions, Linked, Times};
+pub use remote::LOOPED;
 pub use store::migrate;
 
 use crate::api::{Attention, Result};
@@ -78,17 +80,36 @@ pub struct Above {
     pub account: String,
 }
 
+/// Which machine to control from here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Add {
+    pub address: String,
+    /// What that machine shows. One that is known by its key and still lets this switchboard in needs none.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// Take the place of a machine with the same name that does not answer.
+    #[serde(default)]
+    pub replace: bool,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Added {
+    /// Only without a code: this machine has to show one first.
+    CodeNeeded,
     /// The code was right and someone has to allow it on that machine. Ask again with `added`.
     WaitingForApproval {
         id: String,
         name: String,
+        /// Why it cannot be told at the moment whether someone did.
+        reason: Option<String>,
     },
     Connected {
         machine: Machine,
+        /// It was here already and has this address from now on.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        known: bool,
     },
     Refused {
         reason: String,
@@ -100,6 +121,9 @@ pub enum Added {
 #[serde(rename_all = "camelCase")]
 pub struct Invitation {
     pub address: String,
+    /// Other addresses that lead to this machine, for when the first does not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
     /// `XXXX-XXXX-XXXX`.
     pub code: String,
     pub expires_at: String,
@@ -140,7 +164,8 @@ pub struct Upstream {
     pub account: String,
     pub since: String,
     pub connected: bool,
-    /// Why nothing is passed on although it is connected: the two control each other, through others perhaps.
+    /// Why nothing is passed on although it is connected: the two control each other, through others perhaps. Or
+    /// that it was allowed and has not connected since.
     pub reason: Option<String>,
     /// The other machines it controls. Absent while that is not known: it is not connected or has not said.
     pub others: Option<Vec<Sibling>>,
@@ -152,6 +177,8 @@ pub struct Upstream {
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UpstreamState {
+    /// Why no main switchboard can reach this machine, and what to do about it.
+    pub problem: Option<String>,
     /// Who controls this machine, if anyone.
     pub upstream: Option<Upstream>,
     pub invitation: Option<Invitation>,
@@ -162,7 +189,7 @@ pub struct UpstreamState {
 #[async_trait]
 pub trait Links: Send + Sync {
     fn machines(&self) -> Vec<Machine>;
-    async fn add(&self, address: &str, code: &str) -> Result<Added>;
+    async fn add(&self, asked: Add) -> Result<Added>;
     /// How an `add` that waits for approval is going; answers after a change or about 20 s.
     async fn added(&self, id: &str) -> Result<Added>;
     async fn remove(&self, machine: &str) -> Result<()>;

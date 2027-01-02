@@ -50,6 +50,7 @@ impl Rig {
             config_path: self.dir.path().join("config.toml"),
             core: self.core.clone(),
             links: self.links.clone(),
+            problems: Box::new(Vec::new),
             service: false,
             restart: Box::new(move || {
                 restarts.fetch_add(1, Ordering::SeqCst);
@@ -168,6 +169,7 @@ async fn a_socket_path_that_would_be_cut_short_is_refused() {
         config_path: "c".into(),
         core: rig.core.clone(),
         links: rig.links.clone(),
+        problems: Box::new(Vec::new),
         service: false,
         restart: Box::new(|| {}),
     })
@@ -533,6 +535,27 @@ async fn what_the_core_refuses_and_what_cannot_be_read_are_errors_with_a_sentenc
     let (status, _) = rig.ask("GET", "/v1/sessions/heron?since=x", None).await;
     assert_eq!(status, 400);
     assert!(rig.core.calls().is_empty());
+}
+
+#[tokio::test]
+async fn the_command_line_reads_which_error_it_was() {
+    let rig = Rig::new("");
+    let _control = rig.open().await;
+    let add = async |code: &str| {
+        client::request(
+            &rig.config.control_socket(),
+            "POST",
+            "/v1/machines",
+            Some(json!({"address": "mini.local", "code": code})),
+            Duration::from_secs(20),
+        )
+        .await
+        .unwrap()
+        .expect("running")
+    };
+    let taken = add("TAKEN-NAME").await;
+    assert_eq!(taken.code().as_deref(), Some("name_taken"));
+    assert_eq!(add("GOOD-CODE").await.code(), None);
 }
 
 #[tokio::test]

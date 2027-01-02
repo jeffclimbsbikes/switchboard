@@ -78,6 +78,9 @@ pub struct Status {
     pub upstream: Option<StatusUpstream>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<ControlRequest>,
+    /// What of this engine does not work, each with what to do about it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
 }
 
 /// What stays the same for as long as the engine runs.
@@ -103,7 +106,7 @@ impl Engine {
         }
     }
 
-    pub fn status(&self, core: &dyn Core, links: &dyn Links) -> Status {
+    pub fn status(&self, core: &dyn Core, links: &dyn Links, mut problems: Vec<String>) -> Status {
         let below = links.machines();
         let machines: Vec<StatusMachine> = all(&below)
             .into_iter()
@@ -141,6 +144,11 @@ impl Engine {
             (rank(a), &a.since, &a.name).cmp(&(rank(b), &b.since, &b.name))
         });
         let upstream = links.upstream();
+        if let Some(problem) = &upstream.problem {
+            problems.push(format!(
+                "The link to other machines does not work: {problem}."
+            ));
+        }
         Status {
             api: 1,
             version: crate::VERSION.into(),
@@ -165,6 +173,7 @@ impl Engine {
                 above: u.above,
             }),
             request: upstream.request,
+            problems,
         }
     }
 }
@@ -295,6 +304,7 @@ pub fn describe(s: &Status) -> String {
             s.counts.needs_you, s.counts.working, s.counts.idle
         ),
     ];
+    lines.extend(s.problems.iter().map(|p| format!("! {p}")));
     for x in &s.sessions {
         let host = x
             .host

@@ -190,3 +190,11 @@ pub fn is_wrong_key(error: &std::io::Error) -> bool {
             )
         })
 }
+
+/// Whether what answered does not speak TLS at all, such as a web server.
+pub fn is_something_else(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<Error>())
+        .is_some_and(|e| matches!(e, Error::InvalidMessage(_)))
+}
