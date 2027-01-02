@@ -218,6 +218,10 @@ pub fn run() -> ExitCode {
     let look = cli
         .look_every
         .map_or(replaced::LOOK_EVERY, Duration::from_millis);
+    let service = matches!(command, Command::Serve { service: true, .. });
+    if service && cfg!(target_os = "macos") {
+        logfile::keep_small(look);
+    }
     let outcome = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
