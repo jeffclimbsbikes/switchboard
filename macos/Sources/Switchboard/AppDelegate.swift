@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #if DEBUG
         if Snapshots.openWindowsIfAsked() { return }
         #endif
+        if isOnReadOnlyVolume { return askToMove() }
         Task {
             await model.start()
             if model.needsSetup { showSetup() }
@@ -80,6 +81,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if model.needsSetup { showSetup() } else { showDashboard() }
         return false
+    }
+
+    /// The disk image, or the read-only copy macOS runs a downloaded app from. An engine registered from there is
+    /// gone once the image is ejected.
+    private var isOnReadOnlyVolume: Bool {
+        (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+    }
+
+    private func askToMove() {
+        let alert = NSAlert()
+        alert.messageText = "Move Switchboard to your Applications folder"
+        alert.informativeText = "Drag it there from the disk image, then open it from Applications. Run from here, it would stop working once the image is ejected."
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate()
+        alert.runModal()
+        NSApp.terminate(nil)
     }
 
     func showSetup() {
@@ -99,8 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func perform(_ primary: MenuModel.Primary) {
         switch primary {
         case .setUp: showSetup()
-        case .turnOn: model.turnOn()
+        case .turnOn, .tryAgain: model.turnOn()
         case .loginItems: SMAppService.openSystemSettingsLoginItems()
+        case .openConfig: openConfig()
         case .showLogs: showLogs()
         }
     }
@@ -248,6 +266,7 @@ private struct SetupRoot: View {
                 restart: { Task { await model.restart() } },
                 checkAgain: { Task { await model.refresh() } },
                 showLogs: controller.showLogs,
+                openConfig: controller.openConfig,
                 controlAnother: controller.showAddMachine,
                 beControlled: { controller.showControlMe(invite: true) },
                 done: controller.closeSetup
@@ -270,7 +289,7 @@ private struct SettingsRoot: View {
             hasConfig: model.paths?.configExists == true,
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
             engineVersion: model.engineVersion,
-            problem: model.problem,
+            problem: model.problem ?? setup.startProblem,
             actions: SettingsActions(
                 setBackground: { on in
                     if on { model.turnOn() } else { Task { await model.turnOff() } }

@@ -13,30 +13,56 @@ cask "switchboard" do
   app "Switchboard.app"
   binary "#{appdir}/Switchboard.app/Contents/Helpers/switchboard"
 
-  # Homebrew does these in this order, on uninstall and on upgrade, and after an upgrade reopens the app if it quit
-  # it. The app is what puts the engine back into launchd, so a closed app is opened first when the engine is running.
-  # Only a closed one: opening a running app shows Settings.
-  # `launchctl:` does not wait for the engine to exit, so the last script does (launchd allows it 60 s), before the
-  # app is moved away.
+  # Homebrew does these in this order, on uninstall, reinstall and upgrade, and after an upgrade reopens the app if
+  # it quit it. The first script stops brew when a session of Switchboard runs it: that session would end halfway,
+  # with the app gone. The app is what puts the engine back into launchd, so a closed app is opened first when the
+  # engine is running. Only a closed one: opening a running app shows its window. `launchctl:` does not wait for the
+  # engine to exit, so the last script does (launchd allows it 60 s), before the app is moved away. It also takes
+  # out an engine that the app put back in the meantime.
   uninstall early_script: {
               executable:   "/bin/sh",
-              args:         ["-c", "launchctl print gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine " \
-                                   ">/dev/null 2>&1 || exit 0; " \
-                                   "/usr/bin/pgrep -qf '^#{appdir}/Switchboard.app/Contents/MacOS/Switchboard$' && " \
-                                   "exit 0; open -g -j '#{appdir}/Switchboard.app' && sleep 2"],
-              must_succeed: false,
+              args:         ["-c", <<~SH],
+                job=$(launchctl print "gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine" 2>/dev/null) || exit 0
+                engine=$(echo "$job" | sed -n 's/^[[:space:]]*pid = //p')
+                parent=$$
+                while [ -n "$engine" ] && [ "${parent:-0}" -gt 1 ]; do
+                  if [ "$parent" = "$engine" ]; then
+                    echo "This runs inside a Switchboard session, which replacing Switchboard would end halfway." >&2
+                    echo "Run it in Terminal instead." >&2
+                    exit 1
+                  fi
+                  parent=$(ps -o ppid= -p "$parent" | tr -d ' ')
+                done
+                /usr/bin/pgrep -qf '^#{appdir}/Switchboard.app/Contents/MacOS/Switchboard( |$)' && exit 0
+                open -g -j '#{appdir}/Switchboard.app' && sleep 2
+                exit 0
+              SH
+              must_succeed: true,
             },
             launchctl:    "io.github.jeffclimbsbikes.switchboard.engine",
             quit:         "io.github.jeffclimbsbikes.switchboard",
             script:       {
               executable: "/bin/sh",
-              args:       ["-c", "i=0; while [ $i -lt 70 ] && /usr/bin/pgrep -qf " \
-                                 "-U $(id -u) '^switchboard serve --service'; do sleep 1; i=$((i+1)); done"],
+              args:       ["-c", <<~SH],
+                job="gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine"
+                i=0
+                while [ $i -lt 70 ]; do
+                  if launchctl print "$job" >/dev/null 2>&1; then
+                    launchctl bootout "$job" 2>/dev/null
+                  elif ! /usr/bin/pgrep -qf -U "$(id -u)" '^switchboard serve --service'; then
+                    break
+                  fi
+                  sleep 1
+                  i=$((i+1))
+                done
+              SH
             }
 
   caveats <<~EOS
-    To start it: open "#{appdir}/Switchboard.app"
-    It sits in the menu bar, and the first time it asks what to set up. Over SSH, run: switchboard setup
+    Open it now, also after a reinstall: nothing runs until you do.
+      open "#{appdir}/Switchboard.app"
+    It sits in the menu bar, and the first time it asks what to set up.
+    Over SSH, run: switchboard setup
   EOS
 
   zap trash: [

@@ -30,6 +30,9 @@ final class Scratch: Sendable {
         paths)
             exists=false; [ -f '\(config)' ] && exists=true
             printf '{"config":"\(config)","configExists":%s,"stateDir":"\(folder.path)","socket":"\(socket)"}' $exists ;;
+        check)
+            [ -f '\(folder.path)/bad-config' ] && { echo "[switchboard] invalid switchboard config:" >&2; echo "  listne: not known" >&2; exit 1; }
+            exit 0 ;;
         init)
             [ -f '\(folder.path)/no-agents' ] && { echo "[switchboard] no agent found; nothing written" >&2; exit 1; }
             [ -f '\(config)' ] && { echo "there is a config already" >&2; exit 1; }
@@ -52,7 +55,7 @@ struct EngineCLITests {
         #expect(try await cli.paths().configExists)
         let written = try String(contentsOf: scratch.folder.appending(path: "config.toml"), encoding: .utf8)
         #expect(written == "init\n--json\n--workspace\n/a b\n--workspace\n/c\n")
-        await #expect(throws: EngineCLI.Failure(status: 1, message: "there is a config already")) {
+        await #expect(throws: EngineCLI.Failure(status: 1, message: "there is a config already", errors: "there is a config already\n")) {
             _ = try await cli.initialise(workspaces: ["/d"])
         }
     }

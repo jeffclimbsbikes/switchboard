@@ -31,6 +31,9 @@ public struct SetupModel: Equatable, Sendable {
     public var signInUnchecked: Bool
     public var warnings: [String]
     public var backgroundNote: String?
+    public private(set) var canTryAgain = false
+    public private(set) var canOpenConfig = false
+    public var startProblem: String? { canTryAgain || canOpenConfig ? backgroundNote : nil }
     public var access: DiskAccess
     public var complete: Bool
 
@@ -58,6 +61,17 @@ public struct SetupModel: Equatable, Sendable {
         } else if facts.phase.isAnotherEngine && facts.registration != .off {
             background = .attention
             backgroundNote = MenuModel.conflictNotice
+        } else if case .refused(let refusal) = facts.phase {
+            background = .attention
+            backgroundNote = refusal.text
+            canTryAgain = true
+        } else if case .badConfig(let problem) = facts.phase {
+            background = .attention
+            backgroundNote = MenuModel.configText(problem)
+            canOpenConfig = true
+        } else if facts.phase == .starting {
+            background = .current
+            backgroundNote = "Starting…"
         } else {
             switch facts.registration {
             case .needsApproval:
@@ -71,7 +85,6 @@ public struct SetupModel: Equatable, Sendable {
             case .on:
                 background = running ? .done : .current
                 backgroundNote = switch facts.phase {
-                case .starting: "Starting…"
                 case .notResponding: "The engine has not come up. The log may say why."
                 case .unavailable(let reason): reason
                 default: nil

@@ -4,6 +4,8 @@ public struct EngineCLI: Sendable {
     public struct Failure: Error, Equatable, LocalizedError {
         public var status: Int32
         public var message: String
+        /// What it wrote to standard error.
+        public var errors = ""
         public var errorDescription: String? { message }
     }
 
@@ -24,6 +26,15 @@ public struct EngineCLI: Sendable {
     public func initialise(workspaces: [String]) async throws -> InitResult {
         let output = try await run(["init", "--json"] + workspaces.flatMap { ["--workspace", $0] })
         return try JSONDecoder().decode(InitResult.self, from: output)
+    }
+
+    /// Why the engine does not take its config file, or nil when it does.
+    public func configProblem() async -> String? {
+        do { _ = try await run(["check"]) } catch let failure as Failure where !failure.errors.isEmpty {
+            let lines = failure.errors.replacingOccurrences(of: "[switchboard] ", with: "").split(separator: "\n")
+            return lines.prefix(6).joined(separator: "\n")
+        } catch {}
+        return nil
     }
 
     private func run(_ arguments: [String]) async throws -> Data {
@@ -66,7 +77,7 @@ public struct EngineCLI: Sendable {
             let errors = (try? String(contentsOf: err, encoding: .utf8)) ?? ""
             let text = errors.isEmpty ? String(decoding: output, as: UTF8.self) : errors
             let lines = text.split(separator: "\n").suffix(4).map { $0.replacingOccurrences(of: "[switchboard] ", with: "") }
-            throw Failure(status: process.terminationStatus, message: lines.joined(separator: "\n"))
+            throw Failure(status: process.terminationStatus, message: lines.joined(separator: "\n"), errors: errors)
         }
         return output
     }
