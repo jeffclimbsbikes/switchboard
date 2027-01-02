@@ -3,10 +3,12 @@
 #   ONLY=a,b   some scenarios       MAC=1     this Mac joins as `mini` (needs Rust here)
 #   MODEL=1    one conversation with a real model (BLACKBOX_MODEL_URL, BLACKBOX_MODEL)
 #   KEEP=1     leave the machines up to look at
+#   RIG_PROJECT, RIG_IMAGE   other names for the projects and images, to keep two checkouts apart
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-project="sbnet-$(date +%H%M%S)-$$"
+project="${RIG_PROJECT:-sbnet}-$(date +%H%M%S)-$$"
+export RIG_IMAGE="${RIG_IMAGE:-switchboard-rig}"
 target="${SWITCHBOARD_RIG_TARGET:-switchboard-rig-target}"
 log="$(mktemp)"
 export RIG_SUBNET="${RIG_SUBNET:-$((200 + RANDOM % 55))}"
@@ -37,12 +39,12 @@ step() {
 for volume in switchboard-cargo-registry "$target"; do
   docker volume create "$volume" >/dev/null
 done
-step docker build --target machine -t switchboard-rig:machine test/network
-step docker build --target runner -t switchboard-rig:runner test/network
-[ -n "${MODEL:-}" ] && step docker build --target model -t switchboard-rig:model test/network
+step docker build --target machine -t "$RIG_IMAGE:machine" test/network
+step docker build --target runner -t "$RIG_IMAGE:runner" test/network
+[ -n "${MODEL:-}" ] && step docker build --target model -t "$RIG_IMAGE:model" test/network
 step compose run --rm -T build
 
-all="rig setup memory pairing door walls attack life-pause life-cut life-kill upgrade"
+all="rig setup memory pairing found pair-cut pair-kill moved door walls attack life-pause life-cut life-kill upgrade"
 all="$all chain chain-cut chain-pause chain-kill chain-ring chain-people chain-long"
 [ -n "${MAC:-}" ] && all="$all mac"
 [ -n "${MODEL:-}" ] && all="$all model"

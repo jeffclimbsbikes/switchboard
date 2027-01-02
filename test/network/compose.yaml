@@ -2,7 +2,7 @@
 # under a project name of its own and removes it again. Nothing publishes a port.
 
 x-machine: &machine
-  image: switchboard-rig:machine
+  image: ${RIG_IMAGE:-switchboard-rig}:machine
   pull_policy: never
   init: true
   stop_grace_period: 1s
@@ -36,7 +36,7 @@ services:
     command: sh -c "cargo build --release --locked -p switchboard && cargo build --release --locked -p network-tests && cp /target/release/switchboard /target/release/sb-net /sb/"
 
   runner:
-    image: switchboard-rig:runner
+    image: ${RIG_IMAGE:-switchboard-rig}:runner
     pull_policy: never
     profiles: [build]
     network_mode: none
@@ -99,6 +99,64 @@ services:
     hostname: studio
     networks:
       pairing:
+        aliases: [studio]
+
+  found-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      found:
+        aliases: [homeserver]
+  found-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      found:
+        aliases: [workstation]
+
+  pair-cut-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      pair-cut:
+        aliases: [homeserver]
+  pair-cut-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      pair-cut:
+        aliases: [workstation]
+
+  pair-kill-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      pair-kill:
+        aliases: [homeserver]
+  pair-kill-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      pair-kill:
+        aliases: [workstation]
+
+  moved-homeserver:
+    <<: *machine
+    hostname: homeserver
+    networks:
+      moved:
+        aliases: [homeserver]
+  moved-workstation:
+    <<: *machine
+    hostname: workstation
+    networks:
+      moved:
+        aliases: [workstation]
+  moved-studio:
+    <<: *machine
+    hostname: studio
+    networks:
+      moved:
         aliases: [studio]
 
   door-homeserver:
@@ -414,7 +472,7 @@ services:
   model-workstation:
     <<: *machine
     profiles: [model]
-    image: switchboard-rig:model
+    image: ${RIG_IMAGE:-switchboard-rig}:model
     hostname: workstation
     networks:
       model:
@@ -547,6 +605,22 @@ networks:
     ipam:
       config:
         - subnet: 10.${RIG_SUBNET:-213}.27.0/28
+  found:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.28.0/28
+  pair-cut:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.29.0/28
+  pair-kill:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.30.0/28
+  moved:
+    ipam:
+      config:
+        - subnet: 10.${RIG_SUBNET:-213}.31.0/28
 
 volumes:
   bin:

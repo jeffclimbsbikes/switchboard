@@ -4,6 +4,7 @@ mod basics;
 mod chain;
 mod life;
 mod people;
+mod repair;
 mod upgrade;
 
 use std::future::Future;
@@ -75,6 +76,10 @@ fn all(options: &Options) -> Vec<(&'static str, Scenario)> {
         scenario!("setup", basics::setup),
         scenario!("memory", basics::memory),
         scenario!("pairing", people::pairing),
+        scenario!("found", repair::found),
+        scenario!("pair-cut", repair::cut),
+        scenario!("pair-kill", repair::kill),
+        scenario!("moved", repair::moved),
         scenario!("door", people::door),
         scenario!("walls", people::walls),
         scenario!("attack", people::attack),
