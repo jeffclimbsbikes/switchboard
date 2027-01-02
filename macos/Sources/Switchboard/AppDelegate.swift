@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func perform(_ primary: MenuModel.Primary) {
         switch primary {
         case .setUp: showSetup()
-        case .turnOn: model.turnOn()
+        case .turnOn, .tryAgain: model.turnOn()
         case .loginItems: SMAppService.openSystemSettingsLoginItems()
         case .showLogs: showLogs()
         }
@@ -270,7 +270,7 @@ private struct SettingsRoot: View {
             hasConfig: model.paths?.configExists == true,
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
             engineVersion: model.engineVersion,
-            problem: model.problem,
+            problem: model.problem ?? setup.startProblem,
             actions: SettingsActions(
                 setBackground: { on in
                     if on { model.turnOn() } else { Task { await model.turnOff() } }

@@ -9,9 +9,15 @@ private final class FakeItem: BackgroundItem {
     var registered = 0
     var isLoaded = true
     var onRegister: () -> Void = {}
+    /// How many more requests macOS turns down, as it does right after the app was replaced.
+    var refuses = 0
 
     func register() throws {
         registered += 1
+        if refuses > 0 {
+            refuses -= 1
+            throw CocoaError(.fileWriteNoPermission)
+        }
         registration = grants
         isLoaded = true
         onRegister()
@@ -42,6 +48,7 @@ private struct Harness {
             defaults: defaults, appVersion: appVersion)
         environment.backoff = Backoff(first: .milliseconds(20), longest: .milliseconds(50))
         environment.overdueAfter = .milliseconds(150)
+        environment.registerBackoff = Backoff(first: .milliseconds(20), longest: .milliseconds(40))
         return AppModel(environment)
     }
 
@@ -155,6 +162,57 @@ struct AppModelTests {
         await upgraded.start()
         #expect(harness.engine.registered == 2)
         #expect(harness.engine.registration == .on)
+    }
+
+    /// The state Homebrew leaves: macOS counts the engine as on, launchd does not have it.
+    private func replaced(_ harness: Harness, refuses: Int) throws -> AppModel {
+        try harness.writeConfig()
+        harness.defaults.set(true, forKey: "runInBackground")
+        harness.engine.registration = .on
+        harness.engine.isLoaded = false
+        harness.engine.refuses = refuses
+        return try harness.model()
+    }
+
+    @Test func asksAgainWhenMacOSRefusesTheEngineAfterAnUpgrade() async throws {
+        let harness = try Harness()
+        let model = try replaced(harness, refuses: 2)
+        defer { model.stop() }
+        await model.start()
+        #expect(model.phase == .starting)
+        try await until { harness.engine.isLoaded && harness.engine.registration == .on }
+        #expect(harness.engine.registered == 3)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(harness.engine.registered == 3)
+    }
+
+    @Test func saysWhatMacOSSaidAndKeepsTrying() async throws {
+        let harness = try Harness()
+        let model = try replaced(harness, refuses: .max)
+        defer { model.stop() }
+        await model.start()
+        try await until { if case .refused = model.phase { true } else { false } }
+        #expect(model.setup.canTryAgain)
+        #expect(model.setup.backgroundNote?.contains(CocoaError(.fileWriteNoPermission).localizedDescription) == true)
+        #expect(MenuModel(phase: model.phase, registration: model.registration).primary == .tryAgain)
+
+        harness.engine.refuses = 0
+        try await until { harness.engine.isLoaded }
+        try await until { !model.setup.canTryAgain }
+    }
+
+    @Test func stopsAskingOnceTurnedOff() async throws {
+        let harness = try Harness()
+        let model = try replaced(harness, refuses: .max)
+        defer { model.stop() }
+        await model.start()
+        await model.turnOff()
+        let asked = harness.engine.registered
+        harness.engine.refuses = 0
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(harness.engine.registered == asked)
+        #expect(harness.engine.registration == .off)
+        #expect(model.phase == .off)
     }
 
     @Test func leavesAClosedMenuAloneButKeepsTheIconCurrent() async throws {

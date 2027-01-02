@@ -377,7 +377,10 @@ claude.ai voice mode can use custom connector tools was an open question then (`
 - Design: `docs/design/app/`. The menu bar app (`macos/`) and the engine are separate programs; the app talks to the
   engine only through the control socket and its command line, so the engine's language can change.
 - Homebrew takes the engine out of launchd on every upgrade, while macOS still counts it as switched on. The app
-  checks launchd itself (`launchctl print`) and registers the engine again. Homebrew reopens an app it quit, so the
+  checks launchd itself (`launchctl print`) and registers the engine again. macOS can refuse that right after the app
+  was replaced: `register()` says "Operation not permitted", the log of `backgroundtaskmanagementd` "invalid record
+  generation" (seen on macOS 27.3.1, 0.25 s after the app opened). So the app asks until launchd has the engine, and
+  after 30 s says what macOS said. `test-cask.sh` looks for a running engine after each step. Homebrew reopens an app it quit, so the
   cask opens a closed one first; opening it from `postflight` as well made the app show Settings after each upgrade.
 - Windows take their size with `.intrinsicContentSize`. With `.preferredContentSize` the grouped Form in Settings and
   its window resized each other until AppKit ended the app. Drawing views to images did not show it, so

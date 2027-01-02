@@ -231,6 +231,7 @@ enum Snapshots {
             ("approval", .needsApproval, false),
             ("not-set-up", .notSetUp, false),
             ("not-responding", .notResponding, false),
+            ("refused", .refused(StartRefusal(reason: "The operation couldn’t be completed. Operation not permitted")), false),
             ("updating", .running(.init(state: .finishing, counts: .init(working: 1), sessions: [few[1]])), true),
             ("conflict", .running(.init(counts: .init(working: 1), sessions: [few[1]], service: false)), false),
         ]

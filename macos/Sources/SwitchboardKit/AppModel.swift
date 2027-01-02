@@ -12,6 +12,7 @@ public final class AppModel {
         public var appVersion: String?
         public var backoff = Backoff()
         public var overdueAfter: Duration = .seconds(30)
+        public var registerBackoff = Backoff(first: .seconds(1), longest: .seconds(30))
         public init(cli: EngineCLI, engine: any BackgroundItem, menuBarApp: any BackgroundItem, defaults: UserDefaults, appVersion: String?) {
             (self.cli, self.engine, self.menuBarApp, self.defaults, self.appVersion) = (cli, engine, menuBarApp, defaults, appVersion)
         }
@@ -38,6 +39,8 @@ public final class AppModel {
     @ObservationIgnored private var cliFailure: String?
     @ObservationIgnored private var overdue = false
     @ObservationIgnored private var overdueTimer: Task<Void, Never>?
+    @ObservationIgnored private var registering: Task<Void, Never>?
+    @ObservationIgnored private var refusal: StartRefusal?
     @ObservationIgnored private var menuClock: Task<Void, Never>?
     @ObservationIgnored private var monitor: EventMonitor?
     @ObservationIgnored private var restartedFor: Set<String> = []
@@ -94,6 +97,7 @@ public final class AppModel {
 
     public func stop() {
         monitor?.stop()
+        registering?.cancel()
         overdueTimer?.cancel()
         menuClock?.cancel()
     }
@@ -148,9 +152,7 @@ public final class AppModel {
     public func turnOn() {
         problem = nil
         register()
-        overdue = false
-        overdueTimer?.cancel()
-        overdueTimer = nil
+        forgetOverdue()
         if status == nil { wentDown() } else { update() }
         monitor?.nudge()
     }
@@ -163,6 +165,8 @@ public final class AppModel {
 
     public func turnOff() async {
         problem = nil
+        registering?.cancel()
+        refusal = nil
         environment.defaults.set(false, forKey: Self.wantsEngine)
         do { try await environment.engine.unregister() } catch {
             problem = "Couldn’t turn it off: \(error.localizedDescription)"
@@ -195,16 +199,47 @@ public final class AppModel {
         }
     }
 
+    /// Asks until launchd has the engine. Right after the app was replaced macOS can refuse ("Operation not
+    /// permitted"), and takes the same request a little later.
     private func register() {
+        environment.defaults.set(true, forKey: Self.wantsEngine)
+        registerOnce()
+        registering?.cancel()
+        registering = Task { [weak self, backoff = environment.registerBackoff] in
+            var backoff = backoff
+            while await self?.isMissing() == true {
+                try? await Task.sleep(for: backoff.take())
+                guard !Task.isCancelled, await self?.isMissing() == true else { return }
+                try? await self?.environment.engine.unregister()
+                guard !Task.isCancelled else { return }
+                self?.registerOnce()
+            }
+        }
+    }
+
+    private func registerOnce() {
         do {
             try environment.engine.register()
         } catch {
-            if environment.engine.registration != .needsApproval {
-                problem = "Couldn’t turn on the background item: \(error.localizedDescription)"
-            }
+            refusal = StartRefusal(reason: error.localizedDescription)
         }
-        if environment.engine.registration != .off { environment.defaults.set(true, forKey: Self.wantsEngine) }
         refreshRegistration()
+        if registration == .needsApproval { refusal = nil }
+    }
+
+    /// Whether launchd still lacks the engine, for another reason than waiting for the person's approval.
+    private func isMissing() async -> Bool {
+        let loaded = await environment.engine.isLoaded
+        guard !Task.isCancelled else { return false }
+        refreshRegistration()
+        let missing = registration != .needsApproval && !(registration == .on && loaded)
+        if !missing, refusal != nil {
+            forgetOverdue()
+            monitor?.nudge()
+        }
+        refusal = missing ? refusal ?? StartRefusal() : nil
+        if status == nil { wentDown() }
+        return missing
     }
 
     private func refreshRegistration() {
@@ -231,9 +266,7 @@ public final class AppModel {
         if updating, fresh.version == environment.appVersion || (reconnected && fresh.state == .running) {
             updating = false
         }
-        overdue = false
-        overdueTimer?.cancel()
-        overdueTimer = nil
+        forgetOverdue()
         if reconnected {
             refreshRegistration()
             Task { await loadChecks() }
@@ -260,11 +293,17 @@ public final class AppModel {
         }
     }
 
+    private func forgetOverdue() {
+        overdue = false
+        overdueTimer?.cancel()
+        overdueTimer = nil
+    }
+
     private func wentDown() {
         status = nil
         checks = nil
         refreshRegistration()
-        if registration == .on, overdueTimer == nil {
+        if registration == .on || refusal != nil, overdueTimer == nil {
             overdueTimer = Task { [weak self, after = environment.overdueAfter] in
                 try? await Task.sleep(for: after)
                 guard !Task.isCancelled else { return }
@@ -282,6 +321,7 @@ public final class AppModel {
             registration: registration,
             status: status,
             overdue: overdue,
+            refusal: refusal,
             failure: paths == nil ? cliFailure : nil
         ))
         if next != phase { phase = next }

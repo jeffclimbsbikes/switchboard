@@ -165,7 +165,9 @@ struct SetupView: View {
         } else if model.background == .current {
             Button("Show Logs", action: actions.showLogs)
         } else if model.background == .attention {
-            if model.backgroundNote == MenuModel.conflictNotice {
+            if model.canTryAgain {
+                Button("Try Again", action: actions.turnOn)
+            } else if model.backgroundNote == MenuModel.conflictNotice {
                 Button("Show Logs", action: actions.showLogs)
             } else if model.backgroundNote?.contains("Login Items") == true {
                 Button("Open Login Items…", action: actions.loginItems)

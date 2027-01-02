@@ -1,11 +1,23 @@
 import Foundation
 
+/// launchd does not have the engine, though the person wants it on.
+public struct StartRefusal: Equatable, Sendable {
+    /// What macOS said, if it said anything.
+    public var reason: String?
+    public init(reason: String? = nil) { self.reason = reason }
+
+    public var text: String {
+        "macOS has not started the engine. Switchboard keeps trying." + (reason.map { "\nmacOS says: \($0)" } ?? "")
+    }
+}
+
 public enum EnginePhase: Equatable, Sendable {
     case notSetUp
     case needsApproval
     case off
     case starting
     case notResponding
+    case refused(StartRefusal)
     case unavailable(String)
     case running(EngineStatus)
 
@@ -14,9 +26,10 @@ public enum EnginePhase: Equatable, Sendable {
         public var registration: Registration
         public var status: EngineStatus?
         public var overdue: Bool
+        public var refusal: StartRefusal?
         public var failure: String?
-        public init(configExists: Bool, registration: Registration, status: EngineStatus? = nil, overdue: Bool = false, failure: String? = nil) {
-            (self.configExists, self.registration, self.status, self.overdue, self.failure) = (configExists, registration, status, overdue, failure)
+        public init(configExists: Bool, registration: Registration, status: EngineStatus? = nil, overdue: Bool = false, refusal: StartRefusal? = nil, failure: String? = nil) {
+            (self.configExists, self.registration, self.status, self.overdue, self.refusal, self.failure) = (configExists, registration, status, overdue, refusal, failure)
         }
     }
 
@@ -35,6 +48,7 @@ public enum EnginePhase: Equatable, Sendable {
         }
         if let failure = facts.failure { return .unavailable(failure) }
         if !facts.configExists { return .notSetUp }
+        if let refusal = facts.refusal { return facts.overdue ? .refused(refusal) : .starting }
         switch facts.registration {
         case .needsApproval: return .needsApproval
         case .off: return .off
@@ -45,7 +59,7 @@ public enum EnginePhase: Equatable, Sendable {
 
 public struct MenuModel: Equatable, Sendable {
     public enum Tone: Equatable, Sendable { case good, busy, attention, off }
-    public enum Primary: Equatable, Sendable { case setUp, turnOn, loginItems, showLogs }
+    public enum Primary: Equatable, Sendable { case setUp, turnOn, loginItems, tryAgain, showLogs }
 
     public struct Row: Equatable, Identifiable, Sendable {
         public var id: String
@@ -92,6 +106,8 @@ public struct MenuModel: Equatable, Sendable {
             (headline, tone) = ("starting", .busy)
         case .notResponding:
             (headline, tone, summary, primary) = ("not responding", .attention, "The engine has not come up. The log may say why.", .showLogs)
+        case .refused(let refusal):
+            (headline, tone, summary, primary) = ("not started", .attention, refusal.text, .tryAgain)
         case .unavailable(let reason):
             (headline, tone, summary, primary) = ("can’t connect", .attention, reason, .showLogs)
         case .running(let status):
