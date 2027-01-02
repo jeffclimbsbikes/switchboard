@@ -110,6 +110,7 @@ impl Sandbox {
             "listen": format!("127.0.0.1:{port}"),
             "state_dir": self.state(),
             "max_wait": "20s",
+            "http": { "enabled": true },
             "agents": { "claude": { "driver": "claude" } },
             "workspaces": { "ws": { "path": self.dir("ws"), "default": true } },
         });

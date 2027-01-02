@@ -433,9 +433,16 @@ async fn checks_report_what_is_really_on_disk() {
     mode(0o700).expect("unlocked, so that it can be removed");
     assert_eq!(body["config"]["path"], server.config);
     let warnings = &body["config"]["warnings"];
-    assert_eq!(len(warnings), 1, "{warnings}");
+    // This server has its web port on and no sign-in.
+    assert_eq!(len(warnings), 2, "{warnings}");
     assert!(
         warnings[0]
+            .as_str()
+            .is_some_and(|w| w.contains("is open without sign-in")),
+        "{warnings}"
+    );
+    assert!(
+        warnings[1]
             .as_str()
             .is_some_and(|w| w.starts_with("agent gone: Claude Code was not found")),
         "{warnings}"

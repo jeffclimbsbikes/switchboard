@@ -174,9 +174,13 @@ fn clip(text: &str, most: usize) -> String {
 
 /// An engine with the test agent, listening for MCP on loopback `port`. `top` goes before the tables.
 pub fn config(port: u16, top: &str, tables: &str) -> String {
+    let web = match tables.contains("[http]") {
+        true => "",
+        false => "[http]\nenabled = true\n\n",
+    };
     format!(
         "listen = \"127.0.0.1:{port}\"\nmax_wait = \"20s\"\n{top}\n\
-         [agents.claude]\ndriver = \"fake\"\n\n[workspaces]\nws = \"~/ws\"\n\n{tables}\n"
+         [agents.claude]\ndriver = \"fake\"\n\n[workspaces]\nws = \"~/ws\"\n\n{web}{tables}\n"
     )
 }
 

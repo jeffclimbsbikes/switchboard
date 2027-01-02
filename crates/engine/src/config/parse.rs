@@ -12,7 +12,7 @@ use toml::{Table, Value};
 
 use super::*;
 
-const MAX_CONFIG: u64 = 1024 * 1024;
+pub(crate) const MAX_CONFIG: u64 = 1024 * 1024;
 
 const PERMISSION_MODES: [&str; 6] = [
     "default",
@@ -845,8 +845,8 @@ fn read(root: &Table, p: &mut Problems) -> Option<Config> {
     }
 
     let http_enabled = root
-        .section("http", p, |h, p| h.boolean("enabled", true, p))
-        .unwrap_or(true);
+        .section("http", p, |h, p| h.boolean("enabled", false, p))
+        .unwrap_or(false);
     let auth = auth(root, p);
     let door = door(root, p);
     let link = link(root, p);

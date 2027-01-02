@@ -30,7 +30,7 @@ fn fills_defaults() {
     assert_eq!(c.auth, Auth::None);
     assert_eq!(c.notify.nag_after, Duration::from_secs(600));
     assert_eq!(c.state_dir, home_dir().join(".local/state/switchboard"));
-    assert!(c.http_enabled && c.door.is_none() && c.archive.is_none() && c.owner.is_none());
+    assert!(!c.http_enabled && c.door.is_none() && c.archive.is_none() && c.owner.is_none());
     assert!(c.usage.ollama_key_env.is_none() && c.usage.claude_probe.is_none());
     assert_eq!(c.link.listen.to_string(), "0.0.0.0:8788");
     assert!(!c.link.name.is_empty() && !c.link.name.contains(['.', '/']));
@@ -337,30 +337,33 @@ fn refuses_a_slash_in_an_id() {
     says(&error, "workspaces.a/b: an id cannot contain \"/\"");
 }
 
+/// The web listener, which only a config that asks for it has.
+const WEB: &str = "[http]\nenabled = true";
+
 const ACCESS: &str = "[auth]\nlogin = \"cloudflare-access\"\nteam = \"t\"\naud = \"a\"\nallow = [\"alex@example.com\"]\n";
 
 #[test]
 fn only_cloudflare_access_may_listen_beyond_this_machine() {
     let open = "listen = \"0.0.0.0:8787\"";
     says(
-        &refused(open, ""),
+        &refused(open, WEB),
         "only allowed when listening on loopback",
     );
     says(
         &refused(
             "listen = \"0.0.0.0:8787\"\npublic_url = \"https://switchboard.example.com\"",
-            "[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\"",
+            &format!("{WEB}\n[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\""),
         ),
         "auth.login = \"dev\" is only allowed",
     );
     with(
         "listen = \"0.0.0.0:8787\"\npublic_url = \"https://switchboard.example.com\"",
-        ACCESS,
+        &format!("{WEB}\n{ACCESS}"),
     )
     .unwrap();
     with(open, "[http]\nenabled = false").unwrap();
     for local in ["localhost:8787", "[::1]:8787", "127.0.0.2:80"] {
-        with(&format!("listen = \"{local}\""), "").unwrap();
+        with(&format!("listen = \"{local}\""), WEB).unwrap();
     }
     says(
         &refused("listen = \"8787\"", ""),
@@ -371,18 +374,49 @@ fn only_cloudflare_access_may_listen_beyond_this_machine() {
 #[test]
 fn sign_in_needs_a_public_url() {
     says(
-        &refused("", ACCESS),
+        &refused("", &format!("{WEB}\n{ACCESS}")),
         "public_url: public_url is required when auth.login = \"cloudflare-access\"",
     );
     says(
-        &refused("", &ACCESS.replace("alex@example.com", "nope")),
+        &refused(
+            "",
+            &format!("{WEB}\n{}", ACCESS.replace("alex@example.com", "nope")),
+        ),
         "auth.allow.0: Invalid email address",
     );
 }
 
 #[test]
+fn a_web_port_open_without_sign_in_is_warned_about() {
+    use crate::control::checks::open_web_port;
+    let on = "[http]\nenabled = true";
+    assert!(
+        open_web_port(&ok(MINIMAL)).is_none(),
+        "off unless asked for"
+    );
+    let open = open_web_port(&with("", on).unwrap()).unwrap();
+    assert!(
+        open.contains("127.0.0.1:8787 is open without sign-in"),
+        "{open}"
+    );
+    let dev = with(
+        "public_url = \"http://localhost:8787\"",
+        &format!("{on}\n[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\""),
+    );
+    assert!(open_web_port(&dev.unwrap()).is_some());
+    let signed = with(
+        "public_url = \"https://switchboard.example.com\"",
+        &format!("{on}\n{ACCESS}"),
+    );
+    assert!(open_web_port(&signed.unwrap()).is_none());
+}
+
+#[test]
 fn a_shared_computer_never_gets_an_open_port_without_a_login() {
-    says(&refused("", "[door]"), "every account on this computer");
+    says(
+        &refused("", &format!("{WEB}\n[door]")),
+        "every account on this computer",
+    );
     let me = crate::net::account().unwrap().name;
     let door = with("", "[door]\n[http]\nenabled = false").unwrap().door;
     let socket = door.unwrap().socket;
@@ -448,7 +482,7 @@ fn the_example_config_parses_as_shipped_and_with_everything_on() {
 
 #[test]
 fn an_address_others_can_reach_needs_a_real_login() {
-    let dev = "[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\"";
+    let dev = "[http]\nenabled = true\n[auth]\nlogin = \"dev\"\nemail = \"alex@example.com\"";
     let at = |url: &str| with(&format!("public_url = \"{url}\""), dev);
     for url in [
         "http://127.0.0.1:8787",
@@ -465,7 +499,7 @@ fn an_address_others_can_reach_needs_a_real_login() {
         let error = at(url).unwrap_err().to_string();
         assert!(error.contains("lets in everyone"), "{url}: {error}");
         says(
-            &refused(&format!("public_url = \"{url}\""), ""),
+            &refused(&format!("public_url = \"{url}\""), WEB),
             "lets in everyone",
         );
     }
