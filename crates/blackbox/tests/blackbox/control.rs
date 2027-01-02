@@ -506,7 +506,8 @@ async fn serve_as_service(sandbox: &Sandbox, shell: &str) -> blackbox::Proc {
         ],
         None,
     );
-    until("the server", 15_000, async || {
+    // Past the 30 s a service gives its login shell.
+    until("the server", 60_000, async || {
         sandbox.socket().exists().then_some(())
     })
     .await;
@@ -567,7 +568,7 @@ async fn agents_are_not_told_that_a_service_manager_runs_the_engine() {
 }
 
 #[tokio::test]
-async fn a_service_does_not_wait_for_a_shell_that_hangs_and_looks_in_the_usual_places() {
+async fn a_service_gives_up_on_a_shell_that_hangs_and_looks_in_the_usual_places() {
     let sandbox = Sandbox::new();
     let tool = sandbox.script("home/.local/bin/mytool", "exit 0");
     let pid = sandbox.at("shell-child");
@@ -577,7 +578,11 @@ async fn a_service_does_not_wait_for_a_shell_that_hangs_and_looks_in_the_usual_p
     );
     let began = Instant::now();
     let proc = serve_as_service(&sandbox, &shell).await;
-    assert!(began.elapsed() < Duration::from_secs(20));
+    let waited = began.elapsed();
+    assert!(
+        (Duration::from_secs(25)..Duration::from_secs(55)).contains(&waited),
+        "{waited:?}"
+    );
     assert_eq!(checks(&sandbox).await["agents"][0]["executable"], tool);
     // On a Mac a service's output goes to a log file.
     let log = sandbox.at("home/Library/Logs/Switchboard/engine.log");

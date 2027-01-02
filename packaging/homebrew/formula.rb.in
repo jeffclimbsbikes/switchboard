@@ -19,17 +19,11 @@ class Switchboard < Formula
 
   def install
     prefix.install "bin", "share"
-    # The service block cannot express KillMode=mixed or Restart=always, so brew services gets our own unit.
-    unit = (share/"systemd/user/switchboard.service").read
-    (prefix/"sh.brew.switchboard.service").write unit.sub("%h/.local/bin/switchboard", "#{opt_bin}/switchboard")
   end
 
+  # No `service` block: `switchboard setup` installs the one service, with settings `brew services` cannot express.
   def caveats
     "To set it up, also over SSH, run: switchboard setup"
-  end
-
-  service do
-    name linux: "sh.brew.switchboard"
   end
 
   test do

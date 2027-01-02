@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 const MARK: &str = "__SWITCHBOARD_PATH__";
 const SHELL_LIMIT: Duration = Duration::from_secs(3);
+/// A service starts at boot, when a login shell can be slow, and nobody is waiting at a screen for it.
+const SERVICE_SHELL_LIMIT: Duration = Duration::from_secs(30);
+/// In the state directory: a `PATH` that was good, for when the login shell does not say.
+const SAVED: &str = "login-path";
 const OUTPUT_CAP: usize = 65_536;
 
 pub fn is_loopback(ip: IpAddr) -> bool {
@@ -154,11 +158,62 @@ pub fn login_path(log: impl Fn(&str)) -> String {
     if found.is_none() {
         log("warning: the login shell did not report its PATH; adding only the usual places");
     }
+    full_path(found.as_deref())
+}
+
+fn full_path(found: Option<&str>) -> String {
     join_path(
-        found.as_deref(),
+        found,
         std::env::var_os("PATH").as_deref(),
         &crate::config::parse::home_dir(),
     )
+}
+
+pub fn save_path(state_dir: &Path, path: &str) -> std::io::Result<()> {
+    std::fs::write(state_dir.join(SAVED), path)
+}
+
+fn saved_path(state_dir: &Path) -> Option<String> {
+    let saved = std::fs::read_to_string(state_dir.join(SAVED)).ok()?;
+    Some(saved.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// [`login_path`] for a service, and whether the shell said. When it did not, the saved one stands in.
+pub fn service_path(state_dir: &Path, log: impl Fn(&str)) -> (String, bool) {
+    service_path_from(&login_shell(), SERVICE_SHELL_LIMIT, state_dir, log)
+}
+
+fn service_path_from(
+    shell: &Path,
+    limit: Duration,
+    state_dir: &Path,
+    log: impl Fn(&str),
+) -> (String, bool) {
+    let found = shell_path(shell, limit);
+    let read = found.is_some();
+    if !read {
+        log("warning: the login shell did not report its PATH; using the one setup saw, if any");
+    }
+    let found = found.or_else(|| saved_path(state_dir));
+    (full_path(found.as_deref()), read)
+}
+
+/// Asks the login shell again. `Some(true)` when it names folders this process does not have, which are then
+/// saved; `None` when it still does not say.
+pub fn more_path(state_dir: &Path) -> Option<bool> {
+    let found = shell_path(&login_shell(), SERVICE_SHELL_LIMIT)?;
+    let own = std::env::var("PATH").unwrap_or_default();
+    let more = adds(&found, &own);
+    if more {
+        let _ = save_path(state_dir, &full_path(Some(&found)));
+    }
+    Some(more)
+}
+
+fn adds(found: &str, own: &str) -> bool {
+    found
+        .split(':')
+        .any(|dir| !dir.is_empty() && !own.split(':').any(|have| have == dir))
 }
 
 #[cfg(test)]
@@ -216,6 +271,27 @@ mod tests {
             .unwrap();
         let child = rustix::process::Pid::from_raw(child).unwrap();
         crate::testing::wait_until(|| rustix::process::test_kill_process(child).is_err());
+    }
+
+    #[test]
+    fn a_service_falls_back_to_the_saved_path_when_the_shell_is_too_slow() {
+        let dir = tempfile::tempdir().unwrap();
+        let slow = script(dir.path(), "slow", "sleep 60");
+        let limit = Duration::from_millis(500);
+        let (path, read) = service_path_from(&slow, limit, dir.path(), |_| {});
+        assert!(!read && !path.contains("/from/setup"), "{path}");
+        save_path(dir.path(), "/from/setup:/usr/bin\n").unwrap();
+        let (path, read) = service_path_from(&slow, limit, dir.path(), |_| {});
+        assert!(!read && path.starts_with("/from/setup:/usr/bin:"), "{path}");
+        let quick = script(
+            dir.path(),
+            "quick",
+            "PATH=/from/the/shell:$PATH; export PATH\neval \"$2\"",
+        );
+        let (path, read) = service_path_from(&quick, Duration::from_secs(60), dir.path(), |_| {});
+        assert!(read && path.starts_with("/from/the/shell:"), "{path}");
+        assert!(!path.contains("/from/setup"), "{path}");
+        assert!(adds("/a:/b", "/b:/c") && !adds("/b:", "/b:/c"));
     }
 
     #[test]

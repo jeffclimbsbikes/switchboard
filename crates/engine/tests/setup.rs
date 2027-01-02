@@ -75,7 +75,7 @@ impl Home {
             &format!(
                 "{note}\ncase \"$2 $3\" in\n\
                  'is-enabled switchboard.service') test -f '{at}/enabled' ;;\n\
-                 is-enabled*) exit 1 ;;\n\
+                 is-enabled*|is-active*) exit 1 ;;\n\
                  'enable switchboard.service') : > '{at}/enabled' ;;\n\
                  esac"
             ),
@@ -90,6 +90,10 @@ impl Home {
             ),
         );
         program(&home.path("bin/open"), &note);
+        program(
+            &home.path("bin/journalctl"),
+            "echo 'cannot lock the state directory: Permission denied'",
+        );
         home
     }
 
@@ -242,6 +246,9 @@ fn plain(raw: &str) -> String {
     out
 }
 
+/// What the 0.1.0 engine says of itself, which has no `machines`.
+const OLD_STATUS: &str = r#"{"api":1,"version":"0.1.0","pid":9,"service":true,"state":"running"}"#;
+
 /// Answers the control socket like an engine that someone is about to ask to control.
 fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
     let dir = home.path(".local/state/switchboard");
@@ -250,8 +257,10 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
     let listener = UnixListener::bind(dir.join("control.sock")).unwrap();
     let calls = Arc::new(Mutex::new(Vec::new()));
     let seen = calls.clone();
+    let (old, restarted) = (home.path("old"), home.path("restarted"));
     std::thread::spawn(move || {
         let mut looks = 0;
+        let mut pid = 1;
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut request = Vec::new();
@@ -277,8 +286,13 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
             let call = line.trim_end_matches(" HTTP/1.1").to_owned();
             seen.lock().unwrap().push(format!("{call} {body}"));
             let invitation = r#"{"address":"mini.local:8788","code":"7F3K-92QM-XD4T","expiresAt":"2099-01-01T00:00:00Z"}"#;
+            if call == "POST /v1/restart" {
+                pid += 1;
+            }
+            let status = r#"{"api":1,"version":"0.1.0","pid":PID,"startedAt":"","service":true,"state":"running","dashboardUrl":null,"counts":{"working":0,"needsYou":0,"idle":0},"sessions":[],"machines":[]}"#;
             let answer = match call.as_str() {
-                "GET /v1/status" => r#"{"api":1,"version":"0.1.0","pid":1,"startedAt":"","service":true,"state":"running","dashboardUrl":null,"counts":{"working":0,"needsYou":0,"idle":0},"sessions":[],"machines":[]}"#.to_owned(),
+                "GET /v1/status" if old.exists() && !restarted.exists() => OLD_STATUS.to_owned(),
+                "GET /v1/status" => status.replace("PID", &pid.to_string()),
                 "POST /v1/upstream/invitation" => invitation.to_owned(),
                 "POST /v1/machines" => r#"{"state":"waiting_for_approval","id":"a1","name":"mini"}"#.to_owned(),
                 "GET /v1/machines/added/a1" => r#"{"state":"connected","machine":{"name":"mini","address":"mini.local:8788","reachable":true,"agents":["mini/claude","mini/opencode"]}}"#.to_owned(),
@@ -564,4 +578,136 @@ fn add_asks_for_the_address_and_the_code_and_waits_for_the_yes() {
     assert!(terminal.cooked());
     let calls = calls.lock().unwrap().join("\n");
     assert!(calls.contains(r#""code":"7F3K-92QM-XD4T""#), "{calls}");
+}
+
+const EVERYTHING: [&str; 8] = [
+    "--folder",
+    "~/code/app",
+    "--agent",
+    "claude",
+    "--no-owner",
+    "--no-control",
+    "--service",
+    "--yes",
+];
+
+/// On a Mac it is the app that runs in the background, so these are about Linux alone.
+#[cfg(target_os = "linux")]
+mod systemd {
+    use super::*;
+
+    fn said(output: &std::process::Output) -> String {
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    }
+
+    #[test]
+    fn a_service_that_never_answers_fails_the_step_and_says_why() {
+        let home = Home::new();
+        let done = home.command(&EVERYTHING).output().unwrap();
+        assert_eq!(done.status.code(), Some(1), "{done:?}");
+        let said = said(&done);
+        for wanted in [
+            "failed: Start switchboard now and at every boot",
+            "did not start answering",
+            "cannot lock the state directory: Permission denied",
+        ] {
+            assert!(said.contains(wanted), "{wanted} in {said}");
+        }
+        let printed = String::from_utf8_lossy(&done.stdout);
+        assert!(!printed.contains("done: Start"), "{printed}");
+    }
+
+    #[test]
+    fn a_config_others_can_change_stops_setup() {
+        let home = Home::new();
+        std::fs::create_dir_all(home.config().parent().unwrap()).unwrap();
+        std::fs::write(
+            home.config(),
+            "[agents.claude]\ndriver = \"claude\"\n[workspaces]\napp = \"/tmp\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(home.config(), std::fs::Permissions::from_mode(0o666)).unwrap();
+        let done = home.command(&["--service", "--yes"]).output().unwrap();
+        assert_eq!(done.status.code(), Some(1), "{done:?}");
+        assert!(said(&done).contains("chmod go-w"), "{done:?}");
+    }
+
+    #[test]
+    fn a_refused_linger_is_a_failed_step_and_the_rest_is_done() {
+        let home = Home::new();
+        program(
+            &home.path("bin/loginctl"),
+            "case $1 in enable-linger) echo 'Access denied' >&2; exit 1 ;; show-user) echo Linger=no ;; esac",
+        );
+        engine(&home);
+        let done = home.command(&EVERYTHING).output().unwrap();
+        assert_eq!(done.status.code(), Some(1), "{done:?}");
+        let said = said(&done);
+        assert!(said.contains("failed: Keep it running while"), "{said}");
+        assert!(said.contains("sudo loginctl enable-linger"), "{said}");
+        let printed = String::from_utf8_lossy(&done.stdout);
+        assert!(printed.contains("done: Start switchboard"), "{printed}");
+        assert!(!printed.contains("done: Keep it running"), "{printed}");
+    }
+
+    #[test]
+    fn an_engine_too_old_to_read_is_restarted_and_the_new_one_awaited() {
+        let home = Home::new();
+        engine(&home);
+        let first = home.command(&EVERYTHING).output().unwrap();
+        assert!(first.status.success(), "{first:?}");
+        std::fs::write(home.path("old"), "").unwrap();
+        program(
+            &home.path("bin/systemctl"),
+            &format!(
+                "case \"$2 $3\" in\n\
+                 'is-enabled switchboard.service') exit 0 ;;\n\
+                 is-enabled*|is-active*) exit 1 ;;\n\
+                 'restart --no-block') : > '{}' ;;\n\
+                 esac",
+                home.path("restarted").display()
+            ),
+        );
+        let done = home.command(&["--yes"]).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+        let printed = String::from_utf8_lossy(&done.stdout);
+        assert!(printed.contains("older than this program"), "{printed}");
+        assert!(home.path("restarted").exists());
+    }
+
+    #[test]
+    fn the_question_offers_yes_after_a_failure_and_no_after_a_no() {
+        let home = Home::new();
+        program(
+            &home.path("bin/systemctl"),
+            "case \"$2\" in is-enabled|is-active|enable) exit 1 ;; esac",
+        );
+        let failed = home.command(&EVERYTHING).output().unwrap();
+        assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+        let ask = |wanted: &str| {
+            let args = ["--folder", "~/code/app", "--agent", "claude", "--no-owner"];
+            let mut terminal = Terminal::start(home.command(&args), 80);
+            terminal.expect("Keep it running in the background?");
+            terminal.expect(wanted);
+            terminal.send(CTRL_C);
+            terminal.expect("Stopped.");
+        };
+        ask("❯ Yes, start it now");
+        let no = home.command(&["--no-service", "--yes"]).output().unwrap();
+        assert!(no.status.success(), "{no:?}");
+        ask("❯ No, I will run");
+    }
+}
+
+#[test]
+fn asking_for_the_background_where_there_is_none_exits_1() {
+    let home = Home::new();
+    program(&home.path("bin/systemctl"), "exit 1");
+    let mut command = home.command(&EVERYTHING);
+    command.env("SWITCHBOARD_APP", "");
+    let done = command.output().unwrap();
+    assert_eq!(done.status.code(), Some(1), "{done:?}");
+    let said = String::from_utf8_lossy(&done.stderr);
+    assert!(said.contains("Not running in the background"), "{said}");
+    assert!(home.config().exists(), "the rest is done");
 }

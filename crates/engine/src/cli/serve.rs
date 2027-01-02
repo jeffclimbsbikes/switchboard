@@ -104,13 +104,41 @@ fn signals() -> std::io::Result<mpsc::UnboundedReceiver<()>> {
     Ok(receive)
 }
 
+/// Resolves once the login shell, too slow when the engine started, names folders its `PATH` lacks and
+/// nothing is running, so that a restart picks them up. The first try is after `first`.
+async fn path_arrived(state_dir: &Path, first: Duration, quiet: impl Fn() -> bool) {
+    for wait in [1, 5, 15] {
+        tokio::time::sleep(first * wait).await;
+        let dir = state_dir.to_owned();
+        let more = tokio::task::spawn_blocking(move || crate::net::more_path(&dir)).await;
+        if matches!(more, Ok(Some(false))) {
+            break;
+        }
+        if matches!(more, Ok(Some(true))) {
+            log("the login shell has reported its PATH; restarting once nothing is running");
+            let mut was_quiet = false;
+            loop {
+                tokio::time::sleep(first).await;
+                let is_quiet = quiet();
+                if was_quiet && is_quiet {
+                    return;
+                }
+                was_quiet = is_quiet;
+            }
+        }
+    }
+    pending().await
+}
+
 /// With `service`, something starts the engine again when it exits; the value is how often to look whether the
-/// program was replaced.
+/// program was replaced. With `path_unread`, the login shell did not say what its `PATH` is.
 pub async fn run(
     config: Arc<Config>,
     config_path: &Path,
     service: Option<Duration>,
+    path_unread: bool,
 ) -> anyhow::Result<u8> {
+    let path_retry = service.filter(|_| path_unread);
     let program = service.and_then(|every| {
         let found = replaced::started_by().and_then(|path| Program::at(path, config_path));
         match found {
@@ -137,6 +165,7 @@ pub async fn run(
         config_path,
         service.is_some(),
         program,
+        path_retry,
         parts,
         signals,
     )
@@ -153,6 +182,7 @@ async fn supervise(
     config_path: &Path,
     service: bool,
     program: Option<(Program, Duration)>,
+    path_retry: Option<Duration>,
     parts: Parts,
     signals: impl FnOnce() -> std::io::Result<mpsc::UnboundedReceiver<()>>,
 ) -> anyhow::Result<u8> {
@@ -165,6 +195,7 @@ async fn supervise(
     let mut signals = signals()?;
     engine.open().await?;
     let (restart, mut restarts) = mpsc::unbounded_channel();
+    let state_dir = config.state_dir.clone();
     let options = control::Options {
         config,
         config_path: config_path.to_owned(),
@@ -190,6 +221,13 @@ async fn supervise(
         }
     };
     tokio::pin!(replaced);
+    let path = async {
+        match path_retry {
+            Some(first) => path_arrived(&state_dir, first, || engine.quiet()).await,
+            None => pending().await,
+        }
+    };
+    tokio::pin!(path);
 
     let mut signalled = false;
     let mut drain = None;
@@ -204,6 +242,7 @@ async fn supervise(
             }
             Some(()) = restarts.recv() => {}
             () = &mut replaced, if drain.is_none() => log("restarting into the new program"),
+            () = &mut path, if drain.is_none() => {}
             done = async {
                 match drain.as_mut() {
                     Some(drain) => drain.await,
@@ -238,7 +277,15 @@ async fn supervise(
 
 /// MCP over stdin and stdout: through the running engine when there is one, else with one of its own.
 pub async fn stdio(config: Arc<Config>) -> anyhow::Result<u8> {
-    if let Some(running) = control::mcp::Running::find(&config).await {
+    // A service that is switched on owns the state directory, also in the seconds it is restarting.
+    let running = if cfg!(target_os = "linux")
+        && super::setup::serves(&crate::config::parse::home_dir(), &config.state_dir)
+    {
+        Some(control::mcp::Running::service(&config))
+    } else {
+        control::mcp::Running::find(&config).await
+    };
+    if let Some(running) = running {
         let mut signals = signals()?;
         let input = tokio::io::BufReader::new(tokio::io::stdin());
         tokio::select! {

@@ -79,7 +79,7 @@ mkdir -p ~/.local && tar -xzf "switchboard-$version-linux-$arch.tar.gz" -C ~/.lo
 ~/.local/bin/switchboard setup              # put ~/.local/bin on your PATH for what follows
 ```
 
-`setup` asks for folders, agents, your email, whether to run in the background (a systemd user service) and whether another switchboard may control this computer. It says what it will do before it does it, and can be run again to change things. It works over SSH. Without a terminal it asks nothing and takes everything as options (`switchboard setup --help`).
+`setup` asks for folders, agents, your email, whether to run in the background (a systemd user service) and whether another switchboard may control this computer. It says what it will do before it does it, and can be run again to change things. It waits until the service answers; if something cannot be done it says why and exits 1. It works over SSH; the service needs a systemd user session, which `su` and `sudo` do not give. It is the only way to install the service: there is no `brew services` for switchboard, and `setup` takes over one that Homebrew made earlier. Without a terminal it asks nothing and takes everything as options (`switchboard setup --help`).
 
 On a Mac, `switchboard setup` works too, but running in the background is switched on in the app, so someone has to do that once at the screen.
 
@@ -88,7 +88,7 @@ On a Mac, `switchboard setup` works too, but running in the background is switch
 | Installed with | Update | Remove |
 |---|---|---|
 | Homebrew, Mac | `brew upgrade --cask switchboard` | `brew uninstall --cask switchboard` (`--zap` also deletes config, state and logs) |
-| Homebrew, Linux | `brew upgrade switchboard` | `systemctl --user disable --now switchboard`, delete `~/.config/systemd/user/switchboard.service`, `brew uninstall switchboard` |
+| Homebrew, Linux | `brew upgrade --formula switchboard` | `systemctl --user disable --now switchboard`, delete `~/.config/systemd/user/switchboard.service`, `brew uninstall --formula switchboard` |
 | Tarball | unpack the new one over the old, then `systemctl --user daemon-reload` | `systemctl --user disable --now switchboard`, delete `~/.local/bin/switchboard`, `~/.local/share/doc/switchboard`, `~/.local/share/systemd/user/switchboard.service` and `~/.config/systemd/user/switchboard.service` |
 
 An engine that runs in the background notices within a few minutes that its program was replaced and restarts once nothing is running. That holds for everyone who uses switchboard on that computer, not only for who updated it. To have the new one at once, restart it: "Restart Engine" in the app, or `systemctl --user restart switchboard`.
@@ -103,7 +103,7 @@ On Linux your config stays in `~/.config/switchboard` and your sessions in `~/.l
 claude mcp add switchboard -- "$(command -v switchboard)" stdio
 ```
 
-Then ask Claude Code to start a session on a task. `stdio` talks to the running engine over a private socket, so no port is open and nothing needs a login. If no engine is running, it runs one of its own for as long as the client is connected. Claude Desktop and other local MCP clients can run the same command.
+Then ask Claude Code to start a session on a task. `stdio` talks to the running engine over a private socket, so no port is open and nothing needs a login. If no engine is running, it runs one of its own for as long as the client is connected; where the background service is switched on (Linux), it waits for that one instead, so a restart never leaves two engines after the same sessions. Claude Desktop and other local MCP clients can run the same command.
 
 ## From claude.ai
 
@@ -242,8 +242,8 @@ With an `[archive]` section, sessions left alone for 35 days are summarized by a
 switchboard runs coding agents with whatever permissions you give them. With `bypassPermissions`, anyone who can call it can run code as you. It has no sandbox of its own.
 
 - **One person, one account.** The engine and its agents run as you, with your files and logins. There are no roles inside it.
-- **No open port unless you ask.** `setup` and the app open none: local clients and the app use a socket only your account can open.
-- **A web port needs a sign-in.** `auth` `none` and `dev` are refused beyond loopback. On loopback they are still open to every account on the computer, so set them only where you are the only one.
+- **No open port unless you ask.** The web port is off unless the config has `[http]` with `enabled = true`: local clients and the app use a socket only your account can open.
+- **A web port needs a sign-in.** `auth` `none` and `dev` are refused beyond loopback. On loopback they are still open to every account on the computer, so set them only where you are the only one; `serve` and `check` warn about it.
 - **Remote access** is OAuth with an email allow list. Tokens are stored hashed. A refresh token is good for 30 days from each use and a reused one ends the whole grant. Removing someone in Cloudflare does not end their tokens; taking them out of `allow` and restarting does.
 - **Linked machines** pin each other's keys. See [Control another machine](#control-another-machine).
 
@@ -280,7 +280,7 @@ Each scenario gets its own machines and network, so they all run at once, and ev
 
 macOS cannot run in Docker, so by hand, `MAC=1 make network-test` lets the Mac you run it on join as one more machine. Details: [test/network/README.md](test/network/README.md).
 
-**The rest.** `cargo test` covers the parts, and a black-box suite that starts the real program, kills it at bad moments and fills its disk; it also runs against the finished packages. `test/door/run.sh` sets up the front door on a Linux system with real accounts. On GitHub's Macs the app opens every window, is installed, upgraded and removed with Homebrew, and has its program replaced while it runs. A few tests drive a real Claude Code on a real model; those are run by hand.
+**The rest.** `cargo test` covers the parts, and a black-box suite that starts the real program, kills it at bad moments and fills its disk; it also runs against the finished packages. `test/door/run.sh` sets up the front door on a Linux system with real accounts. `test/linux-setup/run.sh` installs the program for an ordinary user on a Linux system with systemd, runs `setup`, reboots it, and breaks it to see that `setup` says so. On GitHub's Macs the app opens every window, is installed, upgraded and removed with Homebrew, and has its program replaced while it runs. A few tests drive a real Claude Code on a real model; those are run by hand.
 
 ## More
 

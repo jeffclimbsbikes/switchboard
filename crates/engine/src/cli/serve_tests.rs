@@ -125,9 +125,15 @@ async fn serve_program(program: Option<(Program, Duration)>) -> Served {
     };
     let (signal, receive) = mpsc::unbounded_channel();
     let exit = tokio::task::spawn_local(async move {
-        supervise(config, Path::new("/c.toml"), true, program, parts, || {
-            Ok(receive)
-        })
+        supervise(
+            config,
+            Path::new("/c.toml"),
+            true,
+            program,
+            None,
+            parts,
+            || Ok(receive),
+        )
         .await
     });
     let served = Served {

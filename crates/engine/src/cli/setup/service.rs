@@ -8,9 +8,9 @@ use tokio::process::Command;
 
 use super::plan::Manager;
 
-const UNIT: &str = "switchboard.service";
-/// What `brew services` installs; it counts as running in the background.
-const BREW_UNIT: &str = "sh.brew.switchboard.service";
+pub const UNIT: &str = "switchboard.service";
+/// What `brew services` installed, before the formula stopped offering it. Setup takes it over.
+pub const BREW_UNIT: &str = "sh.brew.switchboard.service";
 const PACKAGED: &str = include_str!("../../../../../packaging/linux/switchboard.service");
 const PACKAGED_PROGRAM: &str = "\"%h/.local/bin/switchboard\"";
 const LIMIT: Duration = Duration::from_secs(30);
@@ -145,26 +145,81 @@ pub async fn look(program: &Path, config: &Path, home: &Path) -> Manager {
     if systemctl(&["show-environment"]).await.is_err() {
         return Manager::None("There is no systemd user session here to run it in the background.");
     }
-    let brew = systemctl(&["is-enabled", BREW_UNIT]).await.is_ok();
+    let brew = match systemctl(&["is-enabled", BREW_UNIT]).await.is_ok()
+        || systemctl(&["is-active", BREW_UNIT]).await.is_ok()
+    {
+        true => Some(main_pid(BREW_UNIT).await),
+        false => None,
+    };
     let own = systemctl(&["is-enabled", UNIT]).await.is_ok();
     let uid = rustix::process::getuid().as_raw().to_string();
     let lingering = run("loginctl", &["show-user", &uid, "--property=Linger"])
         .await
         .is_ok_and(|said| said.ends_with("=yes"));
     Manager::Systemd {
-        unit_current: brew || unit(program, config, home).is_ok_and(|u| unit_current(&u, home)),
-        enabled: brew || own,
+        unit_current: unit(program, config, home).is_ok_and(|u| unit_current(&u, home)),
+        enabled: own,
+        brew,
         lingering,
     }
 }
 
-/// The unit that `enable`, `disable` and `restart` act on.
-pub async fn unit_name() -> &'static str {
-    if systemctl(&["is-enabled", BREW_UNIT]).await.is_ok() {
-        BREW_UNIT
-    } else {
-        UNIT
-    }
+/// 0 when it is not running.
+async fn main_pid(unit: &str) -> u32 {
+    let said = systemctl(&["show", "--property=MainPID", "--value", unit]).await;
+    said.ok().and_then(|pid| pid.parse().ok()).unwrap_or(0)
+}
+
+/// Whether systemd has a process of ours running, as opposed to waiting to start it again.
+pub async fn is_active() -> bool {
+    let said = systemctl(&["show", "--property=ActiveState", "--value", UNIT]).await;
+    said.is_ok_and(|state| state == "active")
+}
+
+/// What the unit logged from `since` (seconds since 1970) on, if this system keeps a journal a user can read.
+pub async fn journal(since: u64) -> Vec<String> {
+    let since = format!("--since=@{since}");
+    let args = [
+        "--user",
+        "-u",
+        UNIT,
+        &since,
+        "-n",
+        "6",
+        "--no-pager",
+        "-o",
+        "cat",
+    ];
+    let said = run("journalctl", &args).await.unwrap_or_default();
+    said.lines()
+        .filter(|l| !l.is_empty() && !l.starts_with("-- "))
+        .map(super::widgets::clean)
+        .collect()
+}
+
+fn unquoted(text: &str) -> String {
+    text.replace("%%", "%")
+        .replace("\\\"", "\"")
+        .replace("\\\\", "\\")
+}
+
+/// Whether a service that is switched on for this account serves `state_dir`. Read from the files, since
+/// whoever asks may have no way to systemd's bus.
+pub fn serves(home: &Path, state_dir: &Path) -> bool {
+    let wants = base("XDG_CONFIG_HOME", home, ".config").join("systemd/user/default.target.wants");
+    [UNIT, BREW_UNIT].into_iter().any(|unit| {
+        let link = wants.join(unit);
+        if link.symlink_metadata().is_err() {
+            return false;
+        }
+        let text = std::fs::read_to_string(link).unwrap_or_default();
+        let set = text.lines().find_map(|line| {
+            let value = line.strip_prefix("Environment=\"SWITCHBOARD_CONFIG=")?;
+            Some(PathBuf::from(unquoted(value.strip_suffix('"')?)))
+        });
+        let config = set.unwrap_or_else(|| home.join(".config/switchboard/config.toml"));
+        crate::control::paths::resolve(&config).state_dir == state_dir
+    })
 }
 
 #[cfg(test)]
@@ -193,5 +248,27 @@ mod tests {
         );
         assert!(other.contains("KillMode=mixed"));
         assert!(unit(Path::new("/a\nExecStart=x"), &usual, home).is_err());
+    }
+
+    #[test]
+    fn a_service_that_is_switched_on_serves_its_own_state_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let usual = home.join("state");
+        let config = home.join("my \"odd\" 100%.toml");
+        std::fs::write(&config, format!("state_dir = '{}'", usual.display())).unwrap();
+        assert!(!serves(home, &usual));
+        let units = home.join(".config/systemd/user");
+        std::fs::create_dir_all(units.join("default.target.wants")).unwrap();
+        let text = unit(Path::new("/bin/switchboard"), &config, home).unwrap();
+        std::fs::write(units.join(UNIT), text).unwrap();
+        assert!(!serves(home, &usual), "installed is not switched on");
+        std::os::unix::fs::symlink(
+            units.join(UNIT),
+            units.join("default.target.wants").join(UNIT),
+        )
+        .unwrap();
+        assert!(serves(home, &usual));
+        assert!(!serves(home, &home.join("other")));
     }
 }
