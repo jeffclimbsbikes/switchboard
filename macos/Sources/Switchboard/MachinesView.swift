@@ -7,14 +7,17 @@ struct AddMachineView: View {
     var done: () -> Void = {}
     @State var address = ""
     @State var code = ""
+    @FocusState private var codeFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             switch model.adding {
-            case .idle, .failed: form
+            case .idle, .failed, .codeNeeded: form
             case .connecting: waiting("Reaching \(address.isEmpty ? "the machine" : address)…", nil)
-            case .waiting(let name): waiting("Waiting for a yes on \(name)", "The code was right. Someone at \(name) now has to allow it.")
-            case .connected(let machine): connected(machine)
+            case .waiting(let name, let reason):
+                waiting("Waiting for a yes on \(name)", "The code was right. Someone at \(name) now has to allow it.", trouble: reason)
+            case .nameTaken: nameTaken
+            case .connected(let machine, let known): connected(machine, known: known)
             }
         }
         .padding(20)
@@ -25,6 +28,7 @@ struct AddMachineView: View {
         Text("Control another machine").font(.title3.bold())
         note("This Mac will be able to run agents on it. It will not be able to control this Mac.")
         note("On that machine, choose “Let another switchboard control this Mac” in the app, or run `switchboard control open`. Then enter what it shows.")
+        note("A machine this Mac controls already, with a new address, needs no code.")
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
             GridRow {
                 Text("Address").gridColumnAlignment(.trailing)
@@ -35,31 +39,52 @@ struct AddMachineView: View {
                 TextField("", text: $code, prompt: Text("XXXX-XXXX-XXXX"))
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
+                    .focused($codeFocused)
                     .accessibilityLabel("Code")
             }
         }
         .onSubmit(add)
+        .onAppear { codeFocused = model.adding == .codeNeeded }
+        if model.adding == .codeNeeded {
+            attention("This Mac does not know that machine yet, so it has to show a code first. Enter it above.")
+        }
         if case .failed(let reason) = model.adding {
-            Label(reason, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.attention).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            attention(reason)
         }
         HStack {
             Spacer()
             Button("Cancel", action: done).keyboardShortcut(.cancelAction)
             Button("Control This Machine", action: add)
                 .keyboardShortcut(.defaultAction)
-                .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+    }
+
+    @ViewBuilder private var nameTaken: some View {
+        Text("Is this the same machine, set up again?").font(.title3.bold())
+        plain("The machine at \(address) has the same name as one this Mac already controls, which does not answer.")
+        plain("If it is the same one, the new entry can take the place of the old one. If not, give one of them another name first. The code is still good.")
+        HStack {
+            Spacer()
+            Button("Replace the Old Entry") { model.replace() }
+            Button("No") { model.stopAdding() }.keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func attention(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(Color.attention).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 
     private func add() { model.add(address: address, code: code) }
 
-    @ViewBuilder private func waiting(_ title: String, _ message: String?) -> some View {
+    @ViewBuilder private func waiting(_ title: String, _ message: String?, trouble: String? = nil) -> some View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small)
             Text(title).font(.title3.bold())
         }
         if let message { plain(message) }
+        if let trouble { attention("No answer at the moment: \(trouble). Switchboard keeps asking.") }
         HStack {
             Spacer()
             Button("Cancel") {
@@ -70,8 +95,13 @@ struct AddMachineView: View {
         }
     }
 
-    @ViewBuilder private func connected(_ machine: Machine) -> some View {
-        Label("This Mac now controls \(machine.name)", systemImage: "checkmark.circle.fill").font(.title3.bold()).foregroundStyle(.primary)
+    @ViewBuilder private func connected(_ machine: Machine, known: Bool) -> some View {
+        Label(known ? "\(machine.name) was here already. Its address is \(machine.address ?? address) now." : "This Mac now controls \(machine.name)",
+              systemImage: "checkmark.circle.fill")
+            .font(.title3.bold()).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+        if !machine.reachable {
+            attention("It does not answer yet" + (machine.reason.map { " (\($0))" } ?? "") + ". Switchboard keeps trying.")
+        }
         if !machine.agents.isEmpty {
             plain("Its agents: \(machine.agents.joined(separator: ", "))")
         }
@@ -123,7 +153,7 @@ struct ControlMeView: View {
             } else {
                 idle
             }
-            if let problem = model.problem {
+            ForEach([model.problem, model.linkProblem].compactMap { $0 }, id: \.self) { problem in
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.attention).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
@@ -355,7 +385,7 @@ struct MachinesSettings: View {
 
     var body: some View {
         Form {
-            if let problem = model.problem {
+            ForEach([model.problem, model.linkProblem].compactMap { $0 }, id: \.self) { problem in
                 Section { Text(problem).foregroundStyle(Color.attention).textSelection(.enabled) }
             }
             Section("This Mac controls") {

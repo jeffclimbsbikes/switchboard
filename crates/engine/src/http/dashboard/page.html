@@ -1899,7 +1899,7 @@ a.ext{color:var(--copper-hi)}
     if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
     return fetch(url, opts).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw new Error(data.message || "HTTP " + res.status);
+        if (!res.ok) { var err = new Error(data.message || "HTTP " + res.status); err.code = data.error; throw err; }
         return data;
       });
     });
@@ -1944,7 +1944,7 @@ a.ext{color:var(--copper-hi)}
   }
 
   function follow(added) {
-    if (added.state === "connected") { say("Connected to " + added.machine.name + ".", "ok"); form.reset(); load(); }
+    if (added.state === "connected") { say(added.known ? added.machine.name + " was here already. Its address is " + added.machine.address + " now." : "Connected to " + added.machine.name + ".", "ok"); form.reset(); load(); }
     else if (added.state === "code_needed") { say("Run switchboard control open on that machine and enter the code it shows.", "err"); form.elements.code.focus(); }
     else if (added.state === "refused") say(added.reason, "err");
     else {
@@ -1953,10 +1953,23 @@ a.ext{color:var(--copper-hi)}
     }
   }
 
+  function add(asked) {
+    say("Connecting…");
+    api("POST", URL_BASE, asked).then(follow, function (err) {
+      if (err.code !== "name_taken" || asked.replace) return failed(err);
+      say("The machine there has the same name as one that is here and does not answer. Is it the same one, set up again? ", "err");
+      var no = el("button", "lg-btn primary", "No");
+      var yes = el("button", "lg-btn", "Replace the old entry");
+      no.type = yes.type = "button";
+      no.addEventListener("click", function () { say("Nothing was changed. Give one of them another name first. The code is still good."); });
+      yes.addEventListener("click", function () { add({ address: asked.address, code: asked.code, replace: true }); });
+      msg.append(no, " ", yes);
+      no.focus();
+    });
+  }
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    say("Connecting…");
-    api("POST", URL_BASE, { address: form.elements.address.value.trim(), code: form.elements.code.value.trim() }).then(follow, failed);
+    add({ address: form.elements.address.value.trim(), code: form.elements.code.value.trim() });
   });
   setInterval(function () { if (!document.hidden && !list.contains(document.activeElement)) load(); }, 30000);
   load();

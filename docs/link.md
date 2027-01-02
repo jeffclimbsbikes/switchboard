@@ -112,7 +112,7 @@ of one of its machines and the machine still accepts `D` (`hello`), only the add
 has that key; an address is never taken from anything less. Any other key needs a code.
 
 A machine that was set up again has a new key and the old name. `D` sees that before the code is used up. When the old one answers,
-the new one needs another name. When it does not, `D` offers to replace it (`switchboard add <address> --replace`). The old one is
+the new one needs another name. When it does not, `D` offers to replace it (`switchboard add <address> --replace`; the Mac app and the web page ask the same, with No as the default). The old one is
 removed only after the yes, in the same transaction that stores the new one, and only if it is still away then.
 
 No loops: `L` refuses, with a sentence saying why, if its own key is among `above` or is `D`'s. `D` refuses to dial a machine

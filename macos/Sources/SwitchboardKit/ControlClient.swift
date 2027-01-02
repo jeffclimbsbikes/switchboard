@@ -59,9 +59,10 @@ public struct ControlClient: Sendable {
 
     public func machines() async throws -> [Machine] { try await json("GET", "/v1/machines") }
 
-    public func addMachine(address: String, code: String) async throws -> Added {
-        struct Body: Encodable { var address: String; var code: String }
-        return try await json("POST", "/v1/machines", Body(address: address, code: code), timeout: 60)
+    /// Without a code for a machine that only has a new address. `replace` removes one of the same name that does not answer.
+    public func addMachine(address: String, code: String?, replace: Bool = false) async throws -> Added {
+        struct Body: Encodable { var address: String; var code: String?; var replace: Bool }
+        return try await json("POST", "/v1/machines", Body(address: address, code: code, replace: replace), timeout: 60)
     }
 
     /// The engine answers after a change or about 20 s.

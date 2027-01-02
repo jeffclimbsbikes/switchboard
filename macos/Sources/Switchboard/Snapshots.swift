@@ -178,8 +178,12 @@ enum Snapshots {
             ("add-1-form", add(.idle)),
             ("add-2-connecting", add(.connecting, address: "mini.local", code: "7F3K-92QM-XD4T")),
             ("add-3-waiting", add(.waiting("mini"), address: "mini.local")),
+            ("add-3-waiting-trouble", add(.waiting("mini", reason: "connection refused"), address: "mini.local")),
             ("add-4-connected", add(.connected(Samples.machineList[0]))),
             ("add-5-failed", add(.failed("The code was not right. Check it, or show a new one on that machine."), address: "mini.local", code: "7F3K-92QM-XD4U")),
+            ("add-6-code-needed", add(.codeNeeded, address: "192.0.2.7")),
+            ("add-7-name-taken", add(.nameTaken, address: "192.0.2.7", code: "7F3K-92QM-XD4T")),
+            ("add-8-known", add(.connected(Samples.machineList[0], known: true), address: "mini.local")),
             ("control-1-ask", control(UpstreamState())),
             ("control-2-code", control(Samples.pairing(invitation: 581))),
             ("control-3-expired", control(Samples.pairing(invitation: -5))),
@@ -188,6 +192,7 @@ enum Snapshots {
             ("control-6-request-chain", control(Samples.pairing(request: true, above: Samples.higher))),
             ("control-7-chain", AnyView(ControlMeView(model: Samples.machinesModel(Samples.pairing(upstream: true, above: Samples.higher), machines: Samples.machineList), now: Samples.now))),
             ("control-8-loop-unknown", control(Samples.pairing(upstream: true, above: nil, reason: Samples.loop))),
+            ("control-10-problem", control(Samples.pairing(upstream: true, problem: Samples.portTaken))),
             ("control-9-left", AnyView(ControlMeView(model: left(), now: Samples.now))),
         ]
     }
@@ -222,6 +227,9 @@ enum Snapshots {
             ("controlled", .running(.init(counts: .init(working: 1), sessions: [few[1]], upstream: .init(name: "homeserver", others: []))), false),
             ("chain", .running(.init(counts: .init(idle: 1), upstream: .init(name: "homeserver", owner: "alex@example.com", above: Samples.higher))), false),
             ("loop", .running(.init(counts: .init(idle: 1), upstream: .init(name: "homeserver", reason: Samples.loop))), false),
+            ("problems", .running(.init(counts: .init(working: 1), sessions: [few[1]], problems: [
+                "The link to other machines does not work: \(Samples.portTaken).",
+            ])), false),
             ("request", .running(.init(counts: .init(idle: 2), request: asking)), false),
             ("thirty", .running(.init(counts: .init(working: 28, needsYou: 2, idle: 4), sessions: many)), false),
             ("idle", .running(.init(counts: .init(idle: 1))), false),
@@ -289,6 +297,7 @@ enum Snapshots {
             ("settings-machines-chain", machines(Samples.pairing(upstream: true, above: Samples.higher), Samples.machineList)),
             ("settings-machines-siblings", machines(Samples.pairing(upstream: true, others: Samples.siblings.map { ["name": $0.name, "online": $0.online] }), [])),
             ("settings-machines-siblings-unknown", machines(Samples.pairing(upstream: true, others: nil), [])),
+            ("settings-machines-problem", machines(Samples.pairing(problem: Samples.portTaken), [])),
             ("settings-machines-none", machines(UpstreamState(), [])),
             ("settings-machines-request", machines(Samples.pairing(request: true), [])),
             ("settings-on", AnyView(SettingsView(background: .on, atLogin: .on, access: .granted, agents: lines, hasConfig: true, appVersion: "1.0.0", engineVersion: "1.0.0",

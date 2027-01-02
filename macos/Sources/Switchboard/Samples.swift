@@ -182,11 +182,13 @@ enum Samples {
     /// With `desk` above it and `laptop` above that, a chain of four down to this Mac.
     static let higher: [Above] = [.init(name: "desk", owner: "alex@example.com", account: "alex"), .init(name: "laptop", owner: "alex@example.com", account: "alex")]
 
+    static let portTaken = "another program, or another person's switchboard, already uses port 8788 on this computer. Stop it, or set another port as listen under [link] in the config and restart switchboard"
+
     static let loop = "a loop: it also controls this switchboard, directly or through others; nothing is passed on until one of them lets go"
 
     static func pairing(invitation: Int? = nil, request: Bool = false, upstream: Bool = false, others: [[String: Any]]? = [],
-                        above: [Above]? = [], reason: String? = nil) -> UpstreamState {
-        var object: [String: Any] = [:]
+                        above: [Above]? = [], reason: String? = nil, problem: String? = nil) -> UpstreamState {
+        var object: [String: Any] = problem.map { ["problem": $0] } ?? [:]
         let chain = above.map { $0.map { ["name": $0.name, "owner": $0.owner ?? "", "account": $0.account] } }
         if let seconds = invitation {
             object["invitation"] = ["address": "mini.local", "code": "7F3K-92QM-XD4T", "expiresAt": now.addingTimeInterval(Double(seconds)).formatted(.iso8601)]

@@ -469,6 +469,8 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   key already. The address is changed only after the machine has answered over that connection.
 - **A machine set up again is never replaced in silence**, and not while the old one answers: otherwise anyone with a code of
   their own could take a name, and with it the agents people send work to.
+- **The Mac app can do what `switchboard add` can.** A machine that only moved is controlled already and shows no code, so a
+  window that insists on one cannot repair it. The code is optional there and asked for when the engine says it is needed.
 - **The printed address is checked, not put together.** `<host name>.local` was wrong on a Mac whose Bonjour name differs, and on
   most Linux servers, which serve no such name. A Mac is asked for its name (`scutil --get LocalHostName`); elsewhere one
   multicast DNS question is sent, and the answer has to be an address of this computer. No library: one packet.

@@ -350,6 +350,10 @@ impl Links for StubLinks {
         let (address, Some(code)) = (asked.address, asked.code) else {
             return Ok(Added::CodeNeeded);
         };
+        if code == "TAKEN-NAME" && !asked.replace {
+            let message = "There already is a machine called mini, which does not answer.";
+            return Err(Error::new(ErrorCode::NameTaken, message));
+        }
         locked(&self.calls).push(format!("add {address} {code}"));
         Ok(if code == "GOOD-CODE" {
             Added::WaitingForApproval {

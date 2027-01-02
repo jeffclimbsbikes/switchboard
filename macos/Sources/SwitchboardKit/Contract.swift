@@ -64,6 +64,8 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
     public var upstream: Controller?
     /// Someone waiting for a yes here.
     public var request: ControlRequest?
+    /// Parts that do not work while the rest does, each with what to do about it.
+    public var problems: [String]
     private var managed: Bool?
 
     /// Whether launchd or systemd started the engine. One that nobody manages is not this app's.
@@ -71,7 +73,7 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
     public var state: State { State(rawValue: rawState) ?? .running }
 
     enum CodingKeys: String, CodingKey {
-        case api, version, pid, startedAt, rawState = "state", dashboardUrl, counts, sessions, machines, upstream, request, managed = "service"
+        case api, version, pid, startedAt, rawState = "state", dashboardUrl, counts, sessions, machines, upstream, request, problems, managed = "service"
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,14 +89,15 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
         machines = try values.decodeIfPresent([MachineState].self, forKey: .machines) ?? []
         upstream = try values.decodeIfPresent(Controller.self, forKey: .upstream)
         request = try values.decodeIfPresent(ControlRequest.self, forKey: .request)
+        problems = try values.decodeIfPresent([String].self, forKey: .problems) ?? []
         managed = try values.decodeIfPresent(Bool.self, forKey: .managed)
     }
 
-    public init(version: String = "1.0.0", state: State = .running, dashboardUrl: String? = nil, counts: Counts = Counts(), sessions: [Session] = [], machines: [MachineState] = [], upstream: Controller? = nil, request: ControlRequest? = nil, service: Bool = true) {
+    public init(version: String = "1.0.0", state: State = .running, dashboardUrl: String? = nil, counts: Counts = Counts(), sessions: [Session] = [], machines: [MachineState] = [], upstream: Controller? = nil, request: ControlRequest? = nil, problems: [String] = [], service: Bool = true) {
         managed = service
         (api, self.version, pid, startedAt, rawState) = (1, version, 0, "", state.rawValue)
         (self.dashboardUrl, self.counts, self.sessions, self.machines) = (dashboardUrl, counts, sessions, machines)
-        (self.upstream, self.request) = (upstream, request)
+        (self.upstream, self.request, self.problems) = (upstream, request, problems)
     }
 
 }

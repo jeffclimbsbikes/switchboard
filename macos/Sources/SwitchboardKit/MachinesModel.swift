@@ -8,9 +8,14 @@ public final class MachinesModel {
     public enum Adding: Equatable, Sendable {
         case idle
         case connecting
-        /// The code was right; someone has to allow it on that machine.
-        case waiting(String)
-        case connected(Machine)
+        /// It is not known here by its key, so it has to show a code.
+        case codeNeeded
+        /// The code was right; someone has to allow it on that machine. `reason`: why that cannot be told at the moment.
+        case waiting(String, reason: String? = nil)
+        /// One of the same name is here and does not answer. Only `replace()` goes on.
+        case nameTaken
+        /// `known`: it was here already and only has a new address.
+        case connected(Machine, known: Bool = false)
         case failed(String)
     }
 
@@ -26,6 +31,7 @@ public final class MachinesModel {
     @ObservationIgnored private let client: @MainActor () async -> ControlClient?
     @ObservationIgnored private let pause: Duration
     @ObservationIgnored private var attempt: Task<Void, Never>?
+    @ObservationIgnored private var asked: (address: String, code: String)?
 
     public init(pause: Duration = .seconds(1), client: @escaping @MainActor () async -> ControlClient?) {
         (self.pause, self.client) = (pause, client)
@@ -49,10 +55,27 @@ public final class MachinesModel {
         }
     }
 
-    public func add(address: String, code: String) {
+    /// What does not work about the link itself, unless `problem` says it already.
+    public var linkProblem: String? {
+        upstream.problem.flatMap { problem?.contains($0) == true ? nil : "The link to other machines does not work: \($0)." }
+    }
+
+    /// A machine that is here already and has a new address needs no code.
+    public func add(address: String, code: String = "") {
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !address.isEmpty, !code.isEmpty else { return }
+        guard !address.isEmpty else { return }
+        begin(address: address, code: code, replace: false)
+    }
+
+    /// The person said that it is the same machine, set up again.
+    public func replace() {
+        guard adding == .nameTaken, let asked else { return }
+        begin(address: asked.address, code: asked.code, replace: true)
+    }
+
+    private func begin(address: String, code: String, replace: Bool) {
+        asked = (address, code)
         attempt?.cancel()
         adding = .connecting
         attempt = Task {
@@ -61,22 +84,27 @@ public final class MachinesModel {
                 return
             }
             do {
-                var answer = try await client.addMachine(address: address, code: code)
+                var answer = try await client.addMachine(address: address, code: code.isEmpty ? nil : code, replace: replace)
                 while !Task.isCancelled {
                     switch answer {
-                    case .connected(let machine):
+                    case .codeNeeded:
+                        adding = .codeNeeded
+                        return
+                    case .connected(let machine, let known):
                         await load()
-                        adding = .connected(machine)
+                        adding = .connected(machine, known: known)
                         return
                     case .refused(let reason):
                         adding = .failed(reason)
                         return
-                    case .waitingForApproval(let id, let name):
-                        adding = .waiting(name)
+                    case .waitingForApproval(let id, let name, let reason):
+                        adding = .waiting(name, reason: reason)
                         try await Task.sleep(for: pause)
                         answer = try await client.added(id)
                     }
                 }
+            } catch ControlError.refused(_, "name_taken", _) where !code.isEmpty && !replace {
+                if !Task.isCancelled { adding = .nameTaken }
             } catch {
                 if !Task.isCancelled { adding = .failed(error.localizedDescription) }
             }
@@ -86,6 +114,7 @@ public final class MachinesModel {
     public func stopAdding() {
         attempt?.cancel()
         attempt = nil
+        asked = nil
         adding = .idle
     }
 

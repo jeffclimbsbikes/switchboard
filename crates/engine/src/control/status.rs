@@ -146,7 +146,7 @@ impl Engine {
         let upstream = links.upstream();
         if let Some(problem) = &upstream.problem {
             problems.push(format!(
-                "The link to other machines does not work: {problem}"
+                "The link to other machines does not work: {problem}."
             ));
         }
         Status {

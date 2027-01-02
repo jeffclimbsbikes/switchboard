@@ -49,5 +49,5 @@
     "from": "192.0.2.7",
     "above": [{ "name": "desk", "owner": "alex@example.com", "account": "alex" }]
   },
-  "problems": ["The link to other machines does not work: another program uses port 8788"]
+  "problems": ["The link to other machines does not work: another program uses port 8788."]
 }
