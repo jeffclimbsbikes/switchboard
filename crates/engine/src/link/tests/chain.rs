@@ -310,7 +310,7 @@ async fn who_is_above_is_known_all_the_way_down_and_someone_new_is_told() {
     let id = waiting(
         studio
             .linked
-            .add(&address.to_string(), &code)
+            .add(typed(&address.to_string(), &code))
             .await
             .unwrap(),
     );
@@ -339,7 +339,7 @@ async fn who_is_above_is_known_all_the_way_down_and_someone_new_is_told() {
     waiting(
         studio
             .linked
-            .add(&address.to_string(), &code)
+            .add(typed(&address.to_string(), &code))
             .await
             .unwrap(),
     );
@@ -668,7 +668,7 @@ async fn a_ring_is_refused_at_pairing_from_either_side() {
     let (address, code) = laptop.invite().await;
     let error = studio
         .linked
-        .add(&address.to_string(), &code)
+        .add(typed(&address.to_string(), &code))
         .await
         .unwrap_err();
     assert!(error.message.contains("make a loop"), "{error}");
@@ -714,7 +714,7 @@ async fn ring(nodes: &mut [Node]) {
     }
     for (i, node) in nodes.iter().enumerate() {
         let (address, code) = &codes[(i + 1) % codes.len()];
-        let added = node.linked.add(&address.to_string(), code).await;
+        let added = node.linked.add(typed(&address.to_string(), code)).await;
         waiting(added.unwrap());
     }
     for node in nodes.iter() {

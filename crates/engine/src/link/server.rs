@@ -3,11 +3,13 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
+use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use anyhow::{Context, bail};
 use bytes::Bytes;
 use http::{Method, Request, Response, StatusCode, header};
 use http_body_util::combinators::UnsyncBoxBody;
@@ -16,6 +18,7 @@ use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::{TcpListener, TcpStream};
@@ -30,19 +33,19 @@ use super::events::{Event, Events, KEPT};
 use super::fleet::Fleet;
 use super::keys::{KeyHash, Keys};
 use super::pace::Pace;
-use super::pair::{Denied, PairTimes, Pairing};
+use super::pair::{Deadline, Denied, PairTimes, Pairing};
 use super::remote::{Chain, LOOPED};
 use super::slots::{Room, Slots};
 use super::store::{self, Peer, Role};
 use super::wire::{
-    ABOVE_LIMIT, ANSWER_LIMIT, AboveBody, Address, BODY_LIMIT, CALLER_LIMIT, CodeBody,
-    DEFAULT_PORT, Decision, Entry, ErrorBody, FOR_HEADER, Hello, Introduction, Link, List,
-    ModelBody, NOT_OPEN, NOT_PAIRED, PAIR_LIMIT, PREFIX, PROTOCOL, PairProof, PairState,
-    RespondBody, SLOW_DOWN, SendBody, StopBody, UsageAnswer, WITHIN_HEADER, WRONG_CODE, Who,
-    checked_chain, code_name, good_id, machine_name, plain_text, unsegment,
+    ABOVE_LIMIT, ANSWER_LIMIT, AboveBody, BODY_LIMIT, CALLER_LIMIT, CodeBody, Decision, Entry,
+    ErrorBody, FOR_HEADER, Hello, Introduction, Link, List, ModelBody, NOT_OPEN, NOT_PAIRED,
+    PAIR_LIMIT, PREFIX, PROTOCOL, PairProof, PairState, RespondBody, SLOW_DOWN, SendBody, StopBody,
+    UsageAnswer, WITHIN_HEADER, WRONG_CODE, Who, checked_chain, code_name, good_id, machine_name,
+    plain_text, tag, unsegment,
 };
 use super::{
-    Above, ControlRequest, Invitation, Notice, Notify, Sibling, Upstream, UpstreamState,
+    Above, ControlRequest, Invitation, Notice, Notify, Sibling, Upstream, UpstreamState, address,
     store as db, tls, within,
 };
 use crate::api::{
@@ -99,6 +102,15 @@ const LOOK_EVERY: Duration = Duration::from_millis(200);
 /// Announcements of someone new above, so that a main one cannot flood a phone.
 const ANNOUNCED_AT_ONCE: u32 = 8;
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(60);
+/// Ports after the usual one that are tried when other people here use it, before any free one.
+const PORTS_TRIED: u16 = 20;
+const UNCONFIRMED: &str =
+    "it was allowed but has not connected since; if it does not within ten minutes, this is undone";
+
+/// How long a main one may take from the yes to its first call.
+fn patience(times: &PairTimes) -> Duration {
+    times.answer * 2
+}
 
 pub struct ServerOptions {
     pub config: LinkConfig,
@@ -125,6 +137,12 @@ struct State {
     pairing: Pairing,
     slots: Slots,
     listening: Option<SocketAddr>,
+    /// Why it does not listen although it should.
+    problem: Option<String>,
+    /// What leads to this machine, looked up when the code was made.
+    hosts: Vec<String>,
+    /// Until when a main one that was allowed and has not connected yet may still do so.
+    unconfirmed: Option<Deadline>,
 }
 
 impl State {
@@ -191,6 +209,12 @@ impl Server {
     pub fn new(o: ServerOptions) -> anyhow::Result<Arc<Self>> {
         let upstream = store::list(&o.db, Role::Upstream)?.into_iter().next();
         let home = upstream.as_ref().and_then(|u| u.address.parse().ok());
+        let new = upstream.as_ref().filter(|u| !u.confirmed);
+        let unconfirmed = new.map(|u| {
+            let age = u.added_at.parse::<Timestamp>().ok();
+            let age = age.and_then(|then| Timestamp::now().duration_since(then).try_into().ok());
+            Deadline::after(patience(&o.times).saturating_sub(age.unwrap_or_default()))
+        });
         let server = Arc::new(Self {
             state: Mutex::new(State {
                 upstream,
@@ -203,6 +227,9 @@ impl Server {
                 pairing: Pairing::new(o.times),
                 slots: Slots::new(o.limits.room, home),
                 listening: None,
+                problem: None,
+                hosts: Vec::new(),
+                unconfirmed,
             }),
             changed: watch::Sender::new(0),
             events: Events::new(KEPT),
@@ -306,15 +333,20 @@ impl Server {
         let mut changed = self.changed.subscribe();
         let mut complained = false;
         loop {
+            self.give_up_unconfirmed().await;
             self.renew_if_due();
             let listening = self.settle().await;
             if let Err(e) = &listening
                 && !complained
             {
-                tracing::warn!("cannot listen for the main switchboard: {e}");
+                tracing::warn!("no main switchboard can reach this machine: {e}");
             }
             complained = listening.is_err();
-            let mut next = self.lock().pairing.next();
+            let mut next = {
+                let state = self.lock();
+                let unconfirmed = state.unconfirmed.as_ref().map(Deadline::left);
+                state.pairing.next().into_iter().chain(unconfirmed).min()
+            };
             if listening.is_err() {
                 next = Some(next.map_or(self.o.limits.listen_again, |n| {
                     n.min(self.o.limits.listen_again)
@@ -336,8 +368,92 @@ impl Server {
         }
     }
 
+    /// The main one may be gone for good between the yes and its first call. Then the yes does not count, and a
+    /// new code can be made.
+    async fn give_up_unconfirmed(self: &Arc<Self>) {
+        let over = {
+            let state = self.lock();
+            state.unconfirmed.as_ref().is_some_and(Deadline::passed)
+        };
+        if over {
+            tracing::warn!("the switchboard that was allowed never connected; the yes is undone");
+            if let Err(e) = self.leave(None).await {
+                tracing::warn!("{e}");
+            }
+        }
+    }
+
+    /// The main one is there, so both sides know of the yes.
+    fn confirm(&self, key: KeyHash) {
+        let mut state = self.lock();
+        let upstream = state.upstream.as_mut();
+        if let Some(upstream) = upstream.filter(|u| u.key == key && !u.confirmed) {
+            upstream.confirmed = true;
+            state.unconfirmed = None;
+            if let Err(e) = store::confirm(&self.o.db, Role::Upstream, key) {
+                tracing::warn!("cannot note that the main switchboard connected: {e}");
+            }
+        }
+    }
+
+    /// Where to listen; the first that is free. Once a main one knows the port, it stays.
+    fn places(&self) -> Vec<SocketAddr> {
+        let LinkConfig { listen, .. } = self.o.config;
+        if self.o.config.listen_given || listen.port() == 0 {
+            return vec![listen];
+        }
+        let kept = store::port(&self.o.db).ok().flatten();
+        let usual = listen.port()..listen.port().saturating_add(PORTS_TRIED);
+        let ports: Vec<u16> = match self.lock().upstream.is_some() {
+            true => vec![kept.unwrap_or(listen.port())],
+            false => kept.into_iter().chain(usual).chain([0]).collect(),
+        };
+        let at = |port| SocketAddr::new(listen.ip(), port);
+        ports.into_iter().map(at).collect()
+    }
+
+    async fn bind(&self) -> anyhow::Result<TcpListener> {
+        let mut failed = None;
+        for place in self.places() {
+            match TcpListener::bind(place).await {
+                Ok(socket) => {
+                    let port = socket.local_addr()?.port();
+                    if !self.o.config.listen_given
+                        && let Err(e) = store::set_port(&self.o.db, port)
+                    {
+                        tracing::warn!("cannot note the link port: {e}");
+                    }
+                    return Ok(socket);
+                }
+                Err(e) => {
+                    let taken = e.kind() == ErrorKind::AddrInUse;
+                    failed = Some((place, e));
+                    if !taken {
+                        break;
+                    }
+                }
+            }
+        }
+        let (place, e) = failed.context("there is nowhere to listen")?;
+        if e.kind() == ErrorKind::AddrInUse {
+            bail!(
+                "another program, or another person's switchboard, already uses port {} on this computer. Stop it, or set another port as listen under [link] in the config, restart switchboard, and run `switchboard add <address>:<port>` on the main switchboard",
+                place.port()
+            );
+        }
+        bail!(
+            "cannot listen on {place}: {e}. Correct listen under [link] in the config and restart switchboard"
+        )
+    }
+
     /// Listens exactly while there is someone to listen for.
     async fn settle(self: &Arc<Self>) -> anyhow::Result<()> {
+        let settled = self.try_to_listen().await;
+        self.lock().problem = settled.as_ref().err().map(|e| format!("{e:#}"));
+        settled
+    }
+
+    async fn try_to_listen(self: &Arc<Self>) -> anyhow::Result<()> {
         let mut listener = self.listener.lock().await;
         let wanted = {
             let state = self.lock();
@@ -353,9 +469,7 @@ impl Server {
         }
         if listener.is_none() {
             let acceptor = TlsAcceptor::from(tls::server(&identity)?);
-            let socket = TcpListener::bind(self.o.config.listen)
-                .await
-                .map_err(|e| anyhow::anyhow!("{}: {e}", self.o.config.listen))?;
+            let socket = self.bind().await?;
             self.lock().listening = Some(socket.local_addr()?);
             let cancel = self.cancel.child_token();
             let task = tokio::spawn(self.clone().accept(socket, acceptor, cancel.clone()));
@@ -414,11 +528,13 @@ impl Server {
     // ---- what a person here does ---------------------------------------------------------------------------
 
     pub fn view(&self) -> UpstreamState {
-        let address = self.address();
+        let broken = self.o.keys.trouble();
         let mine = self.o.keys.get().ok().map(|k| k.hash().to_string());
         let ringed = self.ringed();
         let state = self.lock();
         let connected = state.connected();
+        let listen = state.listening.unwrap_or(self.o.config.listen);
+        let mut addresses = state.hosts.iter().map(|h| address::with_port(h, listen));
         // Up to where it would come back to this machine or go in a circle.
         let above = |(above, partial): &(Vec<Link>, bool)| {
             let mut seen: HashSet<&str> = mine.as_deref().into_iter().collect();
@@ -426,18 +542,23 @@ impl Server {
             (!partial).then(|| shown.map(Link::shown).collect::<Vec<Above>>())
         };
         UpstreamState {
+            problem: state.problem.clone().or(broken),
             upstream: state.upstream.as_ref().map(|u| Upstream {
                 name: u.name.clone(),
                 owner: u.owner.clone(),
                 account: u.account.clone().unwrap_or_default(),
                 since: u.added_at.clone(),
                 connected,
-                reason: ringed.then(|| LOOPED.into()),
+                reason: match ringed {
+                    true => Some(LOOPED.into()),
+                    false => (!u.confirmed).then(|| UNCONFIRMED.into()),
+                },
                 others: state.others.clone().filter(|_| connected),
                 above: state.told.as_ref().filter(|_| connected).and_then(above),
             }),
             invitation: state.pairing.invitation().map(|(code, until)| Invitation {
-                address,
+                address: addresses.next().unwrap_or_default(),
+                also: addresses.collect(),
                 code: code.to_string(),
                 expires_at: crate::time::iso(until),
             }),
@@ -453,11 +574,6 @@ impl Server {
         }
     }
 
-    fn address(&self) -> String {
-        let listen = self.lock().listening.unwrap_or(self.o.config.listen);
-        address_to_show(self.o.config.address.as_deref(), listen)
-    }
-
     pub async fn invite(self: &Arc<Self>) -> Result<Invitation, Error> {
         if machine_name(&self.o.config.name).is_none() {
             return Err(Error::new(
@@ -465,17 +581,43 @@ impl Server {
                 "This machine needs a name with only letters, digits, - and _: set name under [link] in the config.",
             ));
         }
-        {
-            let mut state = self.lock();
-            if let Some(upstream) = &state.upstream {
+        let upstream = self.lock().upstream.clone();
+        if let Some(upstream) = upstream {
+            if upstream.confirmed {
                 return Err(Error::new(
                     ErrorCode::Busy,
                     format!(
-                        "{} already controls this machine. Remove it here first.",
+                        "{} already controls this machine. Run `switchboard control leave` here first.",
                         upstream.name
                     ),
                 ));
             }
+            // It was allowed, but nothing came of it.
+            self.leave(None).await?;
+        }
+        let LinkConfig {
+            address: configured,
+            listen,
+            ..
+        } = self.o.config.clone();
+        let look = move || address::hosts(configured.as_deref(), listen.ip());
+        let hosts = tokio::task::spawn_blocking(look).await.map_err(internal)?;
+        if hosts.is_empty() {
+            return Err(Error::new(
+                ErrorCode::BadInput,
+                "This computer has no address at which another one could reach it. Connect it to a network, or set address under [link] in the config.",
+            ));
+        }
+        {
+            let mut state = self.lock();
+            // Someone may have been allowed meanwhile.
+            if state.upstream.is_some() {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "Another switchboard was allowed to control this machine just now.",
+                ));
+            }
+            state.hosts = hosts;
             state.pairing.open().map_err(internal)?;
         }
         self.bump();
@@ -509,7 +651,7 @@ impl Server {
             let Some(asking) = asking else {
                 return Err(Error::new(
                     ErrorCode::NotFound,
-                    "That request is no longer waiting. Make a new code and try again.",
+                    "That request is no longer waiting. Make a new code with `switchboard control open` and try again.",
                 ));
             };
             if allow {
@@ -524,8 +666,10 @@ impl Server {
                     owner: who.owner,
                     account: Some(who.account),
                     added_at: crate::time::now(),
+                    confirmed: false,
                 };
                 store::add(&self.o.db, Role::Upstream, &peer).map_err(internal)?;
+                state.unconfirmed = Some(Deadline::after(patience(&self.o.times)));
                 state.upstream = Some(peer);
             }
             state.pairing.decide(id, allow);
@@ -547,6 +691,7 @@ impl Server {
             };
             state.others = None;
             state.told = None;
+            state.unconfirmed = None;
             state.pairing.forget();
             self.events.removed();
             let streams = state.slots.end(upstream.key, except);
@@ -691,33 +836,6 @@ impl Drop for KeyHold {
     }
 }
 
-/// Where a main one finds this machine. Nobody gets by its host name to one that listens only on loopback.
-fn address_to_show(configured: Option<&str>, listen: SocketAddr) -> String {
-    let text = match configured {
-        Some(address) => address.to_owned(),
-        None if net::is_loopback(listen.ip()) => return listen.to_string(),
-        None => own_host_name(),
-    };
-    match Address::parse(&text) {
-        Some(address) if address.port == DEFAULT_PORT && !text.ends_with(":8788") => Address {
-            port: listen.port(),
-            ..address
-        }
-        .to_string(),
-        _ => text,
-    }
-}
-
-fn own_host_name() -> String {
-    let uname = rustix::system::uname();
-    let full = uname.nodename().to_string_lossy();
-    if cfg!(target_os = "macos") {
-        let short = full.split('.').next().unwrap_or_default();
-        return format!("{short}.local");
-    }
-    full.into_owned()
-}
-
 fn internal(error: impl std::fmt::Display) -> Error {
     tracing::error!("link: {error}");
     Error::new(ErrorCode::BadInput, format!("That did not work: {error}"))
@@ -830,6 +948,7 @@ impl Connection {
         if !self.server.lock().controls(key) {
             return Err(Failure::NotPaired);
         }
+        self.server.confirm(key);
         let server = &self.server;
         let core: Arc<dyn Core> = server.o.fleet.clone();
         let accounts: Arc<dyn Accounts> = server.o.fleet.clone();
@@ -869,26 +988,32 @@ impl Connection {
             // Each list stays within what the one above reads: this machine's own come first.
             ("GET", ["agents"]) => {
                 let agents: Vec<AgentInfo> = core.agents(&owner);
-                json(&fitting(agents, AgentInfo::MOST, 4 * MB))
+                unless_known(&head, &fitting(agents, AgentInfo::MOST, 4 * MB))
             }
             ("GET", ["workspaces"]) => {
                 let workspaces: Vec<WorkspaceInfo> = core.workspaces(&owner);
-                json(&fitting(workspaces, WorkspaceInfo::MOST, MB))
+                unless_known(&head, &fitting(workspaces, WorkspaceInfo::MOST, MB))
             }
             ("GET", ["sessions"]) => {
                 let sessions = core.dashboard_sessions();
-                json(&fitting(sessions, DashboardSession::MOST, ANSWER_LIMIT))
+                unless_known(
+                    &head,
+                    &fitting(sessions, DashboardSession::MOST, ANSWER_LIMIT),
+                )
             }
-            ("GET", ["usage"]) => json(&UsageAnswer {
-                usage: core.usage(),
-                hint: core.usage_hint(&owner),
-                below: List(server.o.fleet.hints()),
-            }),
+            ("GET", ["usage"]) => {
+                let usage = UsageAnswer {
+                    usage: core.usage(),
+                    hint: core.usage_hint(&owner),
+                    below: List(server.o.fleet.hints()),
+                };
+                unless_known(&head, &usage)
+            }
             ("GET", ["accounts"]) => {
                 let accounts: Vec<Account> = accounts.accounts();
-                json(&fitting(accounts, Account::MOST, MB))
+                unless_known(&head, &fitting(accounts, Account::MOST, MB))
             }
-            ("GET", ["machines"]) => json(&fitting(server.o.fleet.below(), 200, MB)),
+            ("GET", ["machines"]) => unless_known(&head, &fitting(server.o.fleet.below(), 200, MB)),
             ("GET", ["accounts", id]) => json(&accounts.status(id).await?),
             ("GET", ["events"]) => {
                 let last = head.headers.get("last-event-id");
@@ -1027,7 +1152,7 @@ impl Connection {
                 let mine = server.o.keys.get().map_err(internal)?.hash();
                 if key == mine || above.iter().any(|l| l.key() == Some(mine)) {
                     return Err(bad(
-                        "This would make a loop: the one asking is, directly or through others, controlled by this machine already.",
+                        "this would make a loop: the one asking is, directly or through others, controlled by this machine already. Run `switchboard machines remove <name>` here first if it should be the other way round",
                     ));
                 }
                 let introduced = Introduction {
@@ -1042,6 +1167,13 @@ impl Connection {
                 json(&PairState {
                     state: Decision::Waiting,
                 })
+            }
+            ("DELETE", [id]) => {
+                if !server.lock().pairing.release(id, key) {
+                    return Err(Failure::NotPaired);
+                }
+                server.bump();
+                json(&serde_json::json!({}))
             }
             ("GET", [id]) => {
                 let mut changed = server.changed.subscribe();
@@ -1410,6 +1542,28 @@ impl Failure {
     }
 }
 
+/// Nothing but a `304` when the one above still has this answer.
+fn unless_known(
+    head: &http::request::Parts,
+    value: &impl Serialize,
+) -> Result<Response<Body>, Failure> {
+    let text = serde_json::to_vec(value).map_err(|_| Failure::Internal)?;
+    let tag = tag(&text);
+    let asked = head.headers.get(header::IF_NONE_MATCH);
+    let mut response = match asked.is_some_and(|asked| asked == tag.as_str()) {
+        true => {
+            let mut same = Response::new(Full::new(Bytes::new()).boxed_unsync());
+            *same.status_mut() = StatusCode::NOT_MODIFIED;
+            same
+        }
+        false => Response::new(Full::new(Bytes::from(text)).boxed_unsync()),
+    };
+    if let Ok(tag) = tag.parse() {
+        response.headers_mut().insert(header::ETAG, tag);
+    }
+    Ok(response)
+}
+
 fn json(value: &impl Serialize) -> Result<Response<Body>, Failure> {
     Ok(to_json(value))
 }
@@ -1428,25 +1582,4 @@ fn to_json(value: &impl Serialize) -> Response<Body> {
         header::HeaderValue::from_static("application/json"),
     );
     response
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_address_shown_is_one_that_answers() {
-        let show = |configured, listen: &str| address_to_show(configured, listen.parse().unwrap());
-        assert_eq!(show(None, "127.0.0.1:9100"), "127.0.0.1:9100");
-        assert_eq!(show(None, "[::1]:9100"), "[::1]:9100");
-        let named = show(None, "0.0.0.0:9100");
-        assert!(named.starts_with(&own_host_name()), "{named}");
-        assert!(named.ends_with(":9100"), "{named}");
-
-        // A tunnel may lead here, so what the config says counts.
-        let tunnel = Some("mini.example.com");
-        assert_eq!(show(tunnel, "127.0.0.1:9100"), "mini.example.com:9100");
-        let tunnel = Some("mini.example.com:443");
-        assert_eq!(show(tunnel, "127.0.0.1:9100"), "mini.example.com:443");
-    }
 }

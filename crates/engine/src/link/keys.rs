@@ -53,6 +53,7 @@ impl std::fmt::Debug for KeyHash {
     }
 }
 
+#[cfg_attr(test, derive(Clone))]
 pub struct Identity {
     key: Vec<u8>,
     certificate: CertificateDer<'static>,
@@ -78,27 +79,33 @@ impl Identity {
         Self::new(&KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?)
     }
 
-    pub fn load_or_create(dir: &Path) -> anyhow::Result<Self> {
+    /// `None` when there is no key yet.
+    fn load(dir: &Path) -> anyhow::Result<Option<Self>> {
         private_dir(dir)?;
         let file = dir.join("key.pem");
-        match read_private(&file) {
-            Ok(Some(pem)) => {
-                let pair = KeyPair::from_pem(&pem)
-                    .with_context(|| format!("{} does not hold a key", file.display()))?;
-                ensure!(
-                    pair.is_compatible(&PKCS_ECDSA_P256_SHA256),
-                    "{} is not an ECDSA P-256 key",
-                    file.display()
-                );
-                Self::new(&pair)
-            }
-            Ok(None) => {
-                let pair = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
-                write_private(&file, pair.serialize_pem().as_bytes())?;
-                Self::new(&pair)
-            }
-            Err(e) => Err(e),
-        }
+        let Some(pem) = read_private(&file)? else {
+            return Ok(None);
+        };
+        // Not the parser's own words, which say nothing to a person.
+        let pair = KeyPair::from_pem(&pem)
+            .map_err(|_| anyhow::anyhow!("{} does not hold a key", file.display()))?;
+        ensure!(
+            pair.is_compatible(&PKCS_ECDSA_P256_SHA256),
+            "{} is not an ECDSA P-256 key",
+            file.display()
+        );
+        Self::new(&pair).map(Some)
+    }
+
+    fn create(dir: &Path) -> anyhow::Result<Self> {
+        let pair = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+        write_private(&dir.join("key.pem"), pair.serialize_pem().as_bytes())?;
+        Self::new(&pair)
+    }
+
+    #[cfg(test)]
+    pub fn load_or_create(dir: &Path) -> anyhow::Result<Self> {
+        Self::load(dir)?.map_or_else(|| Self::create(dir), Ok)
     }
 
     pub fn hash(&self) -> KeyHash {
@@ -117,15 +124,28 @@ impl Identity {
 /// The identity in `dir`, made the first time something needs it.
 pub struct Keys {
     dir: PathBuf,
+    /// Whether another switchboard knows this one by its key. Then only a person may have it replaced.
+    known: Box<dyn Fn() -> bool + Send + Sync>,
     identity: Mutex<Option<Arc<Identity>>>,
 }
 
+/// For a link key that is lost, or that others may have copied.
+const START_OVER: &str = "start over with a new key: run `switchboard control leave` if another switchboard controls this machine, and `switchboard machines remove <name>` for every machine it controls, then pair again";
+
 impl Keys {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, known: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self {
             dir,
+            known: Box::new(known),
             identity: Mutex::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub fn with(identity: &Identity) -> Self {
+        let keys = Self::new(PathBuf::new(), || true);
+        *keys.lock() = Some(Arc::new(identity.clone()));
+        keys
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Arc<Identity>>> {
@@ -137,9 +157,28 @@ impl Keys {
         if let Some(identity) = &*identity {
             return Ok(identity.clone());
         }
-        let made = Arc::new(Identity::load_or_create(&self.dir)?);
+        let loaded = Identity::load(&self.dir)
+            .map_err(|e| anyhow::anyhow!("{e:#}. If that cannot be put right, {START_OVER}"))?;
+        let made = Arc::new(match loaded {
+            Some(identity) => identity,
+            None if (self.known)() => bail!(
+                "{} is gone. Put it back if there is a copy, else {START_OVER}",
+                self.dir.join("key.pem").display()
+            ),
+            None => Identity::create(&self.dir)?,
+        });
         *identity = Some(made.clone());
         Ok(made)
+    }
+
+    /// Why there is no key to use, without making one.
+    pub fn trouble(&self) -> Option<String> {
+        let none_needed =
+            self.lock().is_none() && !self.dir.join("key.pem").exists() && !(self.known)();
+        match none_needed {
+            true => None,
+            false => self.get().err().map(|e| format!("{e:#}")),
+        }
     }
 
     /// Forgets the key when `unused` says that nobody needs it any more; the next one asking gets a new one.
@@ -183,7 +222,7 @@ fn only_ours(path: &Path, meta: &std::fs::Metadata, mode: &str) -> anyhow::Resul
     }
     if meta.permissions().mode() & 0o077 != 0 {
         bail!(
-            "other accounts can use {0}; run chmod {mode} {0} if nobody has copied it, else delete it and pair again",
+            "other accounts can use {0}; run `chmod {mode} {0}` if nobody can have copied what is in it",
             path.display()
         );
     }
@@ -271,7 +310,7 @@ mod tests {
     #[test]
     fn a_key_is_renewed_only_when_nobody_needs_it() {
         let state = tempfile::tempdir().unwrap();
-        let keys = Keys::new(state.path().join("link"));
+        let keys = Keys::new(state.path().join("link"), || false);
         let first = keys.get().unwrap().hash();
         keys.renew_if(|| false).unwrap();
         assert_eq!(keys.while_it_is(first, || keys.dir.exists()), Some(true));
@@ -283,12 +322,25 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_key_that_others_know_is_not_replaced_in_silence() {
+        let state = tempfile::tempdir().unwrap();
+        let keys = Keys::new(state.path().join("link"), || true);
+        let error = keys.get().err().unwrap().to_string();
+        assert!(error.contains("is gone"), "{error}");
+        assert!(error.contains("switchboard control leave"), "{error}");
+        assert!(!keys.dir.join("key.pem").exists());
+        keys.renew_if(|| true).unwrap();
+    }
+
+    #[test]
     fn a_broken_key_file_is_an_error_and_stays() {
         let state = tempfile::tempdir().unwrap();
         let dir = state.path().join("link");
         private_dir(&dir).unwrap();
-        write_private(&dir.join("key.pem"), b"not a key").unwrap();
-        assert!(Identity::load_or_create(&dir).is_err());
-        assert_eq!(std::fs::read(dir.join("key.pem")).unwrap(), b"not a key");
+        for broken in [&b"not a key"[..], b""] {
+            write_private(&dir.join("key.pem"), broken).unwrap();
+            assert!(Identity::load_or_create(&dir).is_err());
+            assert_eq!(std::fs::read(dir.join("key.pem")).unwrap(), broken);
+        }
     }
 }

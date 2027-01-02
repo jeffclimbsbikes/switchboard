@@ -731,6 +731,7 @@ fn link(root: At<'_>, p: &mut Problems) -> Option<LinkConfig> {
         Some(LinkConfig {
             name: name.unwrap_or_else(host_name),
             listen: listen?,
+            listen_given: l.get("listen").is_some(),
             address,
         })
     };

@@ -1,7 +1,9 @@
 //! The main one's side of the connection to one machine. Every request has its own connection and its own
 //! limits, so a slow or silent machine holds up nothing but the call that asked it.
 
-use std::sync::Arc;
+use std::io::ErrorKind;
+use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -13,13 +15,14 @@ use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, lookup_host};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
-use super::keys::{Identity, KeyHash};
+use super::address::on_local_network;
+use super::keys::{KeyHash, Keys};
 use super::tls::{self, Expect};
 use super::wire::{
     ANSWER_LIMIT, Address, BODY_LIMIT, EVENT_LIMIT, ErrorBody, FOR_HEADER, NOT_PAIRED, PREFIX,
@@ -47,17 +50,14 @@ pub enum Trouble {
 impl std::fmt::Display for Trouble {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Down(why) => {
-                // "Connection refused (os error 61)": the number helps nobody.
-                f.write_str(why.split(" (os error").next().unwrap_or(why))
-            }
+            Self::Down(why) => f.write_str(why),
             Self::Slow => f.write_str("no answer in time"),
             Self::Lost => f.write_str("the connection broke"),
             Self::WrongKey => f.write_str(
-                "its key has changed; if it was set up again, remove it here and pair again",
+                "its key has changed; if it has a new address, run `switchboard add <address>` on its main switchboard; if it was set up again, run `switchboard control open` on it first",
             ),
             Self::NotPaired => f.write_str(
-                "it no longer lets this switchboard control it; remove it here and pair again if that is not intended",
+                "it no longer lets its main switchboard control it; to change that, run `switchboard control open` on it and then `switchboard add <address>` on the main one",
             ),
             Self::Garbled(what) => write!(f, "it sent something unexpected: {what}"),
         }
@@ -73,6 +73,16 @@ pub enum CallError {
         code: String,
     },
     Account(AccountError),
+}
+
+impl CallError {
+    /// Asking again may well work.
+    pub fn passing(&self) -> Option<&Trouble> {
+        match self {
+            Self::Trouble(t @ (Trouble::Down(_) | Trouble::Slow | Trouble::Lost)) => Some(t),
+            _ => None,
+        }
+    }
 }
 
 impl From<Trouble> for CallError {
@@ -108,11 +118,22 @@ impl Drop for Driver {
     }
 }
 
+/// Every copy dials the same address, also after it changed.
 #[derive(Clone)]
 pub struct Client {
-    pub address: Address,
-    config: Arc<rustls::ClientConfig>,
+    address: Arc<RwLock<Address>>,
+    keys: Arc<Keys>,
+    expect: Expect,
+    /// Made with the key of this switchboard the first time it is there, and kept when that key is replaced.
+    config: Arc<OnceLock<Arc<rustls::ClientConfig>>>,
     pub times: ClientTimes,
+}
+
+/// What came of asking for something that was read before.
+pub enum Fresh<T> {
+    Same,
+    /// And by which tag to ask for it again.
+    New(T, Option<String>),
 }
 
 /// One request that is ready to go out.
@@ -121,6 +142,7 @@ pub struct Call<'a> {
     path: &'a str,
     body: Option<Vec<u8>>,
     on_behalf_of: Option<&'a str>,
+    known: Option<&'a str>,
     time: Option<Duration>,
     limit: usize,
 }
@@ -132,6 +154,7 @@ impl<'a> Call<'a> {
             path,
             body: None,
             on_behalf_of: None,
+            known: None,
             time: None,
             limit: ANSWER_LIMIT,
         }
@@ -183,6 +206,11 @@ impl<'a> Call<'a> {
         Self { limit, ..self }
     }
 
+    /// The tag of the answer this side still has.
+    pub fn known(self, tag: Option<&'a str>) -> Self {
+        Self { known: tag, ..self }
+    }
+
     pub fn on_behalf_of(self, who: Option<&'a str>) -> Self {
         Self {
             on_behalf_of: who,
@@ -191,32 +219,98 @@ impl<'a> Call<'a> {
     }
 }
 
+/// An error of the system without its number, which helps nobody: "Connection refused (os error 61)".
+fn plainly(error: &impl ToString) -> String {
+    let text = error.to_string();
+    let text = text.split(" (os error").next().unwrap_or(&text);
+    shorten(text, 200).into_owned()
+}
+
+/// Without the Local Network permission macOS says the same as when nothing is there (Apple's TN3179): no route to
+/// an address on the local network, and no address for a `.local` name.
+fn may_lack_permission(mac: bool, host: &str, found: &[SocketAddr], error: ErrorKind) -> bool {
+    let bonjour = host.trim_end_matches('.').to_ascii_lowercase();
+    mac && match found {
+        [] => bonjour.ends_with(".local"),
+        found => {
+            error == ErrorKind::HostUnreachable && found.iter().any(|a| on_local_network(a.ip()))
+        }
+    }
+}
+
+const PERMISSION: &str = "; if other devices can reach it, allow Switchboard to use the local network in System Settings, Privacy & Security, Local Network";
+
 impl Client {
-    pub fn new(
-        address: Address,
-        identity: &Identity,
-        expect: Expect,
-        times: ClientTimes,
-    ) -> Result<Self, rustls::Error> {
-        Ok(Self {
-            address,
-            config: tls::client(identity, expect)?,
+    pub fn new(address: Address, keys: Arc<Keys>, expect: Expect, times: ClientTimes) -> Self {
+        Self {
+            address: Arc::new(RwLock::new(address)),
+            keys,
+            expect,
+            config: Arc::default(),
             times,
-        })
+        }
+    }
+
+    pub fn address(&self) -> Address {
+        let address = self.address.read();
+        address.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// From the next connection on; those that are open stay.
+    pub fn move_to(&self, address: Address) {
+        *self.address.write().unwrap_or_else(PoisonError::into_inner) = address;
+    }
+
+    /// Settles on the key this switchboard has now.
+    pub fn config(&self) -> anyhow::Result<Arc<rustls::ClientConfig>> {
+        if let Some(config) = self.config.get() {
+            return Ok(config.clone());
+        }
+        let made = tls::client(&*self.keys.get()?, self.expect)?;
+        Ok(self.config.get_or_init(|| made).clone())
+    }
+
+    async fn reach(&self) -> Result<TcpStream, Trouble> {
+        let Address { host, port } = self.address();
+        let mut found = Vec::new();
+        let connect = async {
+            found.extend(lookup_host((host.as_str(), port)).await?);
+            TcpStream::connect(&found[..]).await
+        };
+        let error = match timeout(self.times.connect, connect).await {
+            Ok(Ok(tcp)) => return Ok(tcp),
+            Ok(Err(e)) => e,
+            Err(_) => return Err(Trouble::Down("no answer".into())),
+        };
+        let mut why = match found.is_empty() {
+            true => "no computer with that name was found".into(),
+            false => plainly(&error),
+        };
+        if may_lack_permission(cfg!(target_os = "macos"), &host, &found, error.kind()) {
+            why.push_str(PERMISSION);
+        }
+        Err(Trouble::Down(why))
     }
 
     async fn connect(&self) -> Result<(KeyHash, TlsStream<TcpStream>), Trouble> {
+        let config = self.config().map_err(|_| {
+            Trouble::Down(
+                "this switchboard's own link key cannot be used; `switchboard control` says why"
+                    .into(),
+            )
+        })?;
         let down = |e: std::io::Error| match tls::is_wrong_key(&e) {
             true => Trouble::WrongKey,
-            false => Trouble::Down(shorten(&e.to_string(), 200).into_owned()),
+            false if tls::is_something_else(&e) => {
+                Trouble::Down("what answers there is not a switchboard".into())
+            }
+            false => Trouble::Down(plainly(&e)),
         };
+        let tcp = self.reach().await?;
         let connect = async {
-            let tcp = TcpStream::connect((self.address.host.as_str(), self.address.port)).await?;
             tcp.set_nodelay(true)?;
             let name = ServerName::try_from("switchboard").map_err(std::io::Error::other)?;
-            TlsConnector::from(self.config.clone())
-                .connect(name, tcp)
-                .await
+            TlsConnector::from(config).connect(name, tcp).await
         };
         let stream = timeout(self.times.connect, connect)
             .await
@@ -253,11 +347,14 @@ impl Client {
         if let Some(id) = last_event {
             request = request.header("last-event-id", id);
         }
+        if let Some(tag) = call.known {
+            request = request.header(header::IF_NONE_MATCH, tag);
+        }
         let mut request = request
             .body(Full::new(Bytes::from(call.body.unwrap_or_default())))
             .map_err(|e| Trouble::Garbled(e.to_string()))?;
 
-        let closed = |e: &hyper::Error| Trouble::Down(shorten(&e.to_string(), 200).into_owned());
+        let closed = |e: &hyper::Error| Trouble::Down(plainly(e));
         let mut again = true;
         loop {
             let (_, stream) = self.connect().await?;
@@ -290,11 +387,22 @@ impl Client {
 
     /// JSON in, JSON out.
     pub async fn call<T: DeserializeOwned>(&self, call: Call<'_>) -> Result<T, CallError> {
+        match self.fresh(call.known(None)).await? {
+            Fresh::New(value, _) => Ok(value),
+            Fresh::Same => Err(Trouble::Garbled("nothing".into()).into()),
+        }
+    }
+
+    /// The same, unless the answer is still the one that `Call::known` names.
+    pub async fn fresh<T: DeserializeOwned>(&self, call: Call<'_>) -> Result<Fresh<T>, CallError> {
+        let asked_again = call.known.is_some();
         let time = call.time.unwrap_or(self.times.call);
         let limit = call.limit;
         let exchange = async {
             let (response, _driver) = self.open(call, None).await?;
             let status = response.status();
+            let tag = response.headers().get(header::ETAG);
+            let tag = tag.and_then(|t| Some(t.to_str().ok()?.to_owned()));
             let body = Limited::new(response.into_body(), limit);
             let body = body.collect().await.map_err(|e| match e
                 .is::<http_body_util::LengthLimitError>()
@@ -302,9 +410,12 @@ impl Client {
                 true => Trouble::Garbled("far too much".into()),
                 false => Trouble::Lost,
             })?;
-            Ok::<_, Trouble>((status, body.to_bytes()))
+            Ok::<_, Trouble>((status, tag, body.to_bytes()))
         };
-        let (status, body) = timeout(time, exchange).await.map_err(|_| Trouble::Slow)??;
+        let (status, tag, body) = timeout(time, exchange).await.map_err(|_| Trouble::Slow)??;
+        if status == StatusCode::NOT_MODIFIED && asked_again {
+            return Ok(Fresh::Same);
+        }
         if !status.is_success() {
             return Err(refusal(status, &body));
         }
@@ -316,7 +427,7 @@ impl Client {
             let place = format!("line {}, column {}", e.line(), e.column());
             Trouble::Garbled(format!("an answer that cannot be read at {place}"))
         })?;
-        Ok(value)
+        Ok(Fresh::New(value, tag.filter(|t| t.len() <= 64)))
     }
 
     /// Opens the event stream, going on after `last_id` when given.
@@ -425,5 +536,31 @@ impl EventStream {
                 _ => return Err(Trouble::Down("the connection ended".into())),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mac_is_told_where_the_permission_is_only_when_that_can_be_it() {
+        let at = |ip: &str| vec![SocketAddr::new(ip.parse().unwrap(), 8788)];
+        let gone = ErrorKind::HostUnreachable;
+        let lan = at("192.168.1.7");
+        assert!(may_lack_permission(true, "192.168.1.7", &lan, gone));
+        assert!(may_lack_permission(true, "mini", &at("fe80::1"), gone));
+        assert!(may_lack_permission(
+            true,
+            "Mini.local.",
+            &[],
+            ErrorKind::Other
+        ));
+        assert!(!may_lack_permission(true, "mini", &[], ErrorKind::Other));
+        assert!(!may_lack_permission(false, "mini.local", &lan, gone));
+        let refused = ErrorKind::ConnectionRefused;
+        assert!(!may_lack_permission(true, "mini.local", &lan, refused));
+        let far = at("203.0.113.7");
+        assert!(!may_lack_permission(true, "far.example.com", &far, gone));
     }
 }

@@ -15,15 +15,15 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 
-use super::client::{Call, CallError, Client, EventStream, Trouble};
+use super::client::{Call, CallError, Client, EventStream, Fresh, Trouble};
 use super::events::parse_id;
 use super::keys::{KeyHash, Keys, write_private};
 use super::names::{Names, OwnNames};
 use super::pace::Pace;
 use super::roster::Roster;
 use super::wire::{
-    AboveBody, Below, CALLER_LIMIT, Entry, Hello, Link, List, PAIR_LIMIT, PROTOCOL, UsageAnswer,
-    Who, cut_circle, fits, good_path, plain_text, quoted, shorten,
+    AboveBody, Address, Below, CALLER_LIMIT, Entry, Hello, Link, List, PAIR_LIMIT, PROTOCOL,
+    UsageAnswer, Who, cut_circle, fits, good_path, plain_text, quoted, shorten,
 };
 use super::within;
 use super::{Notice, Notify as NotifyFn};
@@ -92,6 +92,18 @@ impl Chain {
     }
 }
 
+/// Which answer each list here came from, so that one that has not changed need not be sent again.
+#[derive(Default)]
+struct Tags {
+    agents: Option<String>,
+    workspaces: Option<String>,
+    accounts: Option<String>,
+    usage: Option<String>,
+    below: Option<String>,
+    /// And `View::clock` then: once a session has moved on, the list here is no longer that answer.
+    sessions: Option<(String, u64)>,
+}
+
 #[derive(Default)]
 pub struct View {
     pub up: bool,
@@ -116,6 +128,7 @@ pub struct View {
     /// Changes of sessions not listed yet, passed on once the list says more.
     held: Vec<SessionChange>,
     saved: u64,
+    tags: Tags,
 }
 
 impl View {
@@ -132,6 +145,12 @@ impl View {
         let row = self.sessions.iter_mut().find(|r| r.it.name == name)?;
         row.touched = clock;
         Some(&mut row.it)
+    }
+
+    /// Agents as a change just left them, not as the machine last listed them.
+    pub fn change_agents(&mut self) -> &mut Vec<AgentInfo> {
+        self.tags.agents = None;
+        &mut self.agents
     }
 }
 
@@ -244,7 +263,8 @@ pub struct Remote {
     pub client: Client,
     pub cancel: CancellationToken,
     times: RemoteTimes,
-    cache: PathBuf,
+    /// `None` when there is no safe place for it.
+    cache: Option<PathBuf>,
     outlet: Arc<Outlet>,
     view: Mutex<View>,
     notices: Mutex<Pace>,
@@ -253,6 +273,7 @@ pub struct Remote {
     /// Whether it answers, and how many attempts have failed.
     status: watch::Sender<(bool, u64)>,
     dial_now: Notify,
+    moved: Notify,
     read_again: Notify,
 }
 
@@ -343,7 +364,7 @@ impl Remote {
         name: String,
         key: KeyHash,
         client: Client,
-        cache: PathBuf,
+        cache: Option<PathBuf>,
         times: RemoteTimes,
         outlet: Arc<Outlet>,
     ) -> Self {
@@ -364,6 +385,7 @@ impl Remote {
             to_tell: Notify::new(),
             status: watch::Sender::new((false, 0)),
             dial_now: Notify::new(),
+            moved: Notify::new(),
             read_again: Notify::new(),
         };
         remote.load();
@@ -423,8 +445,11 @@ impl Remote {
     // ---- the cache -----------------------------------------------------------------------------------------
 
     fn load(&self) {
-        let small = std::fs::metadata(&self.cache).is_ok_and(|m| m.len() <= CACHE_LIMIT);
-        let read = || serde_json::from_slice(&std::fs::read(&self.cache).ok()?).ok();
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        let small = std::fs::metadata(cache).is_ok_and(|m| m.len() <= CACHE_LIMIT);
+        let read = || serde_json::from_slice(&std::fs::read(cache).ok()?).ok();
         let Some(saved): Option<Saved> = small.then(read).flatten() else {
             return;
         };
@@ -444,6 +469,9 @@ impl Remote {
     }
 
     fn save(&self) {
+        let Some(cache) = &self.cache else {
+            return;
+        };
         let plain = self.outlet.plain.of(self.key);
         let bytes = {
             let mut view = self.view();
@@ -473,7 +501,7 @@ impl Remote {
             view.saved = print;
             bytes
         };
-        if let Err(e) = write_private(&self.cache, &bytes) {
+        if let Err(e) = write_private(cache, &bytes) {
             tracing::warn!("{e:#}");
         }
     }
@@ -486,7 +514,9 @@ impl Remote {
 
     /// Only after `run` has ended, or it could be written again.
     pub fn forget(&self) {
-        let _ = std::fs::remove_file(&self.cache);
+        if let Some(cache) = &self.cache {
+            let _ = std::fs::remove_file(cache);
+        }
         self.outlet.plain.keep(self.key, &HashSet::new());
     }
 
@@ -508,6 +538,11 @@ impl Remote {
             let trouble = tokio::select! {
                 () = self.cancel.cancelled() => break,
                 trouble = self.connected() => trouble,
+                () = self.moved.notified() => {
+                    self.down(Trouble::Down("its address has changed".into()));
+                    pause = self.times.pause_min;
+                    continue;
+                }
             };
             if self.view().up && began.elapsed() > self.times.pause_min * 10 {
                 pause = self.times.pause_min;
@@ -522,7 +557,11 @@ impl Remote {
     }
 
     async fn connected(&self) -> Trouble {
-        let last = self.view().last_event.clone();
+        let last = {
+            let mut view = self.view();
+            view.tags = Tags::default();
+            view.last_event.clone()
+        };
         let opened = async {
             let hello: Hello = self.client.call(Call::get("hello").up_to(MB)).await?;
             if hello.protocol != PROTOCOL {
@@ -633,7 +672,7 @@ impl Remote {
                 };
                 match said {
                     Ok(_) => told = Some(now),
-                    Err(CallError::Trouble(Trouble::Down(_) | Trouble::Slow | Trouble::Lost)) => {
+                    Err(e) if e.passing().is_some() => {
                         sleep(self.times.settle).await;
                         continue;
                     }
@@ -676,37 +715,49 @@ impl Remote {
 
     async fn read_everything(&self) -> Result<(), CallError> {
         let client = &self.client;
+        let known = {
+            let tags = &self.view().tags;
+            let lists = [&tags.agents, &tags.workspaces, &tags.accounts, &tags.usage];
+            (lists.map(Clone::clone), tags.below.clone())
+        };
+        let ([agents, workspaces, accounts, usage], below) = &known;
+        // With hundreds of models each, agents take the most room.
+        fn get<'a>(path: &'a str, known: &'a Option<String>, most: usize) -> Call<'a> {
+            Call::get(path).up_to(most).known(known.as_deref())
+        }
         let (agents, workspaces, accounts, usage, below, sessions) = tokio::join!(
-            // With hundreds of models each, agents take the most room.
-            client.call::<List<AgentInfo>>(Call::get("agents").up_to(4 * MB)),
-            client.call::<List<WorkspaceInfo>>(Call::get("workspaces").up_to(MB)),
-            client.call::<List<Account>>(Call::get("accounts").up_to(MB)),
-            client.call::<UsageAnswer>(Call::get("usage").up_to(4 * MB)),
-            client.call::<List<Below>>(Call::get("machines").up_to(MB)),
+            client.fresh::<List<AgentInfo>>(get("agents", agents, 4 * MB)),
+            client.fresh::<List<WorkspaceInfo>>(get("workspaces", workspaces, MB)),
+            client.fresh::<List<Account>>(get("accounts", accounts, MB)),
+            client.fresh::<UsageAnswer>(get("usage", usage, 4 * MB)),
+            client.fresh::<List<Below>>(get("machines", below, MB)),
             self.read_sessions(),
         );
         {
-            let (agents, workspaces) = (self.fitting(agents?.0), self.fitting(workspaces?.0));
-            let (accounts, below) = (self.fitting(accounts?.0), self.fitting(below?.0));
-            let mut view = self.view();
-            let same = view.agents == agents
-                && view.workspaces == workspaces
-                && view.accounts == accounts
-                && view.below == below;
-            view.agents = agents;
-            view.workspaces = workspaces;
-            view.accounts = accounts;
-            view.below = below;
+            let (agents, workspaces) = (agents?, workspaces?);
+            let (accounts, below) = (accounts?, below?);
             // Numbers for show: one that cannot be read is no reason to do without the machine.
-            view.usage = match usage {
+            let usage = match usage {
                 Err(CallError::Trouble(t)) if !matches!(t, Trouble::Garbled(_)) => {
                     return Err(t.into());
                 }
-                usage => usage.unwrap_or_default(),
+                usage => usage.unwrap_or_else(|_| Fresh::New(UsageAnswer::default(), None)),
             };
-            view.usage.below.0.retain(|h| self.fits(&h.machine));
-            drop(view);
-            if !same {
+            let mut view = self.view();
+            let view = &mut *view;
+            let tags = &mut view.tags;
+            let changed = [
+                self.take(agents, &mut view.agents, &mut tags.agents),
+                self.take(workspaces, &mut view.workspaces, &mut tags.workspaces),
+                self.take(accounts, &mut view.accounts, &mut tags.accounts),
+                self.take(below, &mut view.below, &mut tags.below),
+            ];
+            if let Fresh::New(new, tag) = usage {
+                view.usage = new;
+                view.usage.below.0.retain(|h| self.fits(&h.machine));
+                tags.usage = tag;
+            }
+            if changed.contains(&true) {
                 self.reshaped();
             }
         }
@@ -715,14 +766,39 @@ impl Remote {
         Ok(())
     }
 
+    /// Takes over a list that came; true when it differs from the one here.
+    fn take<T: Entry + PartialEq>(
+        &self,
+        read: Fresh<List<T>>,
+        here: &mut Vec<T>,
+        tag: &mut Option<String>,
+    ) -> bool {
+        let Fresh::New(list, new) = read else {
+            return false;
+        };
+        let list = self.fitting(list.0);
+        let changed = *here != list;
+        *here = list;
+        *tag = new;
+        changed
+    }
+
     async fn read_sessions(&self) -> Result<(), CallError> {
-        let clock = {
+        let (clock, known) = {
             let mut view = self.view();
             view.due = None;
-            view.clock
+            let (clock, tag) = (view.clock, view.tags.sessions.as_ref());
+            let tag = tag.filter(|(_, at)| *at == clock).map(|(t, _)| t.clone());
+            (clock, tag)
         };
-        let list: List<DashboardSession> = self.client.call(Call::get("sessions")).await?;
+        let call = Call::get("sessions").known(known.as_deref());
+        let (list, tag) = match self.client.fresh(call).await? {
+            Fresh::Same => return Ok(()),
+            Fresh::New(list, tag) => (list, tag),
+        };
+        let list: List<DashboardSession> = list;
         let urgent = self.apply(clock, self.fitting(list.0));
+        self.view().tags.sessions = tag.map(|tag| (tag, clock));
         if urgent {
             self.save();
         }
@@ -981,6 +1057,38 @@ impl Remote {
 
     fn late(&self) -> Error {
         self.about(" was not asked: there was no time left.")
+    }
+
+    /// Connects anew, at the new address. Returns once that has worked, or after `most`.
+    pub async fn move_to(&self, address: Address, most: Duration) {
+        self.client.move_to(address);
+        let mut status = self.status.subscribe();
+        self.moved.notify_one();
+        self.dial_now.notify_one();
+        let again = async {
+            let _ = status.wait_for(|(up, _)| !up).await;
+            let _ = status.wait_for(|(up, _)| *up).await;
+        };
+        let _ = timeout(most, again).await;
+    }
+
+    /// Whether it answers, after one more attempt if it did not.
+    pub async fn answers(&self) -> bool {
+        self.ready().await.is_ok()
+    }
+
+    /// Waits until it has answered, which is true, or said that it does not know this switchboard.
+    pub async fn first_word(&self) -> bool {
+        let mut status = self.status.subscribe();
+        let said = |up: bool| {
+            let no = matches!(
+                self.view().trouble,
+                Some(Trouble::NotPaired | Trouble::WrongKey)
+            );
+            up || no
+        };
+        let heard = status.wait_for(|(up, _)| said(*up)).await;
+        heard.is_ok_and(|status| status.0)
     }
 
     /// What to say to someone who wants something from this machine while it cannot be used.

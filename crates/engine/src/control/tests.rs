@@ -50,6 +50,7 @@ impl Rig {
             config_path: self.dir.path().join("config.toml"),
             core: self.core.clone(),
             links: self.links.clone(),
+            problems: Box::new(Vec::new),
             service: false,
             restart: Box::new(move || {
                 restarts.fetch_add(1, Ordering::SeqCst);
@@ -168,6 +169,7 @@ async fn a_socket_path_that_would_be_cut_short_is_refused() {
         config_path: "c".into(),
         core: rig.core.clone(),
         links: rig.links.clone(),
+        problems: Box::new(Vec::new),
         service: false,
         restart: Box::new(|| {}),
     })

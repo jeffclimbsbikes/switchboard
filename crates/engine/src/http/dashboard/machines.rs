@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::{Dashboard, Shared, core_refusal, guard, object, refuse, reply, unreadable};
 use crate::api::{Caller, Error, ErrorCode};
+use crate::link::Add;
 
 pub(super) fn routes() -> Router<Arc<Dashboard>> {
     Router::new()
@@ -61,14 +62,15 @@ async fn add(
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty() && s.len() <= 300)
     };
-    let (Some(address), Some(code)) = (text("address"), text("code")) else {
-        return refuse(
-            StatusCode::BAD_REQUEST,
-            "bad_input",
-            "give an address and a code",
-        );
+    let Some(address) = text("address") else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_input", "give an address");
     };
-    match app.deps.links.add(address, code).await {
+    let asked = Add {
+        address: address.to_owned(),
+        code: text("code").map(str::to_owned),
+        replace: fields.get("replace").and_then(Value::as_bool) == Some(true),
+    };
+    match app.deps.links.add(asked).await {
         Ok(added) => reply(StatusCode::OK, &added),
         Err(error) => failed(&error),
     }

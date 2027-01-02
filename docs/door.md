@@ -41,6 +41,9 @@ For the same reason an engine with `[door]` and `auth.login` `none` or `dev` mus
   `/var/db/switchboard/<account>/engine.sock` (Mac, where `/var/run` is emptied at each start and a group can write to it).
   `door setup` makes the account, the config, the service, and one directory per person, owned by that person,
   mode 0711, inside one that belongs to root.
+- When the engine cannot make that socket (the door's account or the directory is missing), it runs without it, says why in its
+  log and in `switchboard status`, and tries again every 10 s. Nobody gets in another way meanwhile: it opens nothing instead, and
+  a port without a sign-in next to `[door]` is refused as before.
 - The socket's mode lets every account connect. The engine asks the system who is on the other end (`SO_PEERCRED`,
   `LOCAL_PEERCRED`) and answers only its own account and the door's.
 - The door connects only when the socket file belongs to the account it looked up, and sends nothing before the system said that

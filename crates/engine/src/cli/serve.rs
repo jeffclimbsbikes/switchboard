@@ -35,6 +35,10 @@ pub trait Engine: Send + Sync {
     /// Whether a restart now would go unnoticed: nothing runs, waits for a person, or would start by itself
     /// afterwards.
     fn quiet(&self) -> bool;
+    /// What of this engine does not work, each with what to do about it.
+    fn problems(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// Closes the listeners and ends every agent process.
     async fn close(&self);
     /// MCP over stdin and stdout, until stdin ends.
@@ -201,6 +205,10 @@ async fn supervise(
         config_path: config_path.to_owned(),
         core,
         links,
+        problems: {
+            let engine = engine.clone();
+            Box::new(move || engine.problems())
+        },
         service,
         restart: Box::new(move || {
             let _ = restart.send(());

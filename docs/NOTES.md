@@ -455,3 +455,31 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   directory), asks again later, and restarts when idle if the shell then names more folders.
 - The Homebrew formula has no `service` block: two units for one engine failed each other. `setup` takes over one
   `brew services` made.
+
+## Connecting machines that can be repaired (2027-01-01)
+
+- **The code is spent when the request reaches a person, not when it is proven.** Between the two it is held for the key that
+  proved it, for 30 s. Otherwise a lost answer, or a name that is taken, cost a walk to the other computer for a new one.
+  Nobody else gains: the holder is known by its key, and a wrong try counts as before.
+- **The yes counts for good at the main one's first call.** Chosen over a commit message in both directions, which can be lost just
+  the same, and over writing unfinished pairings down on the main one, which would need its own cleaning up. Ten minutes is as
+  long as the main one waits for the yes. What stays one-sided is a main one that heard the yes and never reached the machine again: it
+  shows the machine as not answering, and drops it as soon as the machine says it does not know it.
+- **A known key needs no code for a new address.** The code proves who a stranger is; the handshake proves that for a pinned
+  key already. The address is changed only after the machine has answered over that connection.
+- **A machine set up again is never replaced in silence**, and not while the old one answers: otherwise anyone with a code of
+  their own could take a name, and with it the agents people send work to.
+- **The printed address is checked, not put together.** `<host name>.local` was wrong on a Mac whose Bonjour name differs, and on
+  most Linux servers, which serve no such name. A Mac is asked for its name (`scutil --get LocalHostName`); elsewhere one
+  multicast DNS question is sent, and the answer has to be an address of this computer. No library: one packet.
+- **The port is kept once it is chosen**, because the main one stores it. Only without `listen` in the config.
+- **A broken part stops itself only.** A link key with the wrong mode, or a missing door account, used to stop the
+  engine and everyone's sessions with it. Now it starts, `status` names the problem, and the part comes back by itself. It fails closed:
+  a key is never replaced in silence, and a missing door opens nothing else. A config that would be unsafe (a door next to a
+  port without a sign-in) is still refused at the start.
+- **Unchanged lists are answered with a 304.** The hash is of the whole answer, so no part of the tree has to keep count of changes.
+  The machine still puts the answer together; only the traffic is saved.
+- **The Mac log is cut while it runs.** launchd keeps the file open, so it cannot be moved away: it is copied to `engine.log.1` and
+  emptied in place. What is written between the two is lost.
+- **Local Network permission on a Mac** (Apple TN3179): there is no way to ask whether it was denied, so the hint is added when a LAN
+  address fails with "No route to host" or a `.local` name has no address, and is worded as a possibility.

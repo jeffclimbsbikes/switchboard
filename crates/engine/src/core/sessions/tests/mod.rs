@@ -83,6 +83,7 @@ fn config() -> Config {
         link: LinkConfig {
             name: "here".into(),
             listen: ([127, 0, 0, 1], 0).into(),
+            listen_given: true,
             address: None,
         },
         notify: Notify {

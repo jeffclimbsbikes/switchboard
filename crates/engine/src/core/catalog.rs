@@ -131,6 +131,7 @@ pub(crate) mod tests {
             link: LinkConfig {
                 name: "mini".into(),
                 listen: ([127, 0, 0, 1], 0).into(),
+                listen_given: true,
                 address: None,
             },
             notify: Notify {

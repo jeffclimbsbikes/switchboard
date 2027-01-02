@@ -144,7 +144,7 @@ impl Deadline {
         Instant::now() >= self.steady || Timestamp::now() >= self.wall
     }
 
-    fn left(&self) -> Duration {
+    pub fn left(&self) -> Duration {
         let wall = self.wall.duration_since(Timestamp::now());
         self.steady
             .saturating_duration_since(Instant::now())
@@ -182,6 +182,8 @@ struct Open {
     pace: Pace,
     /// When each address last had a try. Never more than `TRIES`.
     last: HashMap<IpAddr, Instant>,
+    /// Who was right and has not said yet who it is. Until then the code is theirs alone, and not spent.
+    held: Option<(KeyHash, Deadline)>,
 }
 
 impl Open {
@@ -196,6 +198,11 @@ impl Open {
             self.last.insert(from, now);
         }
         ok
+    }
+
+    fn is_held_from(&self, key: KeyHash) -> bool {
+        let held = self.held.as_ref();
+        held.is_some_and(|(holder, until)| *holder != key && !until.passed())
     }
 }
 
@@ -252,6 +259,7 @@ impl Pairing {
             tries: TRIES,
             pace: Pace::new(TRIES_AT_ONCE, TRY_EVERY),
             last: HashMap::new(),
+            held: None,
         });
         Ok(())
     }
@@ -286,7 +294,7 @@ impl Pairing {
             && r.until.passed()
         {
             changed = true;
-            if r.decision == Decision::Waiting {
+            if r.decision == Decision::Waiting && r.who.is_some() {
                 self.refuse_waiting();
             } else {
                 self.request = None;
@@ -312,6 +320,9 @@ impl Pairing {
     ) -> Result<PairAnswer, Denied> {
         self.expire();
         let open = self.open.as_mut().ok_or(Denied::NotOpen)?;
+        if open.is_held_from(theirs) {
+            return Err(Denied::NotOpen);
+        }
         if !open.may_try(from) {
             return Err(Denied::TooFast);
         }
@@ -333,7 +344,8 @@ impl Pairing {
             }
             return Err(Denied::WrongCode);
         };
-        self.open = None;
+        let until = Deadline::after(self.times.introduce);
+        open.held = Some((theirs, until));
         let id = uuid::Uuid::new_v4().to_string();
         self.request = Some(Request {
             id: id.clone(),
@@ -341,7 +353,7 @@ impl Pairing {
             from: from.to_string(),
             who: None,
             decision: Decision::Waiting,
-            until: Deadline::after(self.times.introduce),
+            until,
         });
         Ok(PairAnswer {
             id,
@@ -355,18 +367,32 @@ impl Pairing {
         self.request.as_mut().filter(|r| r.id == id && r.key == key)
     }
 
-    /// The one who proved the code says who it is; from then on a person sees it. Only once.
+    /// The one who proved the code says who it is; from then on a person sees it and the code is spent. Saying the
+    /// same again, when the answer was lost, changes nothing.
     pub fn introduce(&mut self, id: &str, key: KeyHash, who: Introduction) -> bool {
         let answer = self.times.answer;
         let Some(r) = self.asked(id, key) else {
             return false;
         };
         if r.who.is_some() || r.decision != Decision::Waiting {
-            return false;
+            return r.who.as_ref() == Some(&who);
         }
         r.who = Some(who);
         r.until = Deadline::after(answer);
+        self.open = None;
         true
+    }
+
+    /// The one who proved the code does without it before anyone saw the request: the code is free again.
+    pub fn release(&mut self, id: &str, key: KeyHash) -> bool {
+        let unseen = self.asked(id, key).is_some_and(|r| r.who.is_none());
+        if unseen {
+            self.request = None;
+            if let Some(open) = &mut self.open {
+                open.held = None;
+            }
+        }
+        unseen
     }
 
     pub fn decision(&mut self, id: &str, key: KeyHash) -> Option<Decision> {
@@ -482,25 +508,55 @@ mod tests {
     }
 
     #[test]
-    fn a_right_code_works_once_and_its_owner_alone_hears_the_answer() {
+    fn a_right_code_works_for_one_and_its_owner_alone_hears_the_answer() {
         let (mut pairing, code) = opened();
         let (main, machine) = (key(), key());
         let p = proof(&code, main, machine);
         let answer = pairing.prove(machine, "mini", main, HERE, &p).unwrap();
+        let other = key();
+        let theirs = proof(&code, other, machine);
         assert_eq!(
-            pairing.prove(machine, "mini", main, HERE, &p),
+            pairing.prove(machine, "mini", other, HERE, &theirs),
             Err(Denied::NotOpen)
         );
         assert!(pairing.waiting().is_none(), "nobody to show yet");
         assert!(!pairing.introduce(&answer.id, key(), who()));
         assert!(pairing.introduce(&answer.id, main, who()));
-        assert!(!pairing.introduce(&answer.id, main, who()));
+        assert!(pairing.introduce(&answer.id, main, who()), "a lost answer");
+        let mut another = who();
+        another.who.name = "office".into();
+        assert!(!pairing.introduce(&answer.id, main, another));
+        assert_eq!(
+            pairing.prove(machine, "mini", main, HERE, &p),
+            Err(Denied::NotOpen)
+        );
         assert_eq!(pairing.waiting().unwrap().who, who());
         assert_eq!(pairing.decision(&answer.id, key()), None);
         assert_eq!(pairing.decision(&answer.id, main), Some(Decision::Waiting));
         pairing.decide(&answer.id, true);
         assert_eq!(pairing.decision(&answer.id, main), Some(Decision::Allowed));
         assert!(pairing.waiting().is_none());
+    }
+
+    #[test]
+    fn a_code_is_free_again_when_its_finder_does_without_it() {
+        let (mut pairing, code) = opened();
+        let (main, other, machine) = (key(), key(), key());
+        let prove = |pairing: &mut Pairing, who| {
+            let p = proof(&code, who, machine);
+            pairing.prove(machine, "mini", who, HERE, &p)
+        };
+        let lost = prove(&mut pairing, main).unwrap();
+        // The answer was lost, so it asks again.
+        let answer = prove(&mut pairing, main).unwrap();
+        assert!(!pairing.introduce(&lost.id, main, who()));
+        assert!(!pairing.release(&answer.id, other));
+        assert!(pairing.release(&answer.id, main));
+        assert!(pairing.invitation().is_some());
+        let answer = prove(&mut pairing, other).unwrap();
+        pairing.introduce(&answer.id, other, who());
+        assert!(!pairing.release(&answer.id, other), "a person sees it now");
+        assert!(pairing.waiting().is_some());
     }
 
     #[test]

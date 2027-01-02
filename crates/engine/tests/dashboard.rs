@@ -370,7 +370,7 @@ async fn machines_are_listed_added_and_removed() {
         let body = json!({ "address": "mini.example.com", "code": code });
         served.web.post_json(M, &from_page(), &body).await
     };
-    assert_eq!(add("").await.status, 400);
+    assert_eq!(add("").await.json()["state"], "code_needed");
     assert_eq!(add("nope").await.json()["state"], "refused");
     let waiting = add("GOOD-CODE").await.json();
     assert_eq!(waiting["state"], "waiting_for_approval");

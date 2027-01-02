@@ -28,6 +28,7 @@ The body is `status.json`.
 | `machines` | the machines this one controls: `name`, `reachable`, `reason` (only when not reachable) |
 | `upstream` | `name`, `owner`, `connected` of the switchboard that controls this one; absent when there is none. `others` are the other machines it controls, `name` and `online` each; absent while that is not known: it is not connected, or has not said |
 | `request` | the `ControlRequest` waiting for a yes here; absent when there is none |
+| `problems` | sentences about parts that do not work while the rest does (the link to other machines, the front door), each with what to do; absent when there are none |
 
 ## GET /v1/events
 
@@ -89,11 +90,11 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | Request | Answer |
 |---|---|
 | `GET /v1/machines` | `Machine[]` this one controls |
-| `POST /v1/machines` | `{"address", "code"}` to `Added` |
-| `GET /v1/machines/added/<id>` | `Added`, after a change or 20 s |
+| `POST /v1/machines` | `{"address", "code"?, "replace"?}` to `Added`. Without a code: `connected` with `known: true` when that machine was here already and has this address now, else `code_needed`. 409 `name_taken` when a machine of that name is here and does not answer: ask, then send it again with `replace: true` |
+| `GET /v1/machines/added/<id>` | `Added`, after a change or 20 s. `waiting_for_approval` has a `reason` while the machine cannot be asked |
 | `DELETE /v1/machines/<name>` | 204 |
-| `GET /v1/upstream` | `UpstreamState`: who controls this one and its `others` (as in `status`), the open code, who is asking |
-| `POST /v1/upstream/invitation` | a new `Invitation` |
+| `GET /v1/upstream` | `UpstreamState`: who controls this one and its `others` (as in `status`), the open code, who is asking, and `problem`: why no main one can reach this machine, and what to do |
+| `POST /v1/upstream/invitation` | a new `Invitation`: `code`, `address`, `also` (other addresses that work, absent when there are none), `expiresAt` |
 | `DELETE /v1/upstream/invitation` | 204 |
 | `POST /v1/upstream/answer` | `{"id", "allow": true or false}` to `UpstreamState` |
 | `DELETE /v1/upstream` | 204: stop being controlled. This does not undo what the other one did until then; say so where a person ends it |
@@ -106,7 +107,7 @@ The JSON is that of `crates/engine/src/link/mod.rs`; what it means is in `docs/l
 | `switchboard status [--json]` | the status body, or a short readable form; exits 3 when no engine is running |
 | `switchboard setup` | asks for folders, agents, running in the background and who may control this machine, then does it. With options instead of questions when it is not a terminal |
 | `switchboard machines [--json]`, `machines remove <name>` | the machines this one controls |
-| `switchboard add [address]` | control another machine; asks for the code, or reads it from stdin |
+| `switchboard add [address] [--replace]` | control another machine; asks for the code, or reads it from stdin. None is needed for a machine that is here already and has a new address. `--replace` lets it take the place of one with the same name that does not answer; on a terminal it asks |
 | `switchboard control [--json]`, `control open`, `control allow`, `control deny`, `control leave` | who controls this one, and the names of its other machines; show a code; answer a request; stop being controlled (which does not undo what the other one did until then, and says so) |
 | `switchboard init --workspace <dir>... [--json]` | writes the first config, and only when there is none (exits 1 otherwise). It looks for Claude Code and OpenCode on the `PATH` described below (always, as it is run from Finder's bare environment), writes their absolute paths, turns the web listener off (`[http] enabled = false`: no sign-in is set up, and a port is open to every account on the computer), turns nothing else on, and prints what it wrote. Without any agent found it writes nothing and says so |
 

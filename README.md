@@ -148,19 +148,22 @@ Every computer runs the same program. One of them, the **main** one, can run age
 On the machine that will be controlled (here `mini`):
 
 ```sh
-switchboard control open          # shows an address and a code
+switchboard control open          # shows its address and a code
 ```
 
 On the main one:
 
 ```sh
-switchboard add mini.local        # asks for the code
+switchboard add mini.local        # the address as shown there; asks for the code
 ```
 
 Then, back on `mini`, allow it (`control open` asks right there on a terminal; otherwise `switchboard control allow`). Nothing connects until someone there says yes. The Mac app does all of this in windows, and the main one's web dashboard can add a machine too. Both engines have to be running.
 
 - **Names.** The main one sees the machine's agents and folders as `mini/claude` and `mini/dev`. On `mini` itself they stay `claude` and `dev`. Set the machine's name with `name` under `[link]`.
-- **Network.** The main one dials; the machine listens (port 8788) and never dials. The main one has to reach that address.
+- **Network.** The main one dials; the machine listens (port 8788, or the next free one when someone else on that computer uses it) and never dials. The main one has to reach that address.
+- **A new address?** Run `switchboard add <new address>` on the main one. It knows the machine by its key, so there is no code.
+- **Set up again?** Add it as if it were new; `add` offers to replace the old entry of that name.
+- **Something in the way?** `switchboard control` on the machine and `switchboard machines` on the main one say what, and which command helps.
 - **The code** works once, for 10 minutes. After pairing each side accepts only the other's key.
 - **One main one per machine.**
 - **What it can do:** anything your account on that machine can do, through an agent.
@@ -269,7 +272,7 @@ GitHub runs these for every change, on clean Linux and Mac machines. They need n
 
 Each scenario gets its own machines and network, so they all run at once, and everything is removed afterwards:
 
-- **Pairing:** two people pair at the same time and see only their own machines.
+- **Pairing:** two people pair at the same time and see only their own machines. The address works as printed, pairing survives a cut connection and a killed engine on either side, and a machine that moved is found again.
 - **Walls:** the other account on the same computer can read nothing and connect to nothing.
 - **Front door:** real sign-ins, forged ones, people who are not on the list, and someone who is removed.
 - **Attacks:** an intruder in the middle of the connection, wrong codes by the hundred, and a machine that only pretends.

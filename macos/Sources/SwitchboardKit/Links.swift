@@ -130,6 +130,8 @@ public enum Added: Decodable, Equatable, Sendable {
 
 public struct Invitation: Decodable, Equatable, Sendable {
     public var address: String
+    /// Other addresses that lead to this Mac.
+    public var also: [String]?
     public var code: String
     public var expiresAt: String
     public var expires: Date? { Timestamp.parse(expiresAt) }

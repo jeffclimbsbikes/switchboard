@@ -12,7 +12,7 @@ use crate::api::{
     Caller, Core, DetailOptions, Error, ErrorCode, Result, SendOptions, SessionChange, StartInput,
     StopMode, WaitOptions,
 };
-use crate::link::{Added, Invitation, Links, Machine, UpstreamState};
+use crate::link::{Add, Added, Invitation, Links, Machine, UpstreamState};
 use crate::types::*;
 
 /// An executable shell script. Written by another process, so that no test thread's fork holds it open
@@ -346,12 +346,16 @@ impl Links for StubLinks {
     fn machines(&self) -> Vec<Machine> {
         locked(&self.machines).clone()
     }
-    async fn add(&self, address: &str, code: &str) -> Result<Added> {
+    async fn add(&self, asked: Add) -> Result<Added> {
+        let (address, Some(code)) = (asked.address, asked.code) else {
+            return Ok(Added::CodeNeeded);
+        };
         locked(&self.calls).push(format!("add {address} {code}"));
         Ok(if code == "GOOD-CODE" {
             Added::WaitingForApproval {
                 id: "p1".into(),
                 name: "mini".into(),
+                reason: None,
             }
         } else {
             Added::Refused {
@@ -363,6 +367,7 @@ impl Links for StubLinks {
         locked(&self.calls).push(format!("added {id}"));
         Ok(Added::Connected {
             machine: machine("mini", true),
+            known: false,
         })
     }
     async fn remove(&self, name: &str) -> Result<()> {
@@ -383,6 +388,7 @@ impl Links for StubLinks {
     async fn invite(&self) -> Result<Invitation> {
         let invitation = Invitation {
             address: "mini.local:8788".into(),
+            also: vec!["192.0.2.7:8788".into()],
             code: "ABCD-EFGH-JKMN".into(),
             expires_at: "2026-01-05T09:10:00.000Z".into(),
         };

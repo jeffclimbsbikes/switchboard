@@ -1,4 +1,5 @@
 {
+  "problem": "another program uses port 8788",
   "upstream": {
     "name": "laptop",
     "owner": "alex@example.com",
@@ -13,6 +14,7 @@
   },
   "invitation": {
     "address": "mini.local:8788",
+    "also": ["192.0.2.7:8788"],
     "code": "ABCD-EFGH-JKMN",
     "expiresAt": "2026-01-05T09:10:00.000Z"
   },

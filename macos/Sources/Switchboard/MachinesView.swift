@@ -179,6 +179,7 @@ struct ControlMeView: View {
         note("On the machine that should control this Mac, choose “Control another machine” in the app, or run `switchboard add`. Then enter:")
         VStack(spacing: 10) {
             field("Address", invitation.address, size: 20)
+            if let also = invitation.also { note("Or: \(also.joined(separator: ", "))") }
             field("Code", invitation.code, size: 28)
         }
         .frame(maxWidth: .infinity)

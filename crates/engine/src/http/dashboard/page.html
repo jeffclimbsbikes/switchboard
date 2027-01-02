@@ -410,8 +410,8 @@ a.ext{color:var(--copper-hi)}
 <div class="refdes">J5 · machines</div>
 <div class="lg-list" id="mcList"></div>
 <div class="lg-steps" style="margin-top:12px">
-<p>Add a machine: paste the address and code it shows.</p>
-<form id="mcForm"><input name="address" placeholder="Address" aria-label="Machine address" autocomplete="off" autocapitalize="off" spellcheck="false" required><input name="code" placeholder="Code" aria-label="Code" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="lg-btn primary" type="submit">Add</button></form>
+<p>Add a machine: paste the address and code it shows. One that is here already and has a new address needs no code.</p>
+<form id="mcForm"><input name="address" placeholder="Address" aria-label="Machine address" autocomplete="off" autocapitalize="off" spellcheck="false" required><input name="code" placeholder="Code" aria-label="Code" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="lg-btn primary" type="submit">Add</button></form>
 <p class="lg-msg" id="mcMsg" role="status"></p>
 </div>
 </div>
@@ -1945,9 +1945,10 @@ a.ext{color:var(--copper-hi)}
 
   function follow(added) {
     if (added.state === "connected") { say("Connected to " + added.machine.name + ".", "ok"); form.reset(); load(); }
+    else if (added.state === "code_needed") { say("Run switchboard control open on that machine and enter the code it shows.", "err"); form.elements.code.focus(); }
     else if (added.state === "refused") say(added.reason, "err");
     else {
-      say("Now allow it on " + added.name + "…");
+      say("Now allow it on " + added.name + "…" + (added.reason ? " (" + added.reason + ")" : ""));
       api("GET", "/dashboard/api/pairing/" + encodeURIComponent(added.id)).then(follow, failed);
     }
   }
