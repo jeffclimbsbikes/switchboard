@@ -293,6 +293,9 @@ impl Linked {
             store::moved(&self.db, remote.key, &address.to_string()).map_err(failed)?;
             let most = self.times.client.connect;
             remote.move_to(address.clone(), most).await;
+        } else {
+            // It may be pausing between two attempts, and is there again.
+            remote.answers().await;
         }
         Ok(Some(Added::Connected {
             machine: self.fleet.machine(remote),

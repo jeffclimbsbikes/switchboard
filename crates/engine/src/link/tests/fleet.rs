@@ -781,6 +781,49 @@ async fn an_answer_that_would_fill_the_memory_is_not_read() {
 }
 
 #[tokio::test]
+async fn a_change_that_overtakes_the_list_still_says_whose_session_it_is() {
+    let late = |ms, reply| Reply::Late(Duration::from_millis(ms), Box::new(reply));
+    let whose = Some("alex@example.com".to_owned());
+    let list = serde_json::to_vec(&[row("new", SessionState::Idle, whose.clone())]).unwrap();
+    // The list on its way is from before the session; or it has the session, and the change does not say whose it is.
+    for (first, said) in [(b"[]".to_vec(), whose.clone()), (list.clone(), None)] {
+        let change = SessionChange {
+            name: "new".into(),
+            state: SessionState::Idle,
+            updated_at: crate::time::now(),
+            owner: said,
+            attention: Some(Attention {
+                kind: AttentionKind::Done,
+                text: "done".into(),
+            }),
+        };
+        let data = serde_json::to_string(&change).unwrap();
+        let event = format!("event: session\nid: b:1\ndata: {data}\n\n").into_bytes();
+        let (list, first) = (list.clone(), Mutex::new(Some(first)));
+        let (main, _evil) = with_puppet(quick(), move |asked| match asked.what.as_str() {
+            "GET sessions" => match first.lock().unwrap().take() {
+                Some(first) => late(400, Reply::Json(200, first)),
+                None => Reply::Json(200, list.clone()),
+            },
+            "GET events" => late(100, Reply::Flood(event.clone())),
+            other => nothing(other),
+        })
+        .await;
+        let mut changes = main.fleet().changes();
+        let told = async {
+            loop {
+                let change = changes.recv().await.unwrap();
+                if change.attention.is_some() {
+                    return (change.name, change.owner);
+                }
+            }
+        };
+        let told = tokio::time::timeout(Duration::from_secs(10), told).await;
+        assert_eq!(told.unwrap(), ("new".to_owned(), whose.clone()));
+    }
+}
+
+#[tokio::test]
 async fn a_flood_of_changes_reaches_nobody() {
     let sessions = ["one", "two", "three"].map(|name| row(name, SessionState::Idle, None));
     let flood: String = sessions

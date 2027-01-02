@@ -319,7 +319,7 @@ fn engine(home: &Home) -> Arc<Mutex<Vec<String>>> {
                 "POST /v1/machines" if !body.contains("code") => r#"{"state":"code_needed"}"#.to_owned(),
                 "POST /v1/machines" if body.contains("old.local") && body.contains(r#""replace":false"#) => {
                     http = "409 Conflict";
-                    r#"{"code":"name_taken","message":"There already is a machine called mini."}"#.to_owned()
+                    r#"{"error":"name_taken","message":"There already is a machine called mini."}"#.to_owned()
                 }
                 "POST /v1/machines" => r#"{"state":"waiting_for_approval","id":"a1","name":"mini"}"#.to_owned(),
                 "GET /v1/machines/added/a1" => r#"{"state":"connected","machine":{"name":"mini","address":"mini.local:8788","reachable":true,"agents":["mini/claude","mini/opencode"]}}"#.to_owned(),

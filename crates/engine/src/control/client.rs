@@ -32,7 +32,7 @@ impl Reply {
     pub fn code(&self) -> Option<String> {
         let body: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
         let failed = !(200..300).contains(&self.status);
-        failed.then(|| Some(body.get("code")?.as_str()?.to_owned()))?
+        failed.then(|| Some(body.get("error")?.as_str()?.to_owned()))?
     }
 
     pub fn check(&self) -> anyhow::Result<()> {

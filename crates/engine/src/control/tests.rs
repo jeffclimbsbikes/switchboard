@@ -538,6 +538,27 @@ async fn what_the_core_refuses_and_what_cannot_be_read_are_errors_with_a_sentenc
 }
 
 #[tokio::test]
+async fn the_command_line_reads_which_error_it_was() {
+    let rig = Rig::new("");
+    let _control = rig.open().await;
+    let add = async |code: &str| {
+        client::request(
+            &rig.config.control_socket(),
+            "POST",
+            "/v1/machines",
+            Some(json!({"address": "mini.local", "code": code})),
+            Duration::from_secs(20),
+        )
+        .await
+        .unwrap()
+        .expect("running")
+    };
+    let taken = add("TAKEN-NAME").await;
+    assert_eq!(taken.code().as_deref(), Some("name_taken"));
+    assert_eq!(add("GOOD-CODE").await.code(), None);
+}
+
+#[tokio::test]
 async fn the_machine_requests_reach_the_links() {
     let rig = Rig::new("");
     let _control = rig.open().await;

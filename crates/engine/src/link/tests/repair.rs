@@ -208,6 +208,27 @@ async fn a_known_machine_moves_to_a_new_address_without_a_code() {
 }
 
 #[tokio::test]
+async fn adding_a_machine_that_is_back_at_its_address_does_not_wait_for_the_next_attempt() {
+    let mut times = quick();
+    let main = {
+        times.remote.pause_min = Duration::from_secs(30);
+        times.remote.pause_max = Duration::from_secs(30);
+        Node::with("home", times)
+    };
+    let proxy = Proxy::new().await;
+    let mut mini = Node::new("mini");
+    pair(&main, &mut mini, Some(&proxy)).await;
+    proxy.set(Wire::Cut);
+    main.away("mini").await;
+    proxy.set(Wire::Open);
+    let added = add_again(&main, proxy.address).await.unwrap();
+    let Added::Connected { machine, known } = added else {
+        panic!("{added:?}");
+    };
+    assert!(known && machine.reachable, "{machine:?}");
+}
+
+#[tokio::test]
 async fn another_machine_at_the_new_address_changes_nothing_and_needs_a_code() {
     let (main, _mini) = two().await;
     let mut attic = Node::new("attic");

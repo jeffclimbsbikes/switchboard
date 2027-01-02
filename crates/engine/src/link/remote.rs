@@ -125,8 +125,8 @@ pub struct View {
     clock: u64,
     /// When to read the sessions again.
     due: Option<Instant>,
-    /// Changes of sessions not listed yet, passed on once the list says more.
-    held: Vec<SessionChange>,
+    /// Changes of sessions not listed yet, each with `clock` then, passed on once a list says more.
+    held: Vec<(u64, SessionChange)>,
     saved: u64,
     tags: Tags,
 }
@@ -836,7 +836,22 @@ impl Remote {
             self.outlet.plain.claim(self.key, new);
             let same = had.len() == view.sessions.len()
                 && view.sessions.iter().all(|r| had.contains(&r.it.name));
-            (std::mem::take(&mut view.held), same)
+            // One that came after this list was asked for waits for the next: this one may be from before the
+            // session, and nobody would know yet whose it is.
+            let (ready, later): (Vec<_>, Vec<_>) = std::mem::take(&mut view.held)
+                .into_iter()
+                .partition(|(at, c)| *at <= clock || view.row(&c.name).is_some());
+            view.held = later;
+            let held: Vec<SessionChange> = ready
+                .into_iter()
+                .map(|(_, change)| SessionChange {
+                    owner: change
+                        .owner
+                        .or_else(|| view.row(&change.name)?.owner.clone()),
+                    ..change
+                })
+                .collect();
+            (held, same)
         };
         if !same {
             self.reshaped();
@@ -971,7 +986,8 @@ impl Remote {
                 }
                 None => {
                     if view.held.len() < MOST_HELD {
-                        view.held.push(change.clone());
+                        let at = view.clock;
+                        view.held.push((at, change.clone()));
                     }
                     false
                 }

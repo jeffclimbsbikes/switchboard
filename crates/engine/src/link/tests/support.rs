@@ -982,6 +982,8 @@ pub enum Reply {
     Json(u16, Vec<u8>),
     /// An event stream that says this over and over, as fast as it is read.
     Flood(Vec<u8>),
+    /// The same with a body that takes a while to come.
+    Late(Duration, Box<Reply>),
 }
 
 pub fn ok(value: &impl serde::Serialize) -> Reply {
@@ -1024,8 +1026,14 @@ pub async fn puppet(
                 let Some((what, body)) = read_request(&mut stream).await else {
                     return;
                 };
-                match answer(Asked { what, body, from }) {
+                let (after, reply) = match answer(Asked { what, body, from }) {
+                    Reply::Late(after, reply) => (after, *reply),
+                    reply => (Duration::ZERO, reply),
+                };
+                match reply {
+                    Reply::Late(..) => unreachable!("late once"),
                     Reply::Json(status, body) => {
+                        tokio::time::sleep(after).await;
                         let head = format!(
                             "HTTP/1.1 {status} X\r\ncontent-length: {}\r\n\r\n",
                             body.len()
@@ -1035,6 +1043,7 @@ pub async fn puppet(
                     }
                     Reply::Flood(events) => {
                         let _ = stream.write_all(b"HTTP/1.1 200 X\r\n\r\n").await;
+                        tokio::time::sleep(after).await;
                         let quiet = events.is_empty();
                         while stream.write_all(&events).await.is_ok() {
                             if quiet {
