@@ -24,6 +24,8 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Switchboard connects to the other computers you let it control, and to the one that controls this Mac.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
