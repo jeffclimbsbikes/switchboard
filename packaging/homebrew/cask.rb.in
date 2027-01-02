@@ -13,9 +13,10 @@ cask "switchboard" do
   app "Switchboard.app"
   binary "#{appdir}/Switchboard.app/Contents/Helpers/switchboard"
 
-  # Homebrew itself opens an app again only after an upgrade. `--installed` keeps that from showing a window.
-  postflight do
-    system_command "/usr/bin/open", args: ["-g", "#{appdir}/Switchboard.app", "--args", "--installed"]
+  # Homebrew itself opens an app again only after an upgrade. `--installed` keeps that from showing a window. With
+  # nobody logged in at the screen it can't open, which is no reason to undo the install.
+  postflight_steps do
+    run "/usr/bin/open", args: ["-g", "{{appdir}}/Switchboard.app", "--args", "--installed"], must_succeed: false
   end
 
   # Homebrew does these in this order, on uninstall, reinstall and upgrade. The first script stops brew when a session

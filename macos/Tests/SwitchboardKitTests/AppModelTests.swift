@@ -7,7 +7,15 @@ private final class FakeItem: BackgroundItem {
     var registration: Registration = .off
     var grants: Registration = .on
     var registered = 0
-    var isLoaded = true
+    var loaded = true
+    /// Runs while the app waits for launchd's answer.
+    var onLook: () async -> Void = {}
+    var isLoaded: Bool {
+        get async {
+            await onLook()
+            return loaded
+        }
+    }
     var onRegister: () -> Void = {}
     /// How many more requests macOS turns down, as it does right after the app was replaced.
     var refuses = 0
@@ -19,7 +27,7 @@ private final class FakeItem: BackgroundItem {
             throw CocoaError(.fileWriteNoPermission)
         }
         registration = grants
-        isLoaded = true
+        loaded = true
         onRegister()
         if grants == .needsApproval { throw CocoaError(.featureUnsupported) }
     }
@@ -161,7 +169,7 @@ struct AppModelTests {
         relaunched.stop()
         #expect(harness.engine.registered == 1)
 
-        harness.engine.isLoaded = false
+        harness.engine.loaded = false
         let upgraded = try harness.model()
         defer { upgraded.stop() }
         await upgraded.start()
@@ -174,7 +182,7 @@ struct AppModelTests {
         try harness.writeConfig()
         harness.defaults.set(true, forKey: "runInBackground")
         harness.engine.registration = .on
-        harness.engine.isLoaded = false
+        harness.engine.loaded = false
         harness.engine.refuses = refuses
         return try harness.model()
     }
@@ -185,7 +193,7 @@ struct AppModelTests {
         defer { model.stop() }
         await model.start()
         #expect(model.phase == .starting)
-        try await until { harness.engine.isLoaded && harness.engine.registration == .on }
+        try await until { harness.engine.loaded && harness.engine.registration == .on }
         #expect(harness.engine.registered == 3)
         try await Task.sleep(for: .milliseconds(120))
         #expect(harness.engine.registered == 3)
@@ -197,7 +205,7 @@ struct AppModelTests {
         defer { model.stop() }
         harness.engine.refusesUnregister = true
         await model.start()
-        try await until { harness.engine.isLoaded }
+        try await until { harness.engine.loaded }
         #expect(harness.engine.registered == 3)
     }
 
@@ -212,10 +220,31 @@ struct AppModelTests {
         await model.start()
         try await until { model.phase.isRunning }
         #expect(harness.engine.registered == 0)
-        harness.engine.isLoaded = false
+        harness.engine.loaded = false
         server.stop()
-        try await until { harness.engine.isLoaded }
+        try await until { harness.engine.loaded }
         #expect(harness.engine.registered == 1)
+    }
+
+    @Test func staysOffWhenTurnedOffWhileLookingForTheEngine() async throws {
+        let harness = try Harness()
+        try harness.writeConfig()
+        harness.defaults.set(true, forKey: "runInBackground")
+        harness.engine.registration = .on
+        let model = try harness.model()
+        defer { model.stop() }
+        await model.start()
+        harness.engine.loaded = false
+        var looked = false
+        harness.engine.onLook = { [engine = harness.engine] in
+            engine.onLook = {}
+            await model.turnOff()
+            looked = true
+        }
+        try await until { looked }
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(harness.engine.registered == 0)
+        #expect(model.phase == .off)
     }
 
     @Test func saysWhatIsWrongWithTheConfig() async throws {
@@ -243,7 +272,7 @@ struct AppModelTests {
         #expect(MenuModel(phase: model.phase, registration: model.registration).primary == .tryAgain)
 
         harness.engine.refuses = 0
-        try await until { harness.engine.isLoaded }
+        try await until { harness.engine.loaded }
         try await until { !model.setup.canTryAgain }
     }
 

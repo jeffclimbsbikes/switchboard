@@ -68,7 +68,7 @@ public final class AppModel {
         await loadPaths()
         refreshRegistration()
         // An upgrade removes the background item; put it back if the person had it on.
-        if paths?.configExists == true, environment.defaults.bool(forKey: Self.wantsEngine), await isMissing() {
+        if paths?.configExists == true, await isMissing() {
             if registration == .on { try? await environment.engine.unregister() }
             register()
         }
@@ -226,12 +226,14 @@ public final class AppModel {
         if registration == .needsApproval { refusal = nil }
     }
 
-    /// Whether launchd still lacks the engine, for another reason than waiting for the person's approval.
+    /// Whether launchd lacks an engine the person wants on, for another reason than waiting for their approval.
     private func isMissing() async -> Bool {
         let loaded = await environment.engine.isLoaded
         guard !Task.isCancelled else { return false }
         refreshRegistration()
-        let missing = registration != .needsApproval && !(registration == .on && loaded)
+        // Looked up last: the person may have turned it off while launchd answered.
+        let wanted = environment.defaults.bool(forKey: Self.wantsEngine)
+        let missing = wanted && registration != .needsApproval && !(registration == .on && loaded)
         if !missing, refusal != nil {
             forgetOverdue()
             monitor?.nudge()

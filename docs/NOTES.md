@@ -381,7 +381,7 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   was replaced: `register()` says "Operation not permitted", the log of `backgroundtaskmanagementd` "invalid record
   generation" (seen on macOS 27.3.1, 0.25 s after the app opened). So the app asks until launchd has the engine, and
   after 30 s says what macOS said. `test-cask.sh` looks for a running engine after each step. Homebrew reopens an app it quit only
-  on an upgrade, not on a reinstall, so `postflight` opens it with `--installed`, which keeps the second opening from
+  on an upgrade, not on a reinstall, so the cask opens it with `--installed`, which keeps the second opening from
   showing a window.
 - Windows take their size with `.intrinsicContentSize`. With `.preferredContentSize` the grouped Form in Settings and
   its window resized each other until AppKit ended the app. Drawing views to images did not show it, so

@@ -30,8 +30,8 @@ mkdir -p "$casks"
 # The cask as it ships, but of this version and from this file, and without the question macOS asks about downloads.
 cask() {
   "$here/render.sh" cask "$1" "$(shasum -a 256 "$2" | cut -d' ' -f1)" | sed -E "s|^  url .*|  url \"file://$2\"|
-s|^  postflight do|&\\
-    system_command \"/usr/bin/xattr\", args: [\"-dr\", \"com.apple.quarantine\", \"#{appdir}/Switchboard.app\"]|" \
+s|^  postflight_steps do|&\\
+    run \"/usr/bin/xattr\", args: [\"-dr\", \"com.apple.quarantine\", \"{{appdir}}/Switchboard.app\"]|" \
     > "$casks/switchboard.rb"
   grep -q com.apple.quarantine "$casks/switchboard.rb"
 }
