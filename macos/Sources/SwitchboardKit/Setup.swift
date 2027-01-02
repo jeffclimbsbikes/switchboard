@@ -32,7 +32,8 @@ public struct SetupModel: Equatable, Sendable {
     public var warnings: [String]
     public var backgroundNote: String?
     public private(set) var canTryAgain = false
-    public var startProblem: String? { canTryAgain ? backgroundNote : nil }
+    public private(set) var canOpenConfig = false
+    public var startProblem: String? { canTryAgain || canOpenConfig ? backgroundNote : nil }
     public var access: DiskAccess
     public var complete: Bool
 
@@ -64,6 +65,10 @@ public struct SetupModel: Equatable, Sendable {
             background = .attention
             backgroundNote = refusal.text
             canTryAgain = true
+        } else if case .badConfig(let problem) = facts.phase {
+            background = .attention
+            backgroundNote = MenuModel.configText(problem)
+            canOpenConfig = true
         } else if facts.phase == .starting {
             background = .current
             backgroundNote = "Starting…"

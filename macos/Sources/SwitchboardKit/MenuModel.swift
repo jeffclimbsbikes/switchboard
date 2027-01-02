@@ -18,6 +18,8 @@ public enum EnginePhase: Equatable, Sendable {
     case starting
     case notResponding
     case refused(StartRefusal)
+    /// The engine does not take its config file, and says why.
+    case badConfig(String)
     case unavailable(String)
     case running(EngineStatus)
 
@@ -27,9 +29,10 @@ public enum EnginePhase: Equatable, Sendable {
         public var status: EngineStatus?
         public var overdue: Bool
         public var refusal: StartRefusal?
+        public var configProblem: String?
         public var failure: String?
-        public init(configExists: Bool, registration: Registration, status: EngineStatus? = nil, overdue: Bool = false, refusal: StartRefusal? = nil, failure: String? = nil) {
-            (self.configExists, self.registration, self.status, self.overdue, self.refusal, self.failure) = (configExists, registration, status, overdue, refusal, failure)
+        public init(configExists: Bool, registration: Registration, status: EngineStatus? = nil, overdue: Bool = false, refusal: StartRefusal? = nil, configProblem: String? = nil, failure: String? = nil) {
+            (self.configExists, self.registration, self.status, self.overdue, self.refusal, self.configProblem, self.failure) = (configExists, registration, status, overdue, refusal, configProblem, failure)
         }
     }
 
@@ -52,14 +55,16 @@ public enum EnginePhase: Equatable, Sendable {
         switch facts.registration {
         case .needsApproval: return .needsApproval
         case .off: return .off
-        case .on: return facts.overdue ? .notResponding : .starting
+        case .on:
+            if !facts.overdue { return .starting }
+            return facts.configProblem.map(EnginePhase.badConfig) ?? .notResponding
         }
     }
 }
 
 public struct MenuModel: Equatable, Sendable {
     public enum Tone: Equatable, Sendable { case good, busy, attention, off }
-    public enum Primary: Equatable, Sendable { case setUp, turnOn, loginItems, tryAgain, showLogs }
+    public enum Primary: Equatable, Sendable { case setUp, turnOn, loginItems, tryAgain, openConfig, showLogs }
 
     public struct Row: Equatable, Identifiable, Sendable {
         public var id: String
@@ -108,6 +113,8 @@ public struct MenuModel: Equatable, Sendable {
             (headline, tone, summary, primary) = ("not responding", .attention, "The engine has not come up. The log may say why.", .showLogs)
         case .refused(let refusal):
             (headline, tone, summary, primary) = ("not started", .attention, refusal.text, .tryAgain)
+        case .badConfig(let problem):
+            (headline, tone, summary, primary) = ("can’t start", .attention, Self.configText(problem), .openConfig)
         case .unavailable(let reason):
             (headline, tone, summary, primary) = ("can’t connect", .attention, reason, .showLogs)
         case .running(let status):
@@ -142,6 +149,10 @@ public struct MenuModel: Equatable, Sendable {
         if updating, phase == .starting || phase.isRunning {
             (headline, tone, notice, canRestart) = ("updating", .busy, Self.updatingNotice, false)
         }
+    }
+
+    static func configText(_ problem: String) -> String {
+        "The engine can’t read its config file. Once you correct it, the engine starts by itself.\n\(problem)"
     }
 
     static func summary(_ counts: EngineStatus.Counts) -> String {

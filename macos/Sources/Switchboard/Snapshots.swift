@@ -232,6 +232,7 @@ enum Snapshots {
             ("not-set-up", .notSetUp, false),
             ("not-responding", .notResponding, false),
             ("refused", .refused(StartRefusal(reason: "The operation couldn’t be completed. Operation not permitted")), false),
+            ("bad-config", .badConfig("invalid switchboard config:\n  peers: [[peers]] is gone: remove it and add each machine with `switchboard add <address>`"), false),
             ("updating", .running(.init(state: .finishing, counts: .init(working: 1), sessions: [few[1]])), true),
             ("conflict", .running(.init(counts: .init(working: 1), sessions: [few[1]], service: false)), false),
         ]

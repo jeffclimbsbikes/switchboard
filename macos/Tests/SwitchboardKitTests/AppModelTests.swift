@@ -24,7 +24,12 @@ private final class FakeItem: BackgroundItem {
         if grants == .needsApproval { throw CocoaError(.featureUnsupported) }
     }
 
-    func unregister() async throws { registration = .off }
+    var refusesUnregister = false
+
+    func unregister() async throws {
+        if refusesUnregister { throw CocoaError(.fileWriteNoPermission) }
+        registration = .off
+    }
 }
 
 @MainActor
@@ -184,6 +189,47 @@ struct AppModelTests {
         #expect(harness.engine.registered == 3)
         try await Task.sleep(for: .milliseconds(120))
         #expect(harness.engine.registered == 3)
+    }
+
+    @Test func asksAgainAlsoWhenMacOSWillNotLetGoOfTheOldOne() async throws {
+        let harness = try Harness()
+        let model = try replaced(harness, refuses: 2)
+        defer { model.stop() }
+        harness.engine.refusesUnregister = true
+        await model.start()
+        try await until { harness.engine.isLoaded }
+        #expect(harness.engine.registered == 3)
+    }
+
+    @Test func putsBackAnEngineThatLaunchdLosesWhileTheAppIsOpen() async throws {
+        let harness = try Harness()
+        try harness.writeConfig()
+        harness.defaults.set(true, forKey: "runInBackground")
+        harness.engine.registration = .on
+        let server = TestServer(path: harness.socket, handler: Fixture.engine)
+        let model = try harness.model()
+        defer { model.stop() }
+        await model.start()
+        try await until { model.phase.isRunning }
+        #expect(harness.engine.registered == 0)
+        harness.engine.isLoaded = false
+        server.stop()
+        try await until { harness.engine.isLoaded }
+        #expect(harness.engine.registered == 1)
+    }
+
+    @Test func saysWhatIsWrongWithTheConfig() async throws {
+        let harness = try Harness()
+        try harness.writeConfig()
+        try harness.scratch.write("bad-config", "")
+        harness.engine.registration = .on
+        let model = try harness.model()
+        defer { model.stop() }
+        await model.start()
+        try await until { model.phase == .badConfig("invalid switchboard config:\n  listne: not known") }
+        #expect(MenuModel(phase: model.phase, registration: .on).primary == .openConfig)
+        #expect(model.setup.canOpenConfig)
+        #expect(harness.engine.registered == 0)
     }
 
     @Test func saysWhatMacOSSaidAndKeepsTrying() async throws {

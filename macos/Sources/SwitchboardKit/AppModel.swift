@@ -41,6 +41,7 @@ public final class AppModel {
     @ObservationIgnored private var overdueTimer: Task<Void, Never>?
     @ObservationIgnored private var registering: Task<Void, Never>?
     @ObservationIgnored private var refusal: StartRefusal?
+    @ObservationIgnored private var configProblem: String?
     @ObservationIgnored private var menuClock: Task<Void, Never>?
     @ObservationIgnored private var monitor: EventMonitor?
     @ObservationIgnored private var restartedFor: Set<String> = []
@@ -67,12 +68,9 @@ public final class AppModel {
         await loadPaths()
         refreshRegistration()
         // An upgrade removes the background item; put it back if the person had it on.
-        if paths?.configExists == true, environment.defaults.bool(forKey: Self.wantsEngine) {
-            if registration == .on, await !environment.engine.isLoaded {
-                try? await environment.engine.unregister()
-                refreshRegistration()
-            }
-            if registration == .off { register() }
+        if paths?.configExists == true, environment.defaults.bool(forKey: Self.wantsEngine), await isMissing() {
+            if registration == .on { try? await environment.engine.unregister() }
+            register()
         }
         if let paths, let status = try? await ControlClient(socket: paths.socket).status() {
             apply(status)
@@ -107,6 +105,7 @@ public final class AppModel {
         refreshRegistration()
         if status == nil { monitor?.nudge() }
         update()
+        if overdue { await findOutWhy() }
         await loadChecks()
     }
 
@@ -297,6 +296,18 @@ public final class AppModel {
         overdue = false
         overdueTimer?.cancel()
         overdueTimer = nil
+        configProblem = nil
+    }
+
+    /// The engine should have answered by now: launchd may have lost it while this app was open, or the engine may
+    /// not take its config file.
+    private func findOutWhy() async {
+        guard status == nil, refusal == nil, registration == .on else { return }
+        if await isMissing() { return register() }
+        let problem = await environment.cli.configProblem()
+        guard status == nil, overdue else { return }
+        configProblem = problem
+        update()
     }
 
     private func wentDown() {
@@ -310,6 +321,7 @@ public final class AppModel {
                 self?.overdue = true
                 self?.updating = false
                 self?.update()
+                await self?.findOutWhy()
             }
         }
         update()
@@ -322,6 +334,7 @@ public final class AppModel {
             status: status,
             overdue: overdue,
             refusal: refusal,
+            configProblem: configProblem,
             failure: paths == nil ? cliFailure : nil
         ))
         if next != phase { phase = next }

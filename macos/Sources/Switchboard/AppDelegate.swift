@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: AppModel
     private let windowState = WindowState()
     private let log: URL
+    private let started = ContinuousClock.now
     private var setupWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var dashboardWindow: NSWindow?
@@ -71,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #if DEBUG
         if Snapshots.openWindowsIfAsked() { return }
         #endif
+        if isOnReadOnlyVolume { return askToMove() }
         Task {
             await model.start()
             if model.needsSetup { showSetup() }
@@ -78,8 +80,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if model.needsSetup { showSetup() } else { showDashboard() }
+        if model.needsSetup { showSetup() } else if !isFreshFromHomebrew { showDashboard() }
         return false
+    }
+
+    /// The cask opens the app, and after an upgrade Homebrew does it once more: not a person asking for a window.
+    private var isFreshFromHomebrew: Bool {
+        CommandLine.arguments.contains("--installed") && started.duration(to: .now) < .seconds(5)
+    }
+
+    /// The disk image, or the read-only copy macOS runs a downloaded app from. An engine registered from there is
+    /// gone once the image is ejected.
+    private var isOnReadOnlyVolume: Bool {
+        (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+    }
+
+    private func askToMove() {
+        let alert = NSAlert()
+        alert.messageText = "Move Switchboard to your Applications folder"
+        alert.informativeText = "Drag it there from the disk image, then open it from Applications. Run from here, it would stop working once the image is ejected."
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate()
+        alert.runModal()
+        NSApp.terminate(nil)
     }
 
     func showSetup() {
@@ -101,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .setUp: showSetup()
         case .turnOn, .tryAgain: model.turnOn()
         case .loginItems: SMAppService.openSystemSettingsLoginItems()
+        case .openConfig: openConfig()
         case .showLogs: showLogs()
         }
     }
@@ -248,6 +272,7 @@ private struct SetupRoot: View {
                 restart: { Task { await model.restart() } },
                 checkAgain: { Task { await model.refresh() } },
                 showLogs: controller.showLogs,
+                openConfig: controller.openConfig,
                 controlAnother: controller.showAddMachine,
                 beControlled: { controller.showControlMe(invite: true) },
                 done: controller.closeSetup

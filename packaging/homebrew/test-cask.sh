@@ -27,17 +27,16 @@ brew tap-new --no-git local/test >/dev/null
 casks=$(brew --repository local/test)/Casks
 mkdir -p "$casks"
 
-# The cask as it ships, but of this version and from this file.
+# The cask as it ships, but of this version and from this file, and without the question macOS asks about downloads.
 cask() {
-  "$here/render.sh" cask "$1" "$(shasum -a 256 "$2" | cut -d' ' -f1)" | sed -E "s|^  url .*|  url \"file://$2\"|" \
+  "$here/render.sh" cask "$1" "$(shasum -a 256 "$2" | cut -d' ' -f1)" | sed -E "s|^  url .*|  url \"file://$2\"|
+s|^  postflight do|&\\
+    system_command \"/usr/bin/xattr\", args: [\"-dr\", \"com.apple.quarantine\", \"#{appdir}/Switchboard.app\"]|" \
     > "$casks/switchboard.rb"
+  grep -q com.apple.quarantine "$casks/switchboard.rb"
 }
-# macOS would ask the person first.
-start() {
-  xattr -dr com.apple.quarantine /Applications/Switchboard.app
-  open /Applications/Switchboard.app
-}
-app() { pgrep -f '^/Applications/Switchboard.app/Contents/MacOS/Switchboard$' || true; }
+# Homebrew opens it; nobody here does.
+app() { pgrep -f '^/Applications/Switchboard.app/Contents/MacOS/Switchboard( |$)' || true; }
 opened() {
   for _ in $(seq 30); do
     now=$(app)
@@ -91,22 +90,28 @@ defaults write io.github.jeffclimbsbikes.switchboard runInBackground -bool true
 
 cask 9.0.0 "$first"
 brew install --cask local/test/switchboard
-start
 opened install
 engine install
 /opt/homebrew/bin/switchboard --version
 cask 9.0.0 "$new"
 brew reinstall --cask local/test/switchboard
-start
 opened reinstall
 engine reinstall
-# After an upgrade Homebrew opens it again itself.
+# As when the person quit the app: the engine goes on, and comes back all the same.
+osascript -e 'quit app id "io.github.jeffclimbsbikes.switchboard"'
 cask 9.0.1 "$new"
 brew upgrade --cask local/test/switchboard
 opened upgrade
 engine upgrade
+launchctl bootout "gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine"
+engine "launchd lost it while the app was open"
 brew uninstall --cask local/test/switchboard
 sleep 2
+if launchctl print "gui/$(id -u)/io.github.jeffclimbsbikes.switchboard.engine" >/dev/null 2>&1 ||
+  pgrep -fl '^switchboard serve --service'; then
+  echo "test-cask.sh: the engine is still there after uninstall" >&2
+  exit 1
+fi
 [ -z "$(app)" ] && [ ! -e /Applications/Switchboard.app ] || { echo "test-cask.sh: still there after uninstall" >&2; exit 1; }
 echo "ok: gone after uninstall"
 brew untap local/test >/dev/null

@@ -115,6 +115,7 @@ struct DashboardView: View {
         case .turnOn: "Switchboard is off"
         case .loginItems: "Switchboard needs your approval"
         case .tryAgain: "The engine has not started"
+        case .openConfig: "The engine can’t start"
         case .showLogs: "The engine is not answering"
         case nil: "Waiting for the engine…"
         }
@@ -141,6 +142,7 @@ extension MenuModel.Primary {
         case .turnOn: "Turn On"
         case .loginItems: "Open Login Items…"
         case .tryAgain: "Try Again"
+        case .openConfig: "Open Config File"
         case .showLogs: "Show Logs"
         }
     }

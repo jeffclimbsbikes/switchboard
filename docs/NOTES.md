@@ -380,8 +380,9 @@ claude.ai voice mode can use custom connector tools was an open question then (`
   checks launchd itself (`launchctl print`) and registers the engine again. macOS can refuse that right after the app
   was replaced: `register()` says "Operation not permitted", the log of `backgroundtaskmanagementd` "invalid record
   generation" (seen on macOS 27.3.1, 0.25 s after the app opened). So the app asks until launchd has the engine, and
-  after 30 s says what macOS said. `test-cask.sh` looks for a running engine after each step. Homebrew reopens an app it quit, so the
-  cask opens a closed one first; opening it from `postflight` as well made the app show Settings after each upgrade.
+  after 30 s says what macOS said. `test-cask.sh` looks for a running engine after each step. Homebrew reopens an app it quit only
+  on an upgrade, not on a reinstall, so `postflight` opens it with `--installed`, which keeps the second opening from
+  showing a window.
 - Windows take their size with `.intrinsicContentSize`. With `.preferredContentSize` the grouped Form in Settings and
   its window resized each other until AppKit ended the app. Drawing views to images did not show it, so
   `Switchboard --windows` (debug builds, run in CI) opens every window for real.

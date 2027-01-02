@@ -11,6 +11,7 @@ struct SetupActions {
     var restart: () -> Void = {}
     var checkAgain: () -> Void = {}
     var showLogs: () -> Void = {}
+    var openConfig: () -> Void = {}
     var controlAnother: () -> Void = {}
     var beControlled: () -> Void = {}
     var done: () -> Void = {}
@@ -167,6 +168,8 @@ struct SetupView: View {
         } else if model.background == .attention {
             if model.canTryAgain {
                 Button("Try Again", action: actions.turnOn)
+            } else if model.canOpenConfig {
+                Button("Open Config File", action: actions.openConfig)
             } else if model.backgroundNote == MenuModel.conflictNotice {
                 Button("Show Logs", action: actions.showLogs)
             } else if model.backgroundNote?.contains("Login Items") == true {
