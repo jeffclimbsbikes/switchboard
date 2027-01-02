@@ -13,6 +13,10 @@ pub enum Manager {
         /// A unit for this program and config is already there.
         unit_current: bool,
         enabled: bool,
+        /// A unit `brew services` made is switched on or running; the value is its process, or 0.
+        brew: Option<u32>,
+        /// What is switched on runs this config's state directory, not another one's.
+        ours: bool,
         lingering: bool,
     },
     /// The Mac app registers the engine itself; a second launch agent would fight it.
@@ -24,6 +28,8 @@ pub enum Manager {
 pub struct Engine {
     pub pid: u32,
     pub service: bool,
+    /// It answers in a way this program cannot read: an older one.
+    pub old: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +53,7 @@ pub struct Present {
 impl Present {
     pub fn service_on(&self) -> bool {
         match &self.manager {
-            Manager::Systemd { enabled, .. } => *enabled,
+            Manager::Systemd { enabled, brew, .. } => *enabled || brew.is_some(),
             Manager::App(_) => self.engine.as_ref().is_some_and(|e| e.service),
             Manager::None(_) => false,
         }
@@ -72,6 +78,8 @@ pub enum Step {
     Enable,
     Disable,
     Linger,
+    /// Switches off the unit `brew services` made, so that ours takes over.
+    RetireBrew,
     /// Makes the running service read the new config.
     Restart,
     OpenApp(PathBuf),
@@ -131,12 +139,24 @@ pub fn plan(present: &Present, answers: &Answers) -> Vec<Step> {
     // Whether a step here (re)starts the service anyway, so it needs no restart of its own.
     let mut starts = false;
     let mut unit_changes = false;
-    match (&present.manager, answers.service) {
+    // Two are seen to without being asked: this config's service that is switched on and does not answer, and an
+    // old engine under Homebrew's unit, which restarting ours would not replace.
+    let unasked = match (&present.manager, &present.engine) {
+        (Manager::Systemd { ours, .. }, None) => *ours && present.service_on(),
+        (Manager::Systemd { brew, .. }, Some(engine)) => {
+            engine.old && brew.is_some_and(|pid| pid > 0)
+        }
+        _ => false,
+    };
+    let service = answers.service.or(unasked.then_some(true));
+    match (&present.manager, service) {
         (
             Manager::Systemd {
                 unit_current,
                 enabled,
+                brew,
                 lingering,
+                ..
             },
             Some(true),
         ) => {
@@ -144,23 +164,31 @@ pub fn plan(present: &Present, answers: &Answers) -> Vec<Step> {
             if unit_changes {
                 steps.push(Step::WriteUnit);
             }
-            // Also one that is enabled and not running.
-            if !enabled || present.engine.is_none() {
-                steps.push(Step::Enable);
-                starts = true;
-            }
             if answers.linger && !lingering {
                 steps.push(Step::Linger);
             }
+            if brew.is_some() {
+                steps.push(Step::RetireBrew);
+            }
+            // Also one that is enabled and not running.
+            if !enabled || brew.is_some() || present.engine.is_none() {
+                steps.push(Step::Enable);
+                starts = true;
+            }
         }
-        (Manager::Systemd { enabled: true, .. }, Some(false)) => steps.push(Step::Disable),
+        (Manager::Systemd { .. }, Some(false)) if present.service_on() => steps.push(Step::Disable),
         (Manager::App(app), Some(true)) if !present.service_on() => {
             steps.push(Step::OpenApp(app.clone()));
         }
         _ => {}
     }
     let serving = present.engine.as_ref().is_some_and(|e| e.service);
-    if serving && answers.service != Some(false) && !starts && (config_changes || unit_changes) {
+    let old = present.engine.as_ref().is_some_and(|e| e.old);
+    if serving
+        && answers.service != Some(false)
+        && !starts
+        && (config_changes || unit_changes || old)
+    {
         steps.push(Step::Restart);
     }
     let upstream = &present.upstream;
@@ -183,6 +211,8 @@ mod tests {
         Manager::Systemd {
             unit_current,
             enabled,
+            brew: None,
+            ours: true,
             lingering,
         }
     }
@@ -221,6 +251,7 @@ mod tests {
             engine: Some(Engine {
                 pid: 7,
                 service: true,
+                old: false,
             }),
             upstream: UpstreamState::default(),
         }
@@ -236,8 +267,8 @@ mod tests {
             steps[1..],
             [
                 Step::WriteUnit,
-                Step::Enable,
                 Step::Linger,
+                Step::Enable,
                 Step::OpenControl
             ]
         );
@@ -265,9 +296,86 @@ mod tests {
         by_hand.engine = Some(Engine {
             pid: 7,
             service: false,
+            old: false,
         });
         wanted.service = Some(false);
         assert_eq!(plan(&by_hand, &wanted).len(), 1);
+    }
+
+    #[test]
+    fn an_engine_too_old_to_read_is_restarted() {
+        let mut present = set_up();
+        present.engine.as_mut().unwrap().old = true;
+        assert_eq!(plan(&present, &answers()), [Step::Restart]);
+        let mut unasked = answers();
+        unasked.service = None;
+        assert_eq!(plan(&present, &unasked), [Step::Restart]);
+    }
+
+    #[test]
+    fn a_service_that_is_on_and_silent_is_started_without_being_asked() {
+        let mut present = set_up();
+        present.engine = None;
+        let mut unasked = answers();
+        (unasked.service, unasked.linger) = (None, false);
+        assert_eq!(plan(&present, &unasked), [Step::Enable]);
+        present.manager = systemd(true, false, true);
+        assert_eq!(plan(&present, &unasked), []);
+    }
+
+    #[test]
+    fn another_configs_service_is_not_repointed_unasked() {
+        let mut present = set_up();
+        present.engine = None;
+        let Manager::Systemd {
+            ours, unit_current, ..
+        } = &mut present.manager
+        else {
+            unreachable!()
+        };
+        (*ours, *unit_current) = (false, false);
+        let mut unasked = answers();
+        (unasked.service, unasked.linger) = (None, false);
+        assert_eq!(plan(&present, &unasked), []);
+    }
+
+    #[test]
+    fn an_old_engine_under_homebrews_unit_is_taken_over_unasked() {
+        let mut present = set_up();
+        present.manager = Manager::Systemd {
+            unit_current: false,
+            enabled: false,
+            brew: Some(7),
+            ours: true,
+            lingering: true,
+        };
+        present.engine.as_mut().unwrap().old = true;
+        let mut unasked = answers();
+        (unasked.service, unasked.linger) = (None, false);
+        assert_eq!(
+            plan(&present, &unasked),
+            [Step::WriteUnit, Step::RetireBrew, Step::Enable]
+        );
+    }
+
+    #[test]
+    fn a_unit_homebrew_made_is_taken_over() {
+        let mut present = set_up();
+        present.manager = Manager::Systemd {
+            unit_current: false,
+            enabled: false,
+            brew: Some(7),
+            ours: true,
+            lingering: true,
+        };
+        assert!(present.service_on());
+        assert_eq!(
+            plan(&present, &answers()),
+            [Step::WriteUnit, Step::RetireBrew, Step::Enable]
+        );
+        let mut no = answers();
+        no.service = Some(false);
+        assert_eq!(plan(&present, &no), [Step::Disable]);
     }
 
     #[test]

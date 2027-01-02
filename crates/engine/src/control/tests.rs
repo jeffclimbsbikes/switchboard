@@ -181,7 +181,7 @@ async fn a_socket_path_that_would_be_cut_short_is_refused() {
 
 #[tokio::test]
 async fn status_lists_what_needs_you_first_and_counts_every_session() {
-    let rig = Rig::new("");
+    let rig = Rig::new("[http]\nenabled = true");
     let _control = rig.open().await;
     let mut asking = row("asking", SessionState::Waiting, "2026-01-05T09:03:00.000Z");
     asking.pending = Some(PendingRequest::Question {
@@ -255,7 +255,7 @@ async fn status_lists_what_needs_you_first_and_counts_every_session() {
 
 #[tokio::test]
 async fn status_says_who_controls_this_machine_and_who_is_asking() {
-    let rig = Rig::new("public_url = \"http://localhost:9999/\"");
+    let rig = Rig::new("public_url = \"http://localhost:9999/\"\n[http]\nenabled = true");
     let _control = rig.open().await;
     {
         let mut state = rig.links.upstream.lock().unwrap();

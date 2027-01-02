@@ -27,7 +27,8 @@ mini, homeserver. Deployment-specific config belongs in the deployer's own repo.
   `contract.json`, what a client sees.
 - `crates/network-tests/`: several machines and accounts in Docker
   (`test/network/README.md`).
-- `test/`: `door/` (front door with real accounts), `network/`, `fixtures/`
+- `test/`: `door/` (front door with real accounts), `linux-setup/` (`setup` and the
+  service under real systemd), `network/`, `fixtures/`
   (also read by the Swift tests).
 - `macos/`: the menu bar app (`macos/README.md`). It talks to the engine only
   through the control socket (`docs/control-socket.md`) and the command line.
@@ -45,11 +46,13 @@ cargo test                      # includes the black-box suite
 docker compose -p <name> run --rm check && docker compose -p <name> down -v
 make network-test               # ONLY=pairing,door for some of it
 test/door/run.sh
+test/linux-setup/run.sh
 ```
 
 `check` runs format, clippy and tests on Linux, including the full-disk tests
 that need a small mounted disk. Run the network and door tests when linking,
-the front door, setup or recovery changes. Read the real exit code; don't pipe
+the front door, setup or recovery changes, and
+the Linux setup test when `setup`, `stdio` or the unit do. Read the real exit code; don't pipe
 test output through `tail` and trust it.
 
 - **Black-box suite** alone: `cargo build -p switchboard && cargo test -p

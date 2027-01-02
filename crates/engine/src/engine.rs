@@ -328,6 +328,9 @@ impl Engine for Running {
             if let Some(web) = web {
                 let app = crate::http::app(self.pages())?;
                 crate::cli::log(&format!("listening on http://{}", web.local_addr()?));
+                if let Some(warning) = crate::control::checks::open_web_port(&self.config) {
+                    crate::cli::log(&format!("warning: {warning}"));
+                }
                 serving.spawn(crate::http::serve(web, app, self.stop.clone()));
             }
             if let Some(door) = door {

@@ -1,12 +1,18 @@
 [Unit]
 Description=switchboard
 Documentation=https://github.com/jeffclimbsbikes/switchboard
+# Never give up: a full disk or a held lock passes, and whoever fixes it should not have to start this again.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart="%h/.local/bin/switchboard" serve
 Environment=SWITCHBOARD_SERVICE=1
 Restart=always
-RestartSec=10
+# Soon after a requested restart; a crash loop slows down to one start in 15 s. systemd before 254 ignores the
+# last two and keeps to RestartSec.
+RestartSec=2
+RestartSteps=4
+RestartMaxDelaySec=15
 # Longer than the 10 minute drain limit, and only the engine is signalled at first so running turns can finish.
 TimeoutStopSec=660
 KillMode=mixed

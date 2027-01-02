@@ -436,3 +436,22 @@ claude.ai voice mode can use custom connector tools was an open question then (`
 - The system hands it on to every child. The process macOS holds responsible for privacy permissions stays the same
   (compared with and without it).
 - No I/O priority of its own on Linux: without one it follows the nice value (`ioprio_set(2)`).
+
+## Setup on Linux says only what is true (2027-01-01)
+
+- After starting or restarting the service, `setup` waits up to 20 s for a service engine to answer (45 s while
+  systemd still has it running, since a login shell may take 30 s). Otherwise the step failed, with what is wrong with
+  the state directory or config and the unit's last journal lines. Not every system keeps a journal a user can read,
+  hence the direct checks.
+- A status `setup` cannot read is an older engine. It is restarted through systemd, which it need not understand.
+- `stdio` waits, at most 25 s (Claude Code gives a server 30 s to start), for an enabled service instead of taking the state lock in the gap of a restart. It reads the unit's
+  links rather than asking systemd: an MCP client may have no session bus.
+- The unit restarts after 2 s, and from systemd 254 on backs off to 15 s, never further, because systemd does not
+  reset its count after a good start and every later restart would pay for old crashes. No start limit: systemd 245
+  (Ubuntu 20.04) has no backoff, and a limit there would leave a service off after a passing problem.
+- Unless `[http] enabled` says so, the web listener is on only with `auth.login = "cloudflare-access"`. A config
+  without `[http]` and without that sign-in used to serve on `listen`, and has to say so now.
+- A service whose login shell does not answer in 30 s starts with the `PATH` `setup` saw (`login-path` in the state
+  directory), asks again later, and restarts when idle if the shell then names more folders.
+- The Homebrew formula has no `service` block: two units for one engine failed each other. `setup` takes over one
+  `brew services` made.

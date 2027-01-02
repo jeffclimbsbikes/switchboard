@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-use crate::config::{Agent, AgentKind, Config};
+use crate::config::{Agent, AgentKind, Auth, Config};
 use crate::files::{Kind, read_guarded};
 use crate::net::find_on_path;
 use crate::types::DriverKind;
@@ -137,8 +137,18 @@ pub(crate) async fn signed_in(executable: &Path) -> Option<bool> {
     (stored != Some(true)).then_some(false)
 }
 
+pub(crate) fn open_web_port(config: &Config) -> Option<String> {
+    let open = config.http_enabled && !matches!(config.auth, Auth::CloudflareAccess { .. });
+    open.then(|| {
+        format!(
+            "the web port {} is open without sign-in, so every account on this computer can use it; set up [auth], or enabled = false in [http]",
+            config.listen
+        )
+    })
+}
+
 pub fn warnings(config: &Config) -> Vec<String> {
-    config
+    let agents = config
         .agents
         .iter()
         .filter(|a| matches!(a.kind, AgentKind::Claude { .. }) && executable(a).is_none())
@@ -148,8 +158,8 @@ pub fn warnings(config: &Config) -> Vec<String> {
                 a.id,
                 agent_command(a).unwrap_or("claude")
             )
-        })
-        .collect()
+        });
+    open_web_port(config).into_iter().chain(agents).collect()
 }
 
 /// The files whose permissions would get them refused.

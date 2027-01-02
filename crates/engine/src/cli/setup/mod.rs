@@ -11,7 +11,7 @@ pub(crate) mod widgets;
 use std::ffi::OsString;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, ValueEnum};
 use serde_json::json;
@@ -21,16 +21,21 @@ use self::plan::{Answers, Current, Engine, Manager, Present, Step, plan};
 use self::ui::{Stopped, Ui};
 use self::widgets::{Input, Item, Line, Multi, Picked, Select, Tone, clean};
 use crate::config::AgentKind;
-use crate::config::parse::{expand_home, home_dir, is_email, parse};
+use crate::config::parse::{MAX_CONFIG, expand_home, home_dir, is_email, parse};
 use crate::control::client::request;
 use crate::control::status::{EngineState, Status};
 use crate::control::{checks, paths};
+use crate::files::{Kind, read_guarded};
 use crate::link::{Invitation, UpstreamState};
 
 const EXIT_USAGE: u8 = 2;
 const EXIT_STOPPED: u8 = 130;
 const FIRST_PORT: u16 = 8787;
 const LINK_PORT: u16 = 8788;
+/// How long the service gets to answer after it is started; longer while it is still at it.
+const UP_LIMIT: Duration = Duration::from_secs(20);
+const SLOW_UP_LIMIT: Duration = Duration::from_secs(45);
+pub(crate) use service::{config_home, serves};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Tool {
@@ -162,18 +167,43 @@ async fn find_agents() -> Vec<Found> {
     found
 }
 
-async fn status(socket: &Path) -> Option<Status> {
+/// What whoever listens on the control socket says of itself.
+struct Seen {
+    pid: u32,
+    service: bool,
+    finishing: bool,
+    /// `None` when this program cannot read it: an older engine answers.
+    status: Option<Status>,
+}
+
+async fn probe(socket: &Path) -> Option<Seen> {
     let limit = Duration::from_secs(5);
     let reply = request(socket, "GET", "/v1/status", None, limit).await;
-    reply.ok().flatten()?.read().ok()
+    let reply = reply.ok().flatten()?;
+    let said: serde_json::Value = serde_json::from_slice(&reply.body).unwrap_or_default();
+    let status: Option<Status> = reply.read().ok();
+    Some(Seen {
+        pid: said["pid"]
+            .as_u64()
+            .and_then(|p| p.try_into().ok())
+            .unwrap_or(0),
+        service: said["service"].as_bool().unwrap_or(true),
+        finishing: said["state"] == "finishing",
+        status,
+    })
 }
 
 async fn look(path: &Path) -> Result<Host, String> {
     let home = home_dir();
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => Some(text),
+    // Read as the engine will, which refuses a file that others can change.
+    let text = match std::fs::metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+        _ => Some(read_guarded(path, Kind::Config, MAX_CONFIG).map_err(|e| {
+            format!(
+                "{} has to be fixed first; setup changes nothing in it.\n{e:#}",
+                path.display()
+            )
+        })?),
     };
     let config = text.as_deref().map(parse).transpose().map_err(|e| {
         format!(
@@ -183,9 +213,10 @@ async fn look(path: &Path) -> Result<Host, String> {
     })?;
     let socket = paths::resolve(path).socket;
     let program = service::program().map_err(|e| format!("cannot find this program: {e}"))?;
-    let engine = status(&socket).await.map(|s| Engine {
+    let engine = probe(&socket).await.map(|s| Engine {
         pid: s.pid,
         service: s.service,
+        old: s.status.is_none(),
     });
     let upstream = match &engine {
         Some(_) => pairing::api(&socket, "GET", "/v1/upstream", None)
@@ -246,6 +277,39 @@ impl Host {
             Ok(path)
         } else {
             Err(format!("{} is not a folder.", self.tilde(&path)))
+        }
+    }
+
+    fn state_dir(&self) -> &Path {
+        self.socket.parent().unwrap_or(&self.home)
+    }
+
+    /// Whether to offer running in the background: on a first run, and after a yes, which left a saved `PATH`.
+    /// A set-up computer with the service off and nothing saved keeps its no.
+    fn offers_service(&self) -> bool {
+        self.present.config.is_none() || crate::net::saved_path(self.state_dir()).is_some()
+    }
+
+    /// Keeps what a later run, or the service, has to know and cannot ask. Nothing depends on it enough to
+    /// stop for, and what is wrong with the directory shows when the service does not start.
+    fn remember(&self, answers: &Answers) {
+        let wanted = match answers.service {
+            Some(yes) => yes,
+            None => self.present.service_on(),
+        };
+        if answers.service.is_none() && !wanted {
+            return;
+        }
+        let dir = self.state_dir();
+        if crate::files::private_directory(dir).is_err() {
+            return;
+        }
+        if wanted {
+            if let Some(path) = std::env::var_os("PATH").and_then(|p| p.into_string().ok()) {
+                let _ = crate::net::save_path(dir, &path);
+            }
+        } else {
+            crate::net::forget_path(dir);
         }
     }
 
@@ -538,7 +602,8 @@ async fn ask(ui: &Ui, host: &Host, args: &Args) -> anyhow::Result<Answers> {
         manager => {
             let app = matches!(manager, Manager::App(_));
             if service.is_none() {
-                let at = usize::from(present.config.is_some() && !app && !present.service_on());
+                // A step that failed must not turn a yes into a no.
+                let at = usize::from(!app && !present.service_on() && !host.offers_service());
                 let question = if app {
                     Select::new(
                         "Run it in the background with the Switchboard app?",
@@ -690,6 +755,12 @@ fn describe(host: &Host, step: &Step) -> String {
         Step::Enable => "Start switchboard now and at every boot".into(),
         Step::Disable => "Stop switchboard and no longer start it".into(),
         Step::Linger => "Keep it running while you are logged out".into(),
+        Step::RetireBrew => {
+            "Switch off the service `brew services` made; switchboard's own takes over".into()
+        }
+        Step::Restart if host.present.engine.as_ref().is_some_and(|e| e.old) => {
+            "Restart switchboard: the one running is older than this program".into()
+        }
         Step::Restart => "Restart switchboard once running turns are done".into(),
         Step::OpenApp(_) => "Open the Switchboard app".into(),
         Step::OpenControl => "Show a code for another switchboard".into(),
@@ -755,23 +826,48 @@ async fn apply(host: &Host, step: &Step) -> Result<Option<String>, String> {
             Ok(None)
         }
         Step::Enable => {
-            let unit = service::unit_name().await;
-            service::systemctl(&["enable", unit]).await?;
-            service::systemctl(&["start", "--no-block", unit]).await?;
+            service::systemctl(&["enable", service::UNIT]).await?;
+            // One that gave up would refuse to start.
+            let _ = service::systemctl(&["reset-failed", service::UNIT]).await;
+            service::systemctl(&["start", "--no-block", service::UNIT]).await?;
             Ok(None)
         }
         Step::Disable => {
-            let unit = service::unit_name().await;
-            service::systemctl(&["disable", unit]).await?;
-            // Waiting would last as long as the turns it lets finish.
-            service::systemctl(&["stop", "--no-block", unit]).await?;
+            if let Manager::Systemd { enabled, brew, .. } = &host.present.manager {
+                if *enabled {
+                    stop_unit(service::UNIT).await?;
+                }
+                if brew.is_some() {
+                    stop_unit(service::BREW_UNIT).await?;
+                }
+            }
             Ok(None)
         }
-        // Not fatal: some systems want an administrator for it.
-        Step::Linger => Ok(service::run("loginctl", &["enable-linger"])
-            .await
-            .err()
-            .map(|e| format!("{e}. Ask an administrator for: sudo loginctl enable-linger $USER"))),
+        Step::RetireBrew => {
+            stop_unit(service::BREW_UNIT).await?;
+            Ok(None)
+        }
+        // The caller goes on with the rest, and exits 1.
+        Step::Linger => {
+            let account = crate::net::account().map_or_else(|| "$USER".into(), |a| a.name);
+            service::run("loginctl", &["enable-linger"])
+                .await
+                .map(|_| None)
+                .map_err(|e| {
+                    format!(
+                        "{e}\nIt stops when you log out. Ask an administrator for: sudo loginctl enable-linger {account}"
+                    )
+                })
+        }
+        // An older engine may not know how it is asked; systemd lets its turns finish just the same.
+        Step::Restart
+            if matches!(host.present.manager, Manager::Systemd { .. })
+                && host.present.engine.as_ref().is_some_and(|e| e.old) =>
+        {
+            service::systemctl(&["daemon-reload"]).await?;
+            service::systemctl(&["restart", "--no-block", service::UNIT]).await?;
+            Ok(None)
+        }
         Step::Restart => engine("POST", "/v1/restart").await,
         Step::OpenApp(app) => {
             let app = app.to_str().ok_or("the app's path is not UTF-8")?;
@@ -789,11 +885,126 @@ async fn apply(host: &Host, step: &Step) -> Result<Option<String>, String> {
     }
 }
 
+async fn stop_unit(unit: &str) -> Result<(), String> {
+    service::systemctl(&["disable", unit]).await?;
+    // Waiting would last as long as the turns it lets finish.
+    service::systemctl(&["stop", "--no-block", unit]).await?;
+    Ok(())
+}
+
+/// The process a step replaces, which therefore does not count as the service answering.
+fn replaced_by(host: &Host, step: &Step) -> Option<u32> {
+    match (step, &host.present.manager) {
+        (Step::Restart, _) => host.present.engine.as_ref().map(|e| e.pid),
+        (Step::Enable, Manager::Systemd { brew, .. }) => brew.filter(|pid| *pid > 0),
+        _ => None,
+    }
+}
+
+/// Whether the service answers after `step` started it. `Err` says why not, as far as that can be told.
+async fn came_up(host: &Host, step: &Step, since: u64) -> Result<Option<String>, String> {
+    let old = replaced_by(host, step);
+    let systemd = matches!(host.present.manager, Manager::Systemd { .. });
+    let began = tokio::time::Instant::now();
+    // The time to come up counts from when the old one stops answering.
+    let mut gone = None;
+    let seen = loop {
+        let seen = probe(&host.socket).await;
+        if seen.as_ref().is_some_and(|s| {
+            s.service
+                && Some(s.pid) != old
+                && s.status
+                    .as_ref()
+                    .is_some_and(|s| s.state == EngineState::Running)
+        }) {
+            return Ok(None);
+        }
+        if seen.as_ref().is_some_and(|s| Some(s.pid) == old) {
+            // Still there this late, it is finishing its turns, or was never told.
+            if began.elapsed() >= UP_LIMIT {
+                break seen;
+            }
+            gone = None;
+        } else {
+            let waited = gone.get_or_insert_with(tokio::time::Instant::now).elapsed();
+            // Without systemd there is nothing to ask whether it is still starting.
+            if waited >= SLOW_UP_LIMIT
+                || waited >= UP_LIMIT && systemd && !service::is_active().await
+            {
+                break seen;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    };
+    // The old one is letting its turns finish, which may take minutes.
+    if seen
+        .as_ref()
+        .is_some_and(|s| s.finishing && Some(s.pid) == old)
+    {
+        return Ok(Some(
+            "The new one takes over once running turns are done; then check with: switchboard status"
+                .into(),
+        ));
+    }
+    Err(why_not(host, seen, since).await)
+}
+
+async fn why_not(host: &Host, seen: Option<Seen>, since: u64) -> String {
+    let mut why = vec!["switchboard did not start answering.".to_owned()];
+    match seen {
+        Some(s) if !s.service => why.push(
+            "A `switchboard serve` started by hand is running. Stop it, then run `switchboard setup` again.".into(),
+        ),
+        Some(s) if s.status.is_none() => why.push("An older engine still answers.".into()),
+        _ => {}
+    }
+    match crate::cli::serve::claim_state(host.state_dir()) {
+        Err(e @ crate::cli::serve::ClaimError::Failed { .. }) => why.push(e.to_string()),
+        Err(e) => why.push(format!("Something else holds it: {e}")),
+        Ok(_) => {}
+    }
+    if let Err(e) = crate::config::parse::load(&host.path) {
+        why.push(format!("{e:#}"));
+    }
+    // A socket's path has a limit of about a hundred bytes.
+    if host.socket.as_os_str().len() > 100 {
+        why.push(format!(
+            "{} is too long for a socket: set a shorter state_dir.",
+            host.socket.display()
+        ));
+    }
+    if matches!(host.present.manager, Manager::Systemd { .. }) {
+        let lines = service::journal(since).await;
+        if !lines.is_empty() {
+            why.push("Its last lines in the journal:".into());
+            why.extend(lines.into_iter().map(|l| format!("  {l}")));
+        }
+        why.push("More: journalctl --user -u switchboard".into());
+    }
+    why.join("\n")
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |t| t.as_secs())
+}
+
+/// What was asked for and cannot be done here at all.
+fn unmet(host: &Host, answers: &Answers) -> Option<String> {
+    match host.present.manager {
+        Manager::None(why) if answers.service == Some(true) => {
+            Some(format!("Not running in the background: {why}"))
+        }
+        _ => None,
+    }
+}
+
 /// Waits for an engine that answers and is not the one that was told to restart.
 async fn engine_up(socket: &Path, old: Option<u32>, limit: Duration) -> bool {
     let end = tokio::time::Instant::now() + limit;
     loop {
-        if let Some(status) = status(socket).await
+        if let Some(status) = probe(socket).await.and_then(|s| s.status)
             && status.state == EngineState::Running
             && Some(status.pid) != old
         {
@@ -972,7 +1183,9 @@ async fn guided(ui: &Ui, path: &Path, args: &Args, applied: &mut usize) -> anyho
     let mut steps = plan(&host.present, &answers);
     place_ports(&mut steps, &host);
     let mut outcome = Outcome::default();
+    let mut failed = false;
     if steps.is_empty() {
+        host.remember(&answers);
         ui.blank();
         ui.done("Nothing to change.", "");
     } else {
@@ -985,12 +1198,20 @@ async fn guided(ui: &Ui, path: &Path, args: &Args, applied: &mut usize) -> anyho
             }
         }
         ui.blank();
+        host.remember(&answers);
+        const AGAIN: &str = "What has a tick is done. Run `switchboard setup` again to finish.";
         for step in steps.iter().filter(|s| **s != Step::OpenControl) {
             if ui.stopped() {
                 return Err(Stopped.into());
             }
             let what = describe(&host, step);
-            match apply(&host, step).await {
+            let since = now();
+            let mut done = apply(&host, step).await;
+            if done.is_ok() && matches!(step, Step::Enable | Step::Restart) {
+                let waiting = came_up(&host, step, since);
+                done = ui.spin("Waiting for switchboard to run", waiting).await?;
+            }
+            match done {
                 Ok(note) => {
                     ui.done(&what, "");
                     if let Some(note) = note {
@@ -999,11 +1220,14 @@ async fn guided(ui: &Ui, path: &Path, args: &Args, applied: &mut usize) -> anyho
                 }
                 Err(e) => {
                     ui.failed(&what, "");
-                    ui.say(Tone::Bad, &clean(&e));
-                    ui.say(
-                        Tone::Plain,
-                        "What has a tick is done. Run `switchboard setup` again to finish.",
-                    );
+                    for line in e.lines() {
+                        ui.say(Tone::Bad, &clean(line));
+                    }
+                    failed = true;
+                    if *step == Step::Linger {
+                        continue;
+                    }
+                    ui.say(Tone::Plain, AGAIN);
                     return Ok(1);
                 }
             }
@@ -1013,8 +1237,14 @@ async fn guided(ui: &Ui, path: &Path, args: &Args, applied: &mut usize) -> anyho
             open_control(Some(ui), &host, &steps, &mut outcome).await?;
         }
     }
+    if let Some(why) = unmet(&host, &answers) {
+        ui.blank();
+        ui.failed("Keep it running in the background", "");
+        ui.say(Tone::Bad, &why);
+        failed = true;
+    }
     next_steps(ui, &host, &answers, &steps, &outcome);
-    Ok(0)
+    Ok(u8::from(failed))
 }
 
 /// Without a terminal: every answer is an option, and nothing is asked.
@@ -1040,18 +1270,26 @@ async fn scripted(path: &Path, args: &Args) -> anyhow::Result<u8> {
         return usage("Without a terminal nothing is asked: give --yes to do it.".into());
     }
     let mut outcome = Outcome::default();
-    if let Manager::None(why) = &host.present.manager
-        && args.service
-    {
-        outcome.notes.push((*why).to_owned());
-    }
+    let mut failed = Vec::new();
     let mut done = Vec::new();
+    host.remember(&answers);
     for step in steps.iter().filter(|s| **s != Step::OpenControl) {
         let what = describe(&host, step);
-        match apply(&host, step).await {
+        let since = now();
+        let mut result = apply(&host, step).await;
+        if result.is_ok() && matches!(step, Step::Enable | Step::Restart) {
+            result = came_up(&host, step, since).await;
+        }
+        match result {
             Ok(note) => outcome.notes.extend(note),
             Err(e) => {
-                eprintln!("{what}: {}", clean(&e));
+                let e: Vec<String> = e.lines().map(clean).collect();
+                let said = format!("failed: {what}: {}", e.join("\n"));
+                eprintln!("{said}");
+                if *step == Step::Linger {
+                    failed.push(said);
+                    continue;
+                }
                 return Ok(1);
             }
         }
@@ -1060,6 +1298,11 @@ async fn scripted(path: &Path, args: &Args) -> anyhow::Result<u8> {
         }
         done.push(what);
     }
+    if let Some(why) = unmet(&host, &answers) {
+        eprintln!("{why}");
+        failed.push(why);
+    }
+    let code = u8::from(!failed.is_empty());
     if steps.contains(&Step::OpenControl) {
         open_control(None, &host, &steps, &mut outcome).await?;
     }
@@ -1074,9 +1317,10 @@ async fn scripted(path: &Path, args: &Args) -> anyhow::Result<u8> {
                 "claudeCode": claude_command(&host),
                 "invitation": outcome.invitation,
                 "notes": outcome.notes,
+                "failed": failed,
             })
         );
-        return Ok(0);
+        return Ok(code);
     }
     if done.is_empty() && outcome.invitation.is_none() {
         println!("Nothing to change.");
@@ -1100,7 +1344,7 @@ async fn scripted(path: &Path, args: &Args) -> anyhow::Result<u8> {
             claude_command(&host)
         );
     }
-    Ok(0)
+    Ok(code)
 }
 
 /// `args` is everything after `setup`, as typed. The result is the exit status.

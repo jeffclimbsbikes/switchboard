@@ -73,9 +73,6 @@ struct Cli {
     json: bool,
     #[arg(long)]
     version: bool,
-    /// Set by the engine itself when it starts over with the login shell's `PATH`.
-    #[arg(long, global = true, hide = true)]
-    service: bool,
     /// For tests: how often a service looks whether its program was replaced, in milliseconds.
     #[arg(long, global = true, hide = true, value_name = "MS")]
     look_every: Option<u64>,
@@ -85,7 +82,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    Serve,
+    Serve {
+        /// Set by the engine itself when it starts over with the login shell's `PATH`. Here and not on the
+        /// command line as a whole, where it would swallow `setup --service`.
+        #[arg(long, hide = true)]
+        service: bool,
+        /// Set with it when the login shell did not say what its `PATH` is.
+        #[arg(long, hide = true)]
+        path_unread: bool,
+    },
     Stdio,
     Check,
     Status,
@@ -155,7 +160,7 @@ pub fn log(line: &str) {
 fn restarted(
     exe: &Path,
     mut args: impl Iterator<Item = OsString>,
-    path: Option<String>,
+    path: Option<(String, bool)>,
 ) -> std::process::Command {
     let name = args.next().unwrap_or_else(|| OsString::from("switchboard"));
     let mut command = std::process::Command::new(exe);
@@ -163,20 +168,24 @@ fn restarted(
         .arg0(name)
         .args(args)
         .env_remove("SWITCHBOARD_SERVICE");
-    if let Some(path) = path {
+    if let Some((path, read)) = path {
         command.env("PATH", path).arg("--service");
+        if !read {
+            command.arg("--path-unread");
+        }
     }
     command
 }
 
 /// Replaces this process, keeping its pid, so a service manager notices nothing. Returns only if that failed.
-fn start_over(service: bool) {
+fn start_over(service: Option<&Path>) {
     // Not the file this process runs: an update may have put another one in its place by now.
     let exe = match replaced::started_by() {
         Ok(exe) => exe,
         Err(e) => return log(&format!("warning: cannot find this program: {e}")),
     };
-    let path = service.then(|| crate::net::login_path(log));
+    let path =
+        service.map(|config| crate::net::service_path(&paths::resolve(config).state_dir, log));
     let error = restarted(&exe, std::env::args_os(), path).exec();
     log(&format!("warning: could not start over: {error}"));
 }
@@ -187,12 +196,13 @@ pub fn run() -> ExitCode {
         Err(error) => return usage_error(&error),
     };
     if let Some(set) = std::env::var_os("SWITCHBOARD_SERVICE") {
-        let service = set == "1" && matches!(cli.command, Some(Command::Serve));
+        let service = set == "1" && matches!(cli.command, Some(Command::Serve { .. }));
         // Before starting over, so what that says is in the log too.
         if service && cfg!(target_os = "macos") && !std::io::stdout().is_terminal() {
             logfile::take_over();
         }
-        start_over(service);
+        let config = cli.config.clone().unwrap_or_else(default_config_path);
+        start_over(service.then_some(&config));
     }
     if cli.version {
         println!("{}", crate::VERSION);
@@ -205,10 +215,9 @@ pub fn run() -> ExitCode {
     let config = cli.config.unwrap_or_else(default_config_path);
     let config = absolute(&config).unwrap_or(config);
     log_to_stderr();
-    let look = cli.service.then(|| {
-        cli.look_every
-            .map_or(replaced::LOOK_EVERY, Duration::from_millis)
-    });
+    let look = cli
+        .look_every
+        .map_or(replaced::LOOK_EVERY, Duration::from_millis);
     let outcome = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -258,7 +267,7 @@ async fn dispatch(
     command: Command,
     config: &Path,
     json: bool,
-    service: Option<Duration>,
+    look: Duration,
 ) -> anyhow::Result<u8> {
     let socket = || paths::resolve(config).socket;
     match command {
@@ -290,7 +299,13 @@ async fn dispatch(
         Command::Grants { revoke } => serve::grants_command(&*read_config(config)?, revoke),
         Command::Archive { dry_run } => serve::archive_command(read_config(config)?, dry_run).await,
         Command::Stdio => serve::stdio(read_config(config)?).await,
-        Command::Serve => serve::run(read_config(config)?, config, service).await,
+        Command::Serve {
+            service,
+            path_unread,
+        } => {
+            let look = service.then_some(look);
+            serve::run(read_config(config)?, config, look, path_unread).await
+        }
     }
 }
 
@@ -335,7 +350,7 @@ mod tests {
             ),
         );
         let args = ["switchboard", "serve", "--config", "c.toml"].map(OsString::from);
-        let path = Some("/from/the/shell:/usr/bin".to_owned());
+        let path = Some(("/from/the/shell:/usr/bin".to_owned(), true));
         let mut command = restarted(&engine, args.into_iter(), path);
         assert!(
             command
@@ -351,6 +366,14 @@ mod tests {
         assert!(seen.contains("\nPATH=/from/the/shell:/usr/bin\n"), "{seen}");
         assert!(!seen.contains("SWITCHBOARD_SERVICE"), "{seen}");
         assert!(Cli::try_parse_from(["switchboard", "serve", "--service"]).is_ok());
+        let unread = restarted(
+            &engine,
+            ["switchboard", "serve"].map(OsString::from).into_iter(),
+            Some((String::new(), false)),
+        );
+        // The Homebrew cask waits for processes that start like this.
+        let args: Vec<_> = unread.get_args().collect();
+        assert_eq!(args, ["serve", "--service", "--path-unread"]);
     }
 
     #[test]
@@ -365,5 +388,24 @@ mod tests {
             parsed("switchboard setup --yes --folder x"),
             Some(Command::Setup { args }) if args == ["--yes", "--folder", "x"]
         ));
+        // Nothing of the command line's own takes one of `setup`'s options when it comes first.
+        for first in [
+            "--folder",
+            "--agent",
+            "--owner",
+            "--no-owner",
+            "--service",
+            "--no-service",
+            "--control",
+            "--no-control",
+            "--yes",
+            "-y",
+        ] {
+            let typed = format!("switchboard setup {first} --yes");
+            assert!(
+                matches!(parsed(&typed), Some(Command::Setup { args }) if args == [first, "--yes"]),
+                "{typed}"
+            );
+        }
     }
 }
