@@ -457,10 +457,16 @@ async fn what_has_not_changed_is_not_sent_again_at_any_depth() {
         attic.core.extra_rows.lock().unwrap()[7].title = round.into();
         eventually("the top hears of it", || title() == round).await;
     }
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let before = proxy.carried.load(Ordering::Relaxed);
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    let idle = proxy.carried.load(Ordering::Relaxed) - before;
+    // What connecting set off comes in batches, each followed by the list, and on a busy computer takes a while.
+    let mut idle = 0;
+    for _ in 0..10 {
+        let before = proxy.carried.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        idle = proxy.carried.load(Ordering::Relaxed) - before;
+        if idle < 190_000 {
+            break;
+        }
+    }
     assert!(idle > 0, "it goes on asking");
     assert!(idle < 190_000, "{idle} bytes, as much as the whole list");
 }

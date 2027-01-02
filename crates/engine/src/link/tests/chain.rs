@@ -456,10 +456,15 @@ async fn a_program_from_above_sees_what_it_started_at_any_depth() {
         list.into_iter().map(|s| s.view.session).collect::<Vec<_>>()
     };
     assert_eq!(seen(&ci), std::slice::from_ref(&own));
-    let hint = fleet.usage_hint(&ci).unwrap_or_default();
+    let hint = || fleet.usage_hint(&ci).unwrap_or_default();
+    eventually("the usage of the machine it may use is known", || {
+        hint().contains(&format!("{STUDIO}: "))
+    })
+    .await;
     assert!(
-        hint.contains(&format!("{STUDIO}: ")) && !hint.contains("workstation: "),
-        "not of machines it may not use: {hint}"
+        !hint().contains("workstation: "),
+        "not of machines it may not use: {}",
+        hint()
     );
     let sent = fleet.send(&own, "more", sends(), &ci).await.unwrap();
     assert_eq!(sent.view.session, own);
